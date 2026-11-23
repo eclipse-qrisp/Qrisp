@@ -37,6 +37,7 @@ from .constructors import (
     build_from_lcu,
     build_from_operator,
     build_from_projector,
+    build_from_transducer,
 )
 from .transformations import apply_inv, apply_poly, apply_pseudo_inv, apply_sim, apply_svt
 
@@ -47,6 +48,7 @@ BlockEncoding.from_foqcs_lcu_prep = classmethod(build_from_foqcs_lcu_prep)
 BlockEncoding.from_foqcs_lcu_operator = classmethod(build_from_foqcs_lcu_operator)
 BlockEncoding.from_operator = classmethod(build_from_operator)
 BlockEncoding.from_projector = classmethod(build_from_projector)
+BlockEncoding.from_transducer = classmethod(build_from_transducer)
 
 BlockEncoding.linear_combination = classmethod(build_linear_combination)
 BlockEncoding._from_lcu_terms = classmethod(build_from_lcu_terms)

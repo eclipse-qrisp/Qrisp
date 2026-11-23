@@ -1064,6 +1064,7 @@ class BlockEncoding:
             build_from_lcu,
             build_from_operator,
             build_from_projector,
+            build_from_transducer,
         )
         from .transformations import (
             apply_inv,
@@ -1080,6 +1081,7 @@ class BlockEncoding:
         from_foqcs_lcu_operator = classmethod(build_from_foqcs_lcu_operator)
         from_operator = classmethod(build_from_operator)
         from_projector = classmethod(build_from_projector)
+        from_transducer = classmethod(build_from_transducer)
 
         inv = apply_inv
         poly = apply_poly

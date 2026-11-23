@@ -22,6 +22,7 @@ from .foqcs_lcu import build_from_foqcs_lcu_prep
 from .foqcs_lcu import build_from_foqcs_lcu_operator
 from .from_operator import build_from_operator
 from .from_projector import build_from_projector
+from .from_transducer import build_from_transducer
 
 __all__ = [
     "build_from_array",
@@ -31,4 +32,5 @@ __all__ = [
     "build_from_foqcs_lcu_operator",
     "build_from_operator",
     "build_from_projector",
+    "build_from_transducer",
 ]
