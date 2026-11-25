@@ -27,23 +27,26 @@
 
 from collections.abc import Sequence
 from functools import reduce
-from typing import TypeAlias
+from typing import TypeAlias, cast
 
 import numpy as np
 import qiskit.circuit.library.standard_gates as qsk_gates
 from qiskit import QiskitError
 from qiskit import QuantumCircuit as QiskitQuantumCircuit
 from qiskit.circuit import (
-    Barrier,
+    AnnotatedOperation,
     ControlFlowOp,
     ControlledGate,
+    ControlModifier,
     IfElseOp,
     Measure,
     Parameter,
     ParameterExpression,
     Reset,
 )
+from qiskit.circuit import Barrier as QiskitBarrier
 from qiskit.circuit import Clbit as QiskitClbit
+from qiskit.circuit import Gate as QiskitGate
 from qiskit.circuit import Instruction as QiskitInstruction
 from qiskit.circuit import Operation as QiskitOperation
 from qiskit.circuit import Qubit as QiskitQubit
@@ -51,20 +54,14 @@ from qiskit.circuit.classical import expr
 from sympy import Basic, Expr, lambdify, sympify
 
 from qrisp import Clbit, QuantumCircuit, Qubit
-from qrisp.circuit import ClControlledOperation, ControlledOperation, Instruction, Operation, PRXGate, U3Gate
+from qrisp.circuit import Barrier, ClControlledOperation, ControlledOperation, Instruction, Operation, PRXGate, U3Gate
 from qrisp.circuit.standard_operations import op_list
-from qrisp.misc import bin_rep
 from qrisp.typing import FloatLike
-
-try:
-    from qiskit.circuit import AnnotatedOperation, ControlModifier
-except ImportError:  # Qiskit < 0.45, where such operations cannot occur
-    AnnotatedOperation = ControlModifier = None
 
 GLOBAL_PHASE_TOLERANCE = 1e-10
 
 ParamBySymbol: TypeAlias = dict[Basic, Parameter]
-QiskitParam: TypeAlias = FloatLike | ParameterExpression
+QiskitParam: TypeAlias = ParameterExpression | float
 
 
 def convert_to_qiskit(qc: QuantumCircuit, transpile: bool = False) -> QiskitQuantumCircuit:
@@ -100,10 +97,20 @@ def _convert_to_qiskit(qc: QuantumCircuit, param_by_symbol: ParamBySymbol) -> Qi
         clbit_by_id[clbit.identifier] = qiskit_qc.clbits[-1]
 
     for instruction in qc.data:
+        op = instruction.op
+        # An uncontrolled global phase moves to the circuit, which keeps the exported gates standard
+        if op.name == "gphase":
+            qiskit_qc.global_phase += _convert_param_to_qiskit(op.params[0], op, param_by_symbol)
+            continue
+
         if (
             qiskit_instruction := _convert_instruction_to_qiskit(instruction, param_by_symbol, qubit_by_id, clbit_by_id)
         ) is not None:
             qiskit_qc.append(*qiskit_instruction)
+
+        # Qiskit's U3Gate has no global phase, so an uncontrolled one moves its phase to the circuit
+        if isinstance(op, U3Gate) and op.name == "u3" and op.global_phase != 0:
+            qiskit_qc.global_phase += _convert_param_to_qiskit(op.global_phase, op, param_by_symbol)
 
     return qiskit_qc
 
@@ -174,13 +181,21 @@ def _convert_controlled_operation_to_qiskit(
         return _convert_operation_to_qiskit(op, params, param_by_symbol)
     elif op.num_qubits == op.base_operation.num_qubits:
         return _convert_operation_to_qiskit(op.base_operation, params, param_by_symbol)
+    elif (base := op.base_operation).name == "u3" and isinstance(base, U3Gate) and base.global_phase != 0:
+        # Qiskit's U3Gate has no global phase, and under a control the phase is a relative
+        # phase, so the U3 is wrapped in a gate whose definition carries it.
+        temp_qc = QiskitQuantumCircuit(1, global_phase=_convert_param_to_qiskit(base.global_phase, op, param_by_symbol))
+        temp_qc.append(qsk_gates.U3Gate(params[0], params[1], params[2]), [0])
+        base_gate = temp_qc.to_gate()
+        base_gate.name = "u3_with_global_phase"
+        return base_gate.control(len(op.controls), ctrl_state=op.ctrl_state[::-1])
     else:
-        base_gate = _convert_operation_to_qiskit(op.base_operation, params, param_by_symbol)
+        base_gate = cast(QiskitGate, _convert_operation_to_qiskit(op.base_operation, params, param_by_symbol))
         return base_gate.control(len(op.controls), ctrl_state=op.ctrl_state[::-1])
 
 
 def _convert_param_to_qiskit(param: FloatLike, op: Operation, param_by_symbol: ParamBySymbol) -> QiskitParam:
-    return _convert_expression_to_qiskit(param, op, param_by_symbol) if isinstance(param, Expr) else param
+    return _convert_expression_to_qiskit(param, op, param_by_symbol) if isinstance(param, Expr) else float(param)
 
 
 def _convert_expression_to_qiskit(param: Expr, op: Operation, param_by_symbol: ParamBySymbol) -> QiskitParam:
@@ -214,17 +229,17 @@ def _convert_operation_to_qiskit(  # noqa: PLR0911, PLR0912, PLR0915
         case "cy":
             return qsk_gates.YGate().control(ctrl_state=getattr(op, "ctrl_state", None))
         case "rxx":
-            return qsk_gates.RXXGate(*params)
+            return qsk_gates.RXXGate(params[0])
         case "rzz":
-            return qsk_gates.RZZGate(*params)
+            return qsk_gates.RZZGate(params[0])
         case "ryy":
-            return qsk_gates.RYYGate(*params)
+            return qsk_gates.RYYGate(params[0])
         case "swap":
             return qsk_gates.SwapGate()
         case "measure":
             return Measure()
         case "barrier":
-            return Barrier(op.num_qubits)
+            return QiskitBarrier(op.num_qubits)
         case "cp":
             return qsk_gates.CPhaseGate(params[0])
         case "x":
@@ -254,29 +269,19 @@ def _convert_operation_to_qiskit(  # noqa: PLR0911, PLR0912, PLR0915
         case "sx_dg":
             return qsk_gates.SXdgGate()
         case "xxyy":
-            return qsk_gates.XXPlusYYGate(*params, label="(XX+YY)")
+            return qsk_gates.XXPlusYYGate(params[0], params[1], label="(XX+YY)")
         case "t":
             return qsk_gates.TGate()
         case "t_dg":
             return qsk_gates.TGate().inverse()
         case "r":
-            return qsk_gates.RGate(*params)
+            return qsk_gates.RGate(params[0], params[1])
         case "id":
             return qsk_gates.IGate()
         case "reset":
             return Reset()
         case "u3":
-            if op.global_phase == 0:
-                return qsk_gates.U3Gate(*params)
-            # Qiskit's U3Gate has no global phase, so it is wrapped in a gate that
-            # carries it, which keeps the phase once the gate is controlled.
-            temp_qc = QiskitQuantumCircuit(
-                1, global_phase=_convert_param_to_qiskit(op.global_phase, op, param_by_symbol)
-            )
-            temp_qc.append(qsk_gates.U3Gate(*params), [0])
-            qiskit_op = temp_qc.to_gate()
-            qiskit_op.name = "u3_with_global_phase"
-            return qiskit_op
+            return qsk_gates.U3Gate(params[0], params[1], params[2])
         case "gphase":
             temp_qc = QiskitQuantumCircuit(1)
             temp_qc.global_phase += params[0]
@@ -288,7 +293,7 @@ def _convert_operation_to_qiskit(  # noqa: PLR0911, PLR0912, PLR0915
                 return _convert_controlled_operation_to_qiskit(op, params, param_by_symbol)
 
             if not op.definition:
-                raise Exception("Could not convert operation " + str(op.name) + " to Qiskit")
+                raise NotImplementedError("Could not convert operation " + str(op.name) + " to Qiskit")
 
             qiskit_definition = _convert_to_qiskit(op.definition, param_by_symbol)
             try:
@@ -358,8 +363,7 @@ def convert_from_qiskit(qiskit_qc: QiskitQuantumCircuit) -> QuantumCircuit:
     # QUESTION: should this be inversely at the start of the circuit to respect expectation of
     # functionalities like Qiskit's ``QuantumCircuit.remove_final_measurements``?
     global_phase = _convert_param_from_qiskit(qiskit_qc.global_phase)
-    is_symbolic = isinstance(global_phase, Expr) and bool(global_phase.free_symbols)
-    if is_symbolic or abs(global_phase) > GLOBAL_PHASE_TOLERANCE:
+    if isinstance(global_phase, Expr) or abs(global_phase) > GLOBAL_PHASE_TOLERANCE:
         qc.gphase(global_phase, qc.qubits[0])
 
     return qc
@@ -398,35 +402,27 @@ def _add_clbit_from_qiskit(clbit: QiskitClbit, qc: QuantumCircuit) -> None:
         qc.add_clbit()
 
 
-def _convert_param_from_qiskit(param: object) -> FloatLike | complex:
+def _convert_param_from_qiskit(param: object) -> float | Expr:
     match param:
-        case np.number():
-            return param.item()
         case ParameterExpression():
-            return sympify(ParameterExpression.sympify(param))
-        case float() | int():
+            # Decided by free symbols, since e.g. ``a - a`` keeps ``a`` in its parameters
+            # The instance call, since ``ParameterExpression.sympify(param)`` gives None for a
+            # plain Parameter on Qiskit 2.1, where Parameter overrides ``sympify``
+            expression = sympify(param.sympify())
+            return expression if expression.free_symbols else float(expression)
+        case np.floating() | np.integer() | float() | int():
             return float(param)
-        case complex():
-            return param
         case _:
-            print(param)
-            raise Exception(f"Could not convert parameter type {type(param)}")
+            raise NotImplementedError(f"Could not convert parameter type {type(param)}")
 
 
-def _convert_params_from_qiskit(params: Sequence[object]) -> list[FloatLike | complex]:
-    def flatten_conditionally(param: object) -> object:
-        return list(param.flatten()) if isinstance(param, np.ndarray) else param
-
-    def concat_as_list(result: list[object], current: object) -> list[object]:
-        return result + current if type(current) is list else result + [current]
-
-    params_flattened = reduce(concat_as_list, map(flatten_conditionally, params), [])
-    return [_convert_param_from_qiskit(param) for param in params_flattened]
+def _convert_params_from_qiskit(params: Sequence[object]) -> list[float | Expr]:
+    return [_convert_param_from_qiskit(param) for param in params]
 
 
 def _extract_condition_from_qiskit(
-    qiskit_op: QiskitInstruction, to_qrisp_clbit: dict[QiskitClbit, Clbit]
-) -> tuple[list[Clbit], int | None]:
+    qiskit_op: QiskitOperation, to_qrisp_clbit: dict[QiskitClbit, Clbit]
+) -> tuple[list[Clbit], int]:
     # ``condition`` is the common ground across Qiskit versions:
     # gates, and other operations carry it before 2.0, as well as in ``IfElseOp``
     # Qiskit >= 2.0 where ``c_if`` and ``condition_bits`` are removed.
@@ -438,7 +434,7 @@ def _extract_condition_from_qiskit(
     # https://github.com/Qiskit/qiskit/blob/88df8ee7bcae4711580b55a4c1a69edc01d79caf/qiskit/circuit/controlflow/if_else.py#L96-L99
     condition = getattr(qiskit_op, "condition", None)
     if condition is None:
-        return [], None
+        return [], 0
 
     if isinstance(condition, tuple):
         target, value = condition
@@ -475,13 +471,11 @@ def _convert_condition_expr_from_qiskit(condition: expr.Expr) -> tuple[list[Qisk
     return clbits, sum(bit << i for i, (_, bit) in enumerate(pairs))
 
 
-def _convert_operation_from_qiskit(qiskit_op: QiskitInstruction) -> Operation:
+def _convert_operation_from_qiskit(qiskit_op: QiskitOperation) -> Operation:
     """Convert a Qiskit operation that is not control flow to the equivalent Qrisp operation."""
-    from qrisp import Barrier
-
     # Qrisp represents controls as a wrapper around the uncontrolled operation,
     # so the base gate is converted on its own and then wrapped.
-    if isinstance(qiskit_op, ControlledGate):
+    if isinstance(qiskit_op, ControlledGate) and qiskit_op.base_gate is not None:
         if qiskit_op.base_gate.name == "u":
             # Qiskit's CU gates take a fourth parameter gamma, the global phase of the
             # controlled U.
@@ -494,41 +488,47 @@ def _convert_operation_from_qiskit(qiskit_op: QiskitInstruction) -> Operation:
         return ControlledOperation(
             base_operation=base_operation,
             num_ctrl_qubits=qiskit_op.num_ctrl_qubits,
-            ctrl_state=bin_rep(qiskit_op.ctrl_state, qiskit_op.num_ctrl_qubits)[::-1],
+            ctrl_state=qiskit_op.ctrl_state,
         )
 
     # Qiskit's ``control()`` can return an AnnotatedOperation instead of a ControlledGate,
     # e.g. for gates with symbolic parameters and two or more controls.
-    if AnnotatedOperation is not None and isinstance(qiskit_op, AnnotatedOperation):
-        if len(qiskit_op.modifiers) != 1 or not isinstance(qiskit_op.modifiers[0], ControlModifier):
+    if isinstance(qiskit_op, AnnotatedOperation):
+        modifier = qiskit_op.modifiers[0] if len(qiskit_op.modifiers) == 1 else None
+        if not isinstance(modifier, ControlModifier):
             raise NotImplementedError(
                 f"Converting Qiskit annotated operations with modifiers {qiskit_op.modifiers} to Qrisp is not supported"
             )
-        modifier = qiskit_op.modifiers[0]
         return ControlledOperation(
             base_operation=_convert_operation_from_qiskit(qiskit_op.base_op),
             num_ctrl_qubits=modifier.num_ctrl_qubits,
-            ctrl_state=bin_rep(modifier.ctrl_state, modifier.num_ctrl_qubits)[::-1],
+            # ControlModifier.__init__ converts ctrl_state to an int, so it is safe to assume one here
+            ctrl_state=cast(int, modifier.ctrl_state),
         )
+
+    # Other Operations (e.g. Clifford) have no params or definition to convert
+    if not isinstance(qiskit_op, QiskitInstruction):
+        raise NotImplementedError(f"Converting Qiskit operation {qiskit_op.name} to Qrisp is not supported")
 
     # The barrier in ``op_constructor_by_name`` is constructed with its default span of one
     # qubit, so the qubit count has to be passed explicitly.
     if qiskit_op.name == "barrier":
         return Barrier(qiskit_op.num_qubits)
 
-    params = _convert_params_from_qiskit(qiskit_op.params)
-
+    # Params are only converted for gates built from them, since others (e.g. UnitaryGate)
+    # can have array or complex params and are converted from their definition instead.
     if qiskit_op.name == "r":
-        return PRXGate(params[0], params[1])
+        theta, phi = _convert_params_from_qiskit(qiskit_op.params)
+        return PRXGate(theta, phi)
 
     for name in (qiskit_op.name, qiskit_op.name.lower()):
         if name in op_constructor_by_name:
-            return op_constructor_by_name[name](*params)
+            return op_constructor_by_name[name](*_convert_params_from_qiskit(qiskit_op.params))
 
     if qiskit_op.definition is not None:
         return convert_from_qiskit(qiskit_op.definition).to_gate(name=qiskit_op.name)
 
-    raise Exception("Could not convert Qiskit operation " + str(qiskit_op.name) + " to Qrisp")
+    raise NotImplementedError("Could not convert Qiskit operation " + str(qiskit_op.name) + " to Qrisp")
 
 
 def _convert_if_else_body_from_qiskit(body: QiskitQuantumCircuit, clbits: list[Clbit]) -> tuple[Operation, list[Clbit]]:
@@ -579,3 +579,6 @@ def _convert_if_else_from_qiskit(
         ops.append((op.c_if(len(condition_bits), value), body_clbits))
 
     return ops
+
+
+__all__ = ["convert_to_qiskit", "convert_from_qiskit"]

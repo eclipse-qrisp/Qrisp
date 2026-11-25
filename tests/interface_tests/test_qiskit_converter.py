@@ -16,6 +16,7 @@
 
 """Tests for the Qiskit ↔ Qrisp converter."""
 
+import inspect
 import itertools
 
 import numpy as np
@@ -27,10 +28,18 @@ from qiskit.quantum_info import Operator
 
 from qrisp import QuantumCircuit
 from qrisp.circuit import PRXGate, U3Gate
+from qrisp.circuit import standard_operations as ops
 from qrisp.interface.converter.qiskit_converter import (
     convert_from_qiskit,
     convert_to_qiskit,
 )
+
+_NON_UNITARY_OP_NAMES = {"barrier", "measure", "reset", "qb_alloc", "qb_dealloc"}
+_UNITARY_OP_LIST = [op for op in ops.op_list if op().name not in _NON_UNITARY_OP_NAMES]
+
+
+def _num_ctor_params(op: type) -> int:
+    return sum(p.annotation == "FloatLike" for p in inspect.signature(op).parameters.values())
 
 
 def _assert_unitary_equal(
@@ -46,6 +55,21 @@ class TestQrispToQiskitRoundtrip:
 
     def test_empty(self):
         qc = QuantumCircuit(2)
+        qc_rt = convert_from_qiskit(convert_to_qiskit(qc))
+        _assert_unitary_equal(qc, qc_rt)
+
+    @pytest.mark.parametrize(
+        "gate",
+        [
+            *[op(*[0.3 + 0.2 * i for i in range(_num_ctor_params(op))]) for op in _UNITARY_OP_LIST],
+            ops.SGate().inverse(),
+            ops.TGate().inverse(),
+        ],
+        ids=lambda gate: gate.name,
+    )
+    def test_standard_gate(self, gate):
+        qc = QuantumCircuit(gate.num_qubits)
+        qc.append(gate, qc.qubits)
         qc_rt = convert_from_qiskit(convert_to_qiskit(qc))
         _assert_unitary_equal(qc, qc_rt)
 
@@ -87,6 +111,13 @@ class TestQrispToQiskitRoundtrip:
         qc.append(gate, qc.qubits)
         qc_rt = convert_from_qiskit(convert_to_qiskit(qc))
         _assert_unitary_equal(qc, qc_rt)
+
+    def test_uncontrolled_u3_with_global_phase_exports_standard_gate(self):
+        qc = QuantumCircuit(1)
+        qc.append(U3Gate(0.3, 0.5, 0.7, global_phase=1.1), qc.qubits)
+        qiskit_qc = convert_to_qiskit(qc)
+        assert [instr.operation.name for instr in qiskit_qc.data] == ["u3"]
+        assert qiskit_qc.global_phase == pytest.approx(1.1)
 
     @pytest.mark.parametrize("num_ctrl_qubits", [0, 1, 2])
     def test_u3_with_symbolic_global_phase(self, num_ctrl_qubits):
@@ -399,6 +430,16 @@ class TestQiskitToQrispRoundtrip:
         qc_rt = convert_from_qiskit(qc)
         _assert_unitary_equal(qc.assign_parameters({t: 1.1}), qc_rt.bind_parameters({sympy.Symbol("t"): 1.1}))
 
+    def test_cancelling_symbolic_global_phase_is_dropped(self):
+        from qiskit.circuit import Parameter
+
+        t = Parameter("t")
+        qc = QiskitQC(1)
+        qc.global_phase = t - t
+        qc.x(0)
+        qc_rt = convert_from_qiskit(qc)
+        assert [instr.op.name for instr in qc_rt.data] == ["x"]
+
     def test_reset(self):
         qc = QiskitQC(1)
         qc.x(0)
@@ -477,6 +518,17 @@ class TestControlledOperations:
         qc = QiskitQC(1)
         qc.append(AnnotatedOperation(UGate(0.3, 0.5, 0.7), [InverseModifier()]), [0])
         with pytest.raises(NotImplementedError, match="annotated operations"):
+            convert_from_qiskit(qc)
+
+    def test_qiskit_annotated_non_instruction_base_raises(self):
+        from qiskit.circuit import AnnotatedOperation, ControlModifier
+        from qiskit.quantum_info import Clifford
+
+        h_qc = QiskitQC(1)
+        h_qc.h(0)
+        qc = QiskitQC(3)
+        qc.append(AnnotatedOperation(Clifford(h_qc), [ControlModifier(2)]), [0, 1, 2])
+        with pytest.raises(NotImplementedError, match="clifford"):
             convert_from_qiskit(qc)
 
 
@@ -656,6 +708,14 @@ class TestQrispToQiskitUnitary:
         with pytest.raises(NotImplementedError, match="sqrt"):
             convert_to_qiskit(qc)
 
+    def test_operation_without_definition_raises(self):
+        from qrisp.circuit import Operation
+
+        qc = QuantumCircuit(1)
+        qc.append(Operation("mystery", num_qubits=1), qc.qubits)
+        with pytest.raises(NotImplementedError, match="mystery"):
+            convert_to_qiskit(qc)
+
     def test_distinct_symbols_convert(self):
         import sympy
 
@@ -680,6 +740,22 @@ class TestQiskitToQrispUnitary:
         qc = QiskitQC(2)
         qrisp_qc = convert_from_qiskit(qc)
         _assert_qrisp_qiskit_unitary_equal(qrisp_qc, qc)
+
+    def test_operation_without_definition_raises(self):
+        from qiskit.circuit import Gate
+
+        qc = QiskitQC(1)
+        qc.append(Gate("mystery", 1, []), [0])
+        with pytest.raises(NotImplementedError, match="mystery"):
+            convert_from_qiskit(qc)
+
+    def test_unsupported_param_type_raises(self):
+        from qiskit.circuit import Instruction as QiskitInstruction
+
+        qc = QiskitQC(1)
+        qc.append(QiskitInstruction("rx", 1, 0, [1j]), [0])
+        with pytest.raises(NotImplementedError, match="complex"):
+            convert_from_qiskit(qc)
 
     @pytest.mark.parametrize(
         "gate,args",
@@ -845,6 +921,17 @@ class TestQiskitControlFlow:
         with pytest.raises(NotImplementedError):
             convert_from_qiskit(qc)
 
+    def test_branch_writing_its_condition_clbit_raises(self):
+        from qiskit.circuit import IfElseOp
+
+        body = QiskitQC(1, 1)
+        body.measure(0, 0)
+        qc = QiskitQC(1, 1)
+        qc.append(IfElseOp((qc.clbits[0], 1), body), [0], [0])
+
+        with pytest.raises(NotImplementedError, match="own condition clbits"):
+            convert_from_qiskit(qc)
+
 
 class TestQrispClassicalControl:
     """Classically controlled operations keep their control state in Qiskit."""
@@ -974,6 +1061,7 @@ class TestQrispClassicalControl:
 
     def test_symbol_shared_with_if_body_definition(self):
         import sympy
+
         from qrisp.circuit import ClControlledOperation
 
         t = sympy.Symbol("t")
