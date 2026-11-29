@@ -299,19 +299,7 @@ class BigInteger:
         n = self.digits.shape[0]
         if not isinstance(other, BigInteger):
             other = BigInteger.create(other, n)
-        a, b = self.digits, other.digits
-        result = jnp.zeros_like(a)
-        carry = jnp.uint64(0)
-
-        def add_step(i, state):
-            carry, result = state
-            s = jnp.uint64(a[i]) + jnp.uint64(b[i]) + carry
-            digit = jnp.uint32(s & (BASE - 1))
-            new_carry = jnp.uint64(s >> 32)
-            result = result.at[i].set(jnp.uint32(digit))
-            return new_carry, result
-
-        carry, result = lax.fori_loop(0, a.shape[0], add_step, (carry, result))
+        result, _ = _add_with_carry(self.digits, other.digits)
         return BigInteger(result)
 
     @jax.jit
@@ -335,23 +323,7 @@ class BigInteger:
         n = self.digits.shape[0]
         if not isinstance(other, BigInteger):
             other = BigInteger.create(other, n)
-        a, b = self.digits, other.digits
-        result = jnp.zeros_like(a)
-
-        def add_step(i, state):
-            carry, result = state
-            s, new_carry = lax.cond(
-                jnp.uint64(a[i]) >= jnp.uint64(b[i]) + carry,
-                lambda: (jnp.uint32(a[i] - b[i] - carry), 0),
-                lambda: (
-                    jnp.uint32(jnp.uint64(a[i]) + jnp.uint64(BASE) - jnp.uint64(b[i]) - carry),
-                    1,
-                ),
-            )
-            result = result.at[i].set(jnp.uint32(s))
-            return new_carry, result
-
-        _, result = lax.fori_loop(0, a.shape[0], add_step, (0, result))
+        result, _ = _sub_with_borrow(self.digits, other.digits)
         return BigInteger(result)
 
     @jax.jit
@@ -988,18 +960,51 @@ def _clz32(x):
         Number of leading zeros in `x` (0..32).
 
     """
+    return lax.clz(jnp.uint32(x)).astype(jnp.int32)
 
-    # Count leading zeros in a 32-bit word (simple loop)
-    def cond_fun(state):
-        x, s = state
-        return jnp.logical_and(s < jnp.int32(32), (x & jnp.uint32(0x80000000)) == jnp.uint32(0))
 
-    def body_fun(state):
-        x, s = state
-        return jnp.uint32(x << jnp.uint32(1)), s + jnp.int32(1)
+def _ctz32(x: jnp.ndarray) -> jnp.ndarray:
+    """Count trailing zeros in a 32-bit word (returns 32 for 0)."""
+    x = jnp.uint32(x)
+    lsb = x & (jnp.uint32(0) - x)
+    return jnp.where(x == jnp.uint32(0), jnp.int32(32), jnp.int32(31) - lax.clz(lsb).astype(jnp.int32))
 
-    _, s = lax.while_loop(cond_fun, body_fun, (x, jnp.int32(0)))
-    return s
+
+def _add_with_carry(a: jnp.ndarray, b: jnp.ndarray) -> tuple[jnp.ndarray, jnp.ndarray]:
+    """Add two equal-width uint32 limb arrays and return ``(sum_digits, carry_out)``."""
+    result = jnp.zeros_like(a)
+
+    def add_step(i, state):
+        carry, res = state
+        s = jnp.uint64(a[i]) + jnp.uint64(b[i]) + carry
+        res = res.at[i].set(jnp.uint32(s & jnp.uint64(0xFFFFFFFF)))
+        return s >> jnp.uint64(32), res
+
+    carry, result = lax.fori_loop(0, a.shape[0], add_step, (jnp.uint64(0), result))
+    return result, jnp.uint32(carry)
+
+
+def _sub_with_borrow(a: jnp.ndarray, b: jnp.ndarray) -> tuple[jnp.ndarray, jnp.ndarray]:
+    """Subtract two equal-width uint32 limb arrays branchlessly and return ``(diff_digits, borrow_out)``."""
+    result = jnp.zeros_like(a)
+
+    def sub_step(i, state):
+        borrow, res = state
+        ai = jnp.uint64(a[i])
+        bi_plus_borrow = jnp.uint64(b[i]) + borrow
+        new_borrow = (ai < bi_plus_borrow).astype(jnp.uint64)
+        diff = jnp.uint32((ai + (new_borrow << jnp.uint64(32)) - bi_plus_borrow) & jnp.uint64(0xFFFFFFFF))
+        res = res.at[i].set(diff)
+        return new_borrow, res
+
+    borrow, result = lax.fori_loop(0, a.shape[0], sub_step, (jnp.uint64(0), result))
+    return result, jnp.uint32(borrow)
+
+
+def _shr1_with_carry(digits: jnp.ndarray, carry_in: jnp.ndarray) -> jnp.ndarray:
+    """Right-shift a uint32 limb array by 1 bit, placing ``carry_in`` (0 or 1) into the MSB."""
+    high_bits = jnp.concatenate([digits[1:], jnp.array([jnp.uint32(carry_in)], dtype=DTYPE)]) << jnp.uint32(31)
+    return (digits >> jnp.uint32(1)) | high_bits
 
 
 @jax.jit
@@ -1333,8 +1338,156 @@ def _remainder_division_knuth(u: jnp.ndarray, v: jnp.ndarray) -> tuple[jnp.ndarr
 
 
 @jax.jit
+def bi_modinv_pow2(a: BigInteger) -> BigInteger:
+    """Compute ``a**-1 mod 2**(32 * n)`` for an odd ``BigInteger`` via Hensel lifting.
+
+    Uses 5 steps of 64-bit Newton–Raphson iteration for the lowest two limbs, then
+    doubles the active limb width up to ``n`` in a static loop with truncated
+    multiplications.
+
+    Parameters
+    ----------
+    a : BigInteger
+        An odd ``BigInteger`` of ``n`` limbs.
+
+    Returns
+    -------
+    BigInteger
+        The inverse ``a**-1 mod 2**(32 * n)`` with the same limb width ``n``.
+
+    """
+    n = a.digits.shape[0]
+    low = a.digits[0].astype(jnp.uint64)
+    if n > 1:
+        low = low | (a.digits[1].astype(jnp.uint64) << jnp.uint64(32))
+
+    # Every odd integer is its own inverse mod 8; 5 Newton steps give 96 >= 64 bits.
+    inv64 = low
+    for _ in range(5):
+        inv64 = inv64 * (jnp.uint64(2) - low * inv64)
+
+    if n == 1:
+        return BigInteger(jnp.array([jnp.uint32(inv64 & jnp.uint64(0xFFFFFFFF))], dtype=DTYPE))
+
+    inv = jnp.array(
+        [jnp.uint32(inv64 & jnp.uint64(0xFFFFFFFF)), jnp.uint32(inv64 >> jnp.uint64(32))],
+        dtype=DTYPE,
+    )
+    cur_w = 2
+    while cur_w < n:
+        next_w = min(2 * cur_w, n)
+        inv_w = BigInteger(jnp.concatenate([inv, jnp.zeros(next_w - cur_w, dtype=DTYPE)]))
+        a_w = BigInteger(a.digits[:next_w])
+        two = BigInteger.create_static(2, next_w)
+        inv_w = inv_w * (two - a_w * inv_w)
+        inv = inv_w.digits
+        cur_w = next_w
+
+    return BigInteger(inv)
+
+
+def _bi_modinv_odd_digits(a_digits: jnp.ndarray, m_digits: jnp.ndarray) -> jnp.ndarray:
+    """Compute ``a**-1 mod m`` for odd ``m`` via unsigned-invariant Binary Extended GCD."""
+    zero = jnp.zeros_like(a_digits)
+    one = zero.at[0].set(jnp.uint32(1))
+
+    def run_egcd(_):
+        def halve_mod_odd(x: jnp.ndarray) -> jnp.ndarray:
+            is_odd = (x[0] & jnp.uint32(1)) != jnp.uint32(0)
+
+            def odd_branch(_):
+                s, carry = _add_with_carry(x, m_digits)
+                return _shr1_with_carry(s, carry)
+
+            def even_branch(_):
+                return _shr1_with_carry(x, jnp.uint32(0))
+
+            return lax.cond(is_odd, odd_branch, even_branch, None)
+
+        def sub_mod(x: jnp.ndarray, y: jnp.ndarray) -> jnp.ndarray:
+            diff, borrow = _sub_with_borrow(x, y)
+            return lax.cond(
+                borrow != jnp.uint32(0),
+                lambda d: _add_with_carry(d, m_digits)[0],
+                lambda d: d,
+                diff,
+            )
+
+        def cond(state):
+            u, v, _, _ = state
+            u_done = jnp.all(u == one) | jnp.all(u == zero)
+            v_done = jnp.all(v == one) | jnp.all(v == zero)
+            return ~(u_done | v_done)
+
+        def body(state):
+            u, v, x1, x2 = state
+            u_even = (u[0] & jnp.uint32(1)) == jnp.uint32(0)
+
+            def step_u_even(st):
+                u, v, x1, x2 = st
+                return _shr1_with_carry(u, jnp.uint32(0)), v, halve_mod_odd(x1), x2
+
+            def step_u_odd(st):
+                u, v, x1, x2 = st
+                v_even = (v[0] & jnp.uint32(1)) == jnp.uint32(0)
+
+                def step_v_even(st2):
+                    u, v, x1, x2 = st2
+                    return u, _shr1_with_carry(v, jnp.uint32(0)), x1, halve_mod_odd(x2)
+
+                def step_both_odd(st2):
+                    u, v, x1, x2 = st2
+                    diff_uv, borrow_uv = _sub_with_borrow(u, v)
+
+                    def u_ge_v(_):
+                        u_new = _shr1_with_carry(diff_uv, jnp.uint32(0))
+                        x1_new = halve_mod_odd(sub_mod(x1, x2))
+                        return u_new, v, x1_new, x2
+
+                    def u_lt_v(_):
+                        diff_vu, _ = _sub_with_borrow(v, u)
+                        v_new = _shr1_with_carry(diff_vu, jnp.uint32(0))
+                        x2_new = halve_mod_odd(sub_mod(x2, x1))
+                        return u, v_new, x1, x2_new
+
+                    return lax.cond(borrow_uv == jnp.uint32(0), u_ge_v, u_lt_v, None)
+
+                return lax.cond(v_even, step_v_even, step_both_odd, st)
+
+            return lax.cond(u_even, step_u_even, step_u_odd, state)
+
+        u, _, x1, x2 = lax.while_loop(cond, body, (a_digits, m_digits, one, zero))
+        return jnp.where(jnp.all(u == one), x1, x2)
+
+    is_trivial = jnp.all(m_digits == one) | jnp.all(a_digits == zero)
+    return lax.cond(is_trivial, lambda _: zero, run_egcd, None)
+
+
+def _bi_modinv_crt_even(a_digits: jnp.ndarray, m_odd: jnp.ndarray, x1: jnp.ndarray, k: jnp.ndarray) -> jnp.ndarray:
+    """Combine ``x1 = a**-1 mod m_odd`` with ``a**-1 mod 2**k`` via Garner CRT."""
+    n = m_odd.shape[0]
+    one = jnp.zeros_like(m_odd).at[0].set(jnp.uint32(1))
+
+    x2 = bi_modinv_pow2(BigInteger(a_digits))
+    mask = (BigInteger.create_static(1, n) << k) - BigInteger.create_static(1, n)
+
+    def pure_pow2(_):
+        return (x2 & mask).digits
+
+    def general_even(_):
+        # Garner CRT: x = x1 + m_odd * (((x2 - x1) * m_odd**-1) mod 2**k) < m < 2**(32*n)
+        x1_bi = BigInteger(x1)
+        m_odd_bi = BigInteger(m_odd)
+        m_odd_inv = bi_modinv_pow2(m_odd_bi)
+        y = ((x2 - x1_bi) * m_odd_inv) & mask
+        return (x1_bi + m_odd_bi * y).digits
+
+    return lax.cond(jnp.all(m_odd == one), pure_pow2, general_even, None)
+
+
+@jax.jit
 def bi_modinv(a: BigInteger, m: BigInteger) -> BigInteger:
-    """Modular inverse using an Extended Euclidean Algorithm variant.
+    """Modular inverse using unsigned-invariant Binary Extended GCD and Hensel lifting.
 
     Finds `t` such that `(a * t) % m == 1`, assuming `gcd(a, m) == 1`.
     Returns the non-negative representative in `[0, m)`.
@@ -1358,8 +1511,9 @@ def bi_modinv(a: BigInteger, m: BigInteger) -> BigInteger:
 
     Notes
     -----
-    Uses `//` and `%` which rely on exact multi-precision division implemented
-    in this module. Both `a` and `m` are treated as fixed-width unsigned values.
+    Stays within fixed width `n` without multi-precision division: odd moduli
+    use unsigned-invariant Binary Extended GCD, power-of-2 moduli use Hensel
+    lifting (`bi_modinv_pow2`), and general even moduli combine both via CRT.
 
     Examples
     --------
@@ -1372,33 +1526,28 @@ def bi_modinv(a: BigInteger, m: BigInteger) -> BigInteger:
     1
 
     """
-    # Widen to 2n limbs
-    n = a.digits.shape[0]
-    pad = jnp.zeros(n, dtype=DTYPE)
-    a = BigInteger(jnp.concatenate([a.digits, pad], axis=0))
-    m = BigInteger(jnp.concatenate([m.digits, pad], axis=0))
-    bi0 = BigInteger.create(0, 2 * n)
-    bi1 = BigInteger.create(1, 2 * n)
+    assert a.digits.shape[0] == m.digits.shape[0]
+    n = m.digits.shape[0]
+    m_digits = m.digits
+    zero = jnp.zeros_like(m_digits)
 
-    t, new_t = bi0, bi1
-    r, new_r = m, a
+    def run_nonzero(_):
+        is_odd = (m_digits[0] & jnp.uint32(1)) != jnp.uint32(0)
 
-    def cond(state):
-        _, _, _, new_r = state
-        return new_r != bi0
+        def split_even(_):
+            def ctz_cond(i):
+                return jnp.logical_and(i < jnp.int32(n - 1), m_digits[i] == jnp.uint32(0))
 
-    def body(state):
-        t, new_t, r, new_r = state
-        quotient = r // new_r
+            first_nz = lax.while_loop(ctz_cond, lambda i: i + jnp.int32(1), jnp.int32(0))
+            k = first_nz * jnp.int32(32) + _ctz32(m_digits[first_nz])
+            return k, (BigInteger(m_digits) >> k).digits
 
-        # Unsigned arithmetic with wraparound simulated modulo behavior
-        t_updated = (t + m - (quotient * new_t) % m) % m
-        r_updated = r - quotient * new_r
+        k, m_odd = lax.cond(is_odd, lambda _: (jnp.int32(0), m_digits), split_even, None)
+        x1 = _bi_modinv_odd_digits(a.digits, m_odd)
+        return lax.cond(is_odd, lambda _: x1, lambda _: _bi_modinv_crt_even(a.digits, m_odd, x1, k), None)
 
-        return new_t, t_updated, new_r, r_updated
-
-    final_t, _, _, _ = lax.while_loop(cond, body, (t, new_t, r, new_r))
-    return BigInteger(final_t.digits[0:n])
+    res = lax.cond(jnp.all(m_digits == zero), lambda _: zero, run_nonzero, None)
+    return BigInteger(res)
 
 
 @jax.jit

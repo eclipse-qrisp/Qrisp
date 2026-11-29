@@ -34,6 +34,7 @@ from qrisp.alg_primitives.arithmetic.jasp_arithmetic.jasp_bigintiger import (
     BASE,
     bi_contfrac_best_approx,
     bi_contfrac_convergents,
+    bi_modinv_pow2,
     bi_shor_recover_denominator,
 )
 
@@ -409,6 +410,52 @@ def test_modinv_small_prime_modulus(size, seed):
     inv_bi = bi_modinv(A, M)
     inv = to_int(inv_bi)
     assert (a * inv) % m == 1
+
+
+@pytest.mark.parametrize("size", [1, 2, 3, 4, 5, 8])
+def test_bi_modinv_pow2(size):
+    rng = random.Random(size)
+    mod = 1 << (32 * size)
+    for _ in range(4):
+        a = rng.getrandbits(32 * size) | 1
+        inv = to_int(bi_modinv_pow2(BigInteger.create_static(a, size)))
+        assert (a * inv) % mod == 1
+
+
+def test_modinv_edge_cases():
+    rng = random.Random(123)
+    # Full-width odd modulus with MSB set (exercises carry-out during modular halving)
+    for size in (1, 2, 4, 8):
+        bits = 32 * size
+        m = (1 << bits) - 1
+        a = rng.randrange(2, m)
+        while math.gcd(a, m) != 1:
+            a += 1
+        inv = to_int(bi_modinv(BigInteger.create_static(a, size), BigInteger.create_static(m, size)))
+        assert 0 <= inv < m and (a * inv) % m == 1
+
+    # Unreduced a > m, a == 1, and m == 1
+    assert to_int(bi_modinv(BigInteger.create_static(14, 2), BigInteger.create_static(11, 2))) == 4
+    assert to_int(bi_modinv(BigInteger.create_static(1, 2), BigInteger.create_static(11, 2))) == 1
+    assert to_int(bi_modinv(BigInteger.create_static(5, 2), BigInteger.create_static(1, 2))) == 0
+
+    # Power-of-2 moduli across limb boundaries
+    for k in (1, 17, 32, 64, 65, 95):
+        size = 4
+        m = 1 << k
+        a = rng.getrandbits(32 * size) | 1
+        inv = to_int(bi_modinv(BigInteger.create_static(a, size), BigInteger.create_static(m, size)))
+        assert 0 <= inv < m and (a * inv) % m == 1
+
+    # General even composite moduli m = 2**k * m_odd (Garner CRT path)
+    for k, m_odd in ((1, 97), (5, 1_000_003), (33, (1 << 61) - 1), (65, (1 << 50) + 15)):
+        size = 4
+        m = m_odd << k
+        a = rng.randrange(1, m, 2)
+        while math.gcd(a, m) != 1:
+            a += 2
+        inv = to_int(bi_modinv(BigInteger.create_static(a, size), BigInteger.create_static(m, size)))
+        assert 0 <= inv < m and (a * inv) % m == 1
 
 
 # ----------------- Montgomery encode/decode -----------------
