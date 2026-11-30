@@ -21,7 +21,7 @@ import pytest
 
 from qrisp import QuantumVariable
 from qrisp.misc.exceptions import QrispDeprecationWarning
-from qrisp.operators.qubit import X, Y, Z
+from qrisp.operators.qubit import QubitOperator, X, Y, Z
 
 
 def test_qubit_operator_mul_by_zero():
@@ -65,6 +65,13 @@ def test_terms_dict_is_a_deprecated_alias_of_coeff_by_term():
     with pytest.warns(QrispDeprecationWarning, match="coeff_by_term"):
         operator.terms_dict = replacement
     assert operator.coeff_by_term is replacement
+
+
+def test_terms_dict_keyword_is_deprecated():
+    coeff_by_term = (X(0) * Z(1) + 0.5 * Y(2)).coeff_by_term
+    with pytest.warns(QrispDeprecationWarning, match="coeff_by_term"):
+        operator = QubitOperator(terms_dict=coeff_by_term)
+    assert operator.coeff_by_term == coeff_by_term
 
 
 def test_factor_dict_is_a_deprecated_alias_of_factor_by_qubit():

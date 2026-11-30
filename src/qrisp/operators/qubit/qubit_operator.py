@@ -56,6 +56,7 @@ _TERMS_DICT_DEPRECATION = (
     "QubitOperator.terms_dict is deprecated and will be removed in a future release. "
     "Use QubitOperator.coeff_by_term instead."
 )
+_UNSET = object()  # default of the deprecated terms_dict keyword, so passing it can be detected
 
 #
 # QubitOperator
@@ -196,8 +197,14 @@ class QubitOperator(Hamiltonian):
 
     """
 
-    def __init__(self, coeff_by_term={}):
-        """Create the operator from a dict mapping each QubitTerm to its coefficient."""
+    def __init__(self, coeff_by_term={}, *, terms_dict=_UNSET):
+        """Create the operator from a dict mapping each QubitTerm to its coefficient.
+
+        ``terms_dict`` is the deprecated name of ``coeff_by_term``.
+        """
+        if terms_dict is not _UNSET:
+            warnings.warn(_TERMS_DICT_DEPRECATION, QrispDeprecationWarning, stacklevel=2)
+            coeff_by_term = terms_dict
         self.coeff_by_term = dict(coeff_by_term)
 
     @property

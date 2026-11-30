@@ -773,7 +773,8 @@ API Changes
 
 * Renamed ``QubitOperator.terms_dict`` to ``QubitOperator.coeff_by_term`` and
   ``QubitTerm.factor_dict`` to ``QubitTerm.factor_by_qubit``, so the names say
-  what each dict maps. The old names still work as aliases but emit a
+  what each dict maps. The old names still work, as attributes and as the
+  ``terms_dict`` keyword of ``QubitOperator``, but emit a
   ``QrispDeprecationWarning``. ``FermionicOperator.terms_dict`` is unchanged
   (`PR #1054 <https://github.com/eclipse-qrisp/Qrisp/pull/1054>`_).
 
