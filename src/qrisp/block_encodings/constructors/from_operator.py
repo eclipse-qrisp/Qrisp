@@ -59,5 +59,5 @@ def build_from_operator(
     if isinstance(O, FermionicOperator):
         O = O.to_qubit_operator()
 
-    unitaries, coeffs = O.unitaries()
-    return build_from_lcu(cls, coeffs, unitaries, is_hermitian=O.is_hermitian())
+    coeffs, unitaries, is_hermitian = O.lcu_decomposition()
+    return build_from_lcu(cls, coeffs, unitaries, is_hermitian=is_hermitian)

@@ -16,10 +16,14 @@
 
 """Implements the QubitOperator class for Pauli/ladder operators, measurement, and trotterization."""
 
+import warnings
+from collections.abc import Callable
 from itertools import product
+from typing import Any, NamedTuple
 
 import jax.numpy as jnp
 import numpy as np
+import numpy.typing as npt
 import scipy.sparse as sp_sparse  # aliased: `sp` is already sympy, below
 import sympy as sp
 from jax import random
@@ -41,6 +45,7 @@ from qrisp import (
     sx,
 )
 from qrisp.jasp import check_for_tracing_mode, jrange, q_switch
+from qrisp.misc.exceptions import QrispDeprecationWarning
 from qrisp.operators.hamiltonian import Hamiltonian
 from qrisp.operators.hamiltonian_tools import group_up_iterable
 from qrisp.operators.qubit.commutativity_tools import construct_change_of_basis
@@ -50,8 +55,17 @@ from qrisp.operators.qubit.qubit_term import QubitTerm
 
 # Cutoff below which term coefficients are pruned as zero during operator arithmetic.
 threshold = 1e-9
-# Tolerance for treating imaginary parts of Pauli coefficients as zero (e.g., Hermiticity checks and unitaries()).
+# Tolerance for treating imaginary parts of Pauli coefficients as zero in lcu_decomposition().
 _TOLERANCE = 1e-12
+
+
+class LCUDecomposition(NamedTuple):
+    """Result of decomposing an operator into a Linear Combination of Unitaries (LCU)."""
+
+    coeffs: npt.NDArray[np.floating[Any]]
+    unitaries: list[Callable[..., Any]]
+    is_hermitian: bool
+
 
 #
 # QubitOperator
@@ -928,23 +942,6 @@ class QubitOperator(Hamiltonian):
 
         """
         return 0.5 * (self + self.adjoint())
-
-    def is_hermitian(self, tol: float = _TOLERANCE) -> bool:
-        r"""Returns ``True`` if the operator is Hermitian ($O = O^\dagger$) within ``tol``.
-
-        Parameters
-        ----------
-        tol : float, optional
-            Numerical tolerance for imaginary parts of Pauli coefficients. The default is ``1e-12``.
-
-        Returns
-        -------
-        bool
-            ``True`` if the operator is Hermitian, ``False`` otherwise.
-
-        """
-        pauli_op = self.to_pauli()
-        return all(abs(complex(coeff).imag) < tol for coeff in pauli_op.terms_dict.values())
 
     def eliminate_ladder_conjugates(self):
         new_terms_dict = {}
@@ -2143,8 +2140,8 @@ class QubitOperator(Hamiltonian):
     # LCU
     #
 
-    def unitaries(self):
-        r"""Returns unitaries and coefficients for the Pauli representation of the operator.
+    def lcu_decomposition(self) -> LCUDecomposition:
+        r"""Decomposes the operator into a Linear Combination of Unitaries (LCU).
 
         The Pauli representation reads
 
@@ -2152,17 +2149,77 @@ class QubitOperator(Hamiltonian):
 
             O = \sum_{i=0}^{M-1} \alpha_i P_i = \sum_{i=0}^{M-1} |\alpha_i| (e^{i \theta_i} P_i)
 
-        where $\alpha_i \in \mathbb{C}$ are coefficients and $P_i \in \{I, X, Y, Z\}^{\otimes n}$ are Pauli operators.
-        The returned coefficients $|\alpha_i|$ are real and nonnegative, and each phase $e^{i \theta_i}$
-        (including $\pm 1$ signs) is absorbed into the corresponding Pauli unitary via a global phase shift.
+        where $\alpha_i \in \mathbb{C}$ are coefficients and $P_i \in \{I, X, Y, Z\}^{\otimes n}$
+        are Pauli operators. The returned coefficients $|\alpha_i|$ are real and nonnegative, and
+        each phase $e^{i \theta_i}$ (including $\pm 1$ signs) is absorbed into the corresponding
+        Pauli unitary via a global phase shift.
+
+        Returns
+        -------
+        LCUDecomposition
+            A named tuple ``(coeffs, unitaries, is_hermitian)`` where:
+
+            * ``coeffs`` (:class:`numpy.ndarray`): Real nonnegative coefficients $|\alpha_i|$.
+            * ``unitaries`` (``list[Callable]``): Callables applying each phased Pauli unitary
+              $e^{i \theta_i} P_i$ to a :ref:`QuantumVariable`.
+            * ``is_hermitian`` (``bool``): ``True`` if every emitted unitary is Hermitian
+              (all Pauli coefficients are real up to numerical precision), ``False`` otherwise.
+
+        Examples
+        --------
+        >>> from qrisp.operators import X, Z
+        >>> H = 2 * X(0) * X(1) - Z(0) * Z(1)
+        >>> coeffs, unitaries, is_hermitian = H.lcu_decomposition()
+        >>> coeffs
+        array([2., 1.])
+        >>> is_hermitian
+        True
+
+        """
+        pauli_op = self.to_pauli()
+
+        coefficients = []
+        unitaries = []
+        is_hermitian = True
+
+        for term, coeff in pauli_op.terms_dict.items():
+            c = complex(coeff)
+            if abs(c.imag) < _TOLERANCE:
+                unitaries.append(term.unitary(sign=(c.real < 0)))
+                coefficients.append(abs(c.real))
+            else:
+                is_hermitian = False
+                unitaries.append(term.unitary(phase=float(np.angle(c))))
+                coefficients.append(abs(c))
+
+        return LCUDecomposition(
+            coeffs=np.array(coefficients, dtype=float),
+            unitaries=unitaries,
+            is_hermitian=is_hermitian,
+        )
+
+    def unitaries(self):
+        r"""Returns unitiaries and coefficients for the Pauli representation of the operator.
+        Note that this method will always consider the **hermitized** operator, i.e.
+
+        .. math::
+
+            H = (O + O^\dagger)/2
+
+        The Pauli representation reads
+
+        .. math::
+
+            H = \sum_{i=0}^{M-1}\alpha_iP_i
+
+        where $\alpha_i$ are real coefficients, $P_i\in\{I,X,Y,Z\}^{\otimes n}$ are Pauli operators. Coefficients $\alpha_i$ are nonnegative and each Pauli carries a $\pm1$ sign (corressponding to a phase shift).
 
         Returns
         -------
         list[callable]
-            A list of functions performing the phased Pauli unitaries on a
-            :ref:`QuantumVariable` for the terms in the Pauli expansion.
+            A list of functions performing the Pauli unitaries on a :ref:`QuantumVariable` for the terms in the Pauli Hamiltonian.
         numpy.ndarray
-            An array of nonnegative coefficients $|\alpha_i|$ for the terms in the Pauli expansion.
+            An array of nonnegative coefficents for the terms in the Pauli Hamiltonian.
 
         Examples
         --------
@@ -2242,18 +2299,22 @@ class QubitOperator(Hamiltonian):
         and the resulting state is $(2\ket{3}-\ket{0})/\sqrt{5}$.
 
         """
-        pauli_op = self.to_pauli()
+        warnings.warn(
+            "QubitOperator.unitaries() is deprecated and will be removed in a future release. "
+            "Use QubitOperator.lcu_decomposition() instead.",
+            QrispDeprecationWarning,
+            stacklevel=2,
+        )
+
+        hamiltonian = self.hermitize()
+        hamiltonian = hamiltonian.to_pauli()
 
         unitaries = []
         coefficients = []
 
-        for term, coeff in pauli_op.terms_dict.items():
-            c = complex(coeff)
-            if abs(c.imag) < _TOLERANCE:
-                unitaries.append(term.unitary(sign=(c.real < 0)))
-                coefficients.append(abs(c.real))
-            else:
-                unitaries.append(term.unitary(phase=float(np.angle(c))))
-                coefficients.append(abs(c))
+        for term, coeff in hamiltonian.terms_dict.items():
+            coeff_ = np.real(coeff)
+            unitaries.append(term.unitary(sign=(coeff_ < 0)))
+            coefficients.append(np.abs(coeff_))
 
         return unitaries, np.array(coefficients, dtype=float)
