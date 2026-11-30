@@ -17,7 +17,7 @@
 
 import pytest
 
-from qrisp import QuantumEnum
+from qrisp import EnumEncoding, QuantumEnum
 
 
 @pytest.mark.parametrize("encoding", ["OneHot", "Binary"])
@@ -27,14 +27,13 @@ def test_encoding_variants(encoding):
         from qrisp import QuantumEnum, x
         from enum import auto
 
-        class Color(QuantumEnum.OneHot):
+        class Color(EnumEncoding.OneHot):
             RED = auto()
             YELLOW = auto()
             GREEN = auto()
             BLUE = auto()
 
-        @QuantumEnum.auto(Color)
-        class QuantumColor(QuantumEnum):
+        class QuantumColor(QuantumEnum[Color]):
             pass
 
         q_color = QuantumColor()
@@ -49,14 +48,13 @@ def test_encoding_variants(encoding):
         from qrisp import QuantumEnum, x
         from enum import auto
 
-        class Color(QuantumEnum.Binary):
+        class Color(EnumEncoding.Binary):
             RED = auto()
             YELLOW = auto()
             GREEN = auto()
             BLUE = auto()
 
-        @QuantumEnum.auto(Color)
-        class QuantumColor(QuantumEnum):
+        class QuantumColor(QuantumEnum[Color]):
             pass
 
         q_color = QuantumColor()
@@ -76,13 +74,12 @@ def test_OneHot_decoding():
     from qrisp import QuantumEnum, x
     from enum import auto
 
-    class Color(QuantumEnum.OneHot):
+    class Color(EnumEncoding.OneHot):
         RED = auto()
         GREEN = auto()
         BLUE = auto()
 
-    @QuantumEnum.auto(Color)
-    class QuantumColor(QuantumEnum):
+    class QuantumColor(QuantumEnum[Color]):
         pass
 
     q_color = QuantumColor()
@@ -95,13 +92,12 @@ def test_Binary_decoding():
     from qrisp import QuantumEnum, x
     from enum import auto
 
-    class Color(QuantumEnum.Binary):
+    class Color(EnumEncoding.Binary):
         RED = auto()
         GREEN = auto()
         BLUE = auto()
 
-    @QuantumEnum.auto(Color)
-    class QuantumColor(QuantumEnum):
+    class QuantumColor(QuantumEnum[Color]):
         pass
 
     q_color = QuantumColor()
@@ -115,13 +111,12 @@ def test_OneHot_apply_phase_if_eq():
     from enum import auto
     import numpy as np
 
-    class Color(QuantumEnum.OneHot):
+    class Color(EnumEncoding.OneHot):
         RED = auto()
         GREEN = auto()
         BLUE = auto()
 
-    @QuantumEnum.auto(Color)
-    class QuantumColor(QuantumEnum):
+    class QuantumColor(QuantumEnum[Color]):
         pass
 
     # No phase if not equal
@@ -164,13 +159,12 @@ def test_Binary_apply_phase_if_eq():
     from enum import auto
     import numpy as np
 
-    class Color(QuantumEnum.Binary):
+    class Color(EnumEncoding.Binary):
         RED = auto()
         GREEN = auto()
         BLUE = auto()
 
-    @QuantumEnum.auto(Color)
-    class QuantumColor(QuantumEnum):
+    class QuantumColor(QuantumEnum[Color]):
         pass
 
     q_color_a = QuantumColor()
@@ -203,3 +197,125 @@ def test_Binary_apply_phase_if_eq():
     expected_res[0] = 0.87758255 + 0.47942555j
 
     assert np.allclose(expected_res, res)
+
+
+def test_subscript_inheritance():
+    """Test that QuantumEnum[...] yields a reusable, inheritable base class"""
+    from enum import auto
+
+    class RiskBucket(EnumEncoding.OneHot):
+        A = auto()
+        B = auto()
+        C = auto()
+
+    class QuantumRiskBucket(QuantumEnum[RiskBucket]):
+        pass
+
+    assert QuantumEnum[RiskBucket] is QuantumEnum[RiskBucket]
+    assert issubclass(QuantumRiskBucket, QuantumEnum)
+    assert QuantumRiskBucket.enum is RiskBucket
+
+    q_bucket = QuantumRiskBucket()
+    assert q_bucket.size == 3
+    assert q_bucket.encoding == "OneHot"
+    q_bucket[:] = RiskBucket.B
+    assert q_bucket.get_measurement() == {RiskBucket.B: 1.0}
+
+    q_direct = QuantumEnum[RiskBucket]()
+    q_direct[:] = RiskBucket.C
+    assert q_direct.get_measurement() == {RiskBucket.C: 1.0}
+
+
+def test_invalid_usage():
+    """Test that misuse of QuantumEnum raises helpful errors"""
+    from enum import auto
+
+    with pytest.raises(TypeError):
+        QuantumEnum()
+
+    class Color(EnumEncoding.Binary):
+        RED = auto()
+        GREEN = auto()
+
+    class Other(EnumEncoding.Binary):
+        X = auto()
+        Y = auto()
+
+    class QuantumColor(QuantumEnum[Color]):
+        pass
+
+    with pytest.raises(TypeError):
+        QuantumColor[Other]
+
+    class BadBinary(EnumEncoding.Binary):
+        A = 0
+        B = 5
+
+    with pytest.raises(ValueError):
+        QuantumEnum[BadBinary]()
+
+
+def test_DomainWall_encoding():
+    """Test DomainWall values, qubit count, encoding and decoding"""
+    from enum import auto
+    from qrisp import x
+
+    class Level(EnumEncoding.DomainWall):
+        LOW = auto()
+        MID = auto()
+        HIGH = auto()
+        MAX = auto()
+
+    assert [m.value for m in Level] == [0, 1, 3, 7]
+
+    q_level = QuantumEnum[Level]()
+    assert q_level.size == 3
+    assert q_level.encoding == "DomainWall"
+
+    q_level[:] = Level.MID
+    assert q_level.get_measurement() == {Level.MID: 1.0}
+
+    # MID -> HIGH flips a single qubit
+    x(q_level[1])
+    assert q_level.get_measurement() == {Level.HIGH: 1.0}
+
+    # 101 has two walls and is not a valid state
+    assert q_level.decoder(0b101) is None
+
+
+@pytest.mark.parametrize("a, b, equal", [("MID", "MID", True), ("MID", "HIGH", False), ("LOW", "MAX", False)])
+def test_DomainWall_apply_phase_if_eq(a, b, equal):
+    """Test that the phase is applied if and only if both registers hold the same member"""
+    from enum import auto
+    import numpy as np
+
+    class Level(EnumEncoding.DomainWall):
+        LOW = auto()
+        MID = auto()
+        HIGH = auto()
+        MAX = auto()
+
+    q_a = QuantumEnum[Level]()
+    q_a[:] = Level[a]
+    q_b = QuantumEnum[Level]()
+    q_b[:] = Level[b]
+
+    q_a.apply_phase_if_eq(q_b, 0.5)
+    sv = q_a.qs.statevector_array()
+
+    # Both registers stay in a basis state; only its phase may change.
+    amplitudes = sv[np.abs(sv) > 1e-6]
+    assert len(amplitudes) == 1
+    assert np.isclose(amplitudes[0], np.exp(0.5j) if equal else 1)
+
+
+def test_DomainWall_validation():
+    """Test that values outside the domain-wall pattern are rejected"""
+
+    class Bad(EnumEncoding.DomainWall):
+        A = 0
+        B = 1
+        C = 2
+
+    with pytest.raises(ValueError):
+        QuantumEnum[Bad]()

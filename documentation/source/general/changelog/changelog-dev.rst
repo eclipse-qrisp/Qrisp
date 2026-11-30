@@ -782,7 +782,7 @@ API Changes
   only as a stub that raises ``NotImplementedError``
   (`PR #662 <https://github.com/eclipse-qrisp/Qrisp/pull/662>`_).
 
-* Added meta type for QuantumEnums with auto encoding/decoding.
+* Added meta type for QuantumEnums with auto encoding/decoding (``class QuantumColor(QuantumEnum[Color])``).
   (`PR #713 <https://github.com/eclipse-qrisp/Qrisp/pull/713>`_).
 
 * :class:`~qrisp.interface.IQMBackend` is now a delegation shim that

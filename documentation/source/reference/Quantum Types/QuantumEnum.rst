@@ -10,5 +10,7 @@ QuantumEnum
 Encodings
 =========
 
-.. autoclass:: qrisp.QuantumEnum.OneHot
-.. autoclass:: qrisp.QuantumEnum.Binary
+.. autoclass:: qrisp.EnumEncoding
+.. autoclass:: qrisp.qtypes.quantum_enum.OneHot
+.. autoclass:: qrisp.qtypes.quantum_enum.Binary
+.. autoclass:: qrisp.qtypes.quantum_enum.DomainWall
