@@ -46,13 +46,12 @@ from qrisp.operators.hamiltonian_tools import group_up_iterable
 from qrisp.operators.qubit.commutativity_tools import construct_change_of_basis
 from qrisp.operators.qubit.jasp_measurement import get_jasp_measurement
 from qrisp.operators.qubit.measurement import get_measurement
+from qrisp.operators.qubit.pauli_network.depth import depth_synthesis
+from qrisp.operators.qubit.pauli_network.pauli_set import PauliSet
+from qrisp.operators.qubit.pauli_network.synthesis import count_synthesis
 from qrisp.operators.qubit.qubit_term import QubitTerm
 
 threshold = 1e-9
-
-#
-# QubitOperator
-#
 
 
 class QubitOperator(Hamiltonian):
@@ -1779,6 +1778,7 @@ class QubitOperator(Hamiltonian):
 
     def trotterization(self, order=1, method="commuting_qw", forward_evolution=True):
         r"""Returns a function for performing Hamiltonian simulation, i.e., approximately implementing the unitary operator $U(t) = e^{-itH}$ via Trotterization.
+
         Note that this method will always simulate the **hermitized** operator, i.e.
 
         .. math::
@@ -1792,8 +1792,17 @@ class QubitOperator(Hamiltonian):
             The order of Trotter-Suzuki formula.
             Available are `1` and `2`, corresponding to the first and second order formulae.
         method : str, optional
-            The method for grouping the QubitTerms.
-            Available are ``commuting`` (groups such that all QubitTerms mutually commute) and ``commuting_qw`` (groups such that all QubitTerms mutually commute qubit-wise).
+            The method for grouping the QubitTerms. Available are:
+
+            * ``commuting_qw``: groups such that all QubitTerms mutually commute qubit-wise.
+            * ``commuting``: groups such that all QubitTerms mutually commute.
+            * ``count_synthesis`` / ``depth_synthesis``: one Pauli network
+              (`arXiv:2404.03280 <https://arxiv.org/abs/2404.03280>`_) for the whole operator,
+              minimizing the CNOT count / CNOT depth. Ladder and projector factors are expanded
+              into Pauli strings first. With ``order=2``, the rotations of the second half of the step
+              are placed on the network's uncompute, so a step costs about as many CNOTs as a
+              first order step.
+
             The default is ``commuting_qw``.
         forward_evolution : bool, optional
             If set to False $U(t)^\dagger = e^{itH}$ will be executed (usefull for quantum phase estimation). The default is ``True``.
@@ -1825,6 +1834,11 @@ class QubitOperator(Hamiltonian):
                 The number of Trotter steps $N$. The default is 1.
             * iter : int, optional
                 The number of iterations the unitary $U(t,N)$ is applied. The default is 1.
+
+        Raises
+        ------
+        ValueError
+            If ``order`` or ``method`` is not one of the available values.
 
         Examples
         --------
@@ -1860,10 +1874,22 @@ class QubitOperator(Hamiltonian):
         {'0000': 0.77015, '0001': 0.22985}
 
         """
-        O = self.hermitize().eliminate_ladder_conjugates()
-        commuting_groups = O.group_up(lambda a, b: a.commute_pauli(b))
+        pauli_network_methods = {"count_synthesis": count_synthesis, "depth_synthesis": depth_synthesis}
+        methods = ("commuting_qw", "commuting", *pauli_network_methods)
+        if method not in methods:
+            raise ValueError(f"method must be one of {methods}, got {method!r}")
+        if order not in (1, 2):
+            raise ValueError(f"order must be 1 or 2, got {order!r}")
+
+        # Symmetric second order step; the Pauli network methods replace it with the mirror step below.
+        def second_order_step(qarg, dt):
+            trotter_step(qarg, dt / 2)
+            with invert():
+                trotter_step(qarg, -dt / 2)
 
         if method == "commuting_qw":
+            hamiltonian = self.hermitize().eliminate_ladder_conjugates()
+            commuting_groups = hamiltonian.group_up(lambda a, b: a.commute_pauli(b))
             com_qw_cache = []
             for com_group in commuting_groups:
                 qw_groups = com_group.group_up(lambda a, b: a.commute_qw(b) and a.ladders_agree(b))
@@ -1874,7 +1900,7 @@ class QubitOperator(Hamiltonian):
             # outside tracing mode), so populate it on first real invocation.
             intersect_cache = {}
 
-            def trotter_step(qarg, t, steps):
+            def trotter_step(qarg, dt):
                 for qw_groups in com_qw_cache:
                     for qw_group in qw_groups:
                         with conjugate(qw_group.change_of_basis)(qarg) as diagonal_operator:
@@ -1887,11 +1913,13 @@ class QubitOperator(Hamiltonian):
                                 for term, coeff in intersect_group.terms_dict.items():
                                     coeff = jnp.real(coeff)
                                     term.simulate(
-                                        -coeff * t / steps * (-1) ** int(forward_evolution),
+                                        -coeff * dt * (-1) ** int(forward_evolution),
                                         qarg,
                                     )
 
-        if method == "commuting":
+        elif method == "commuting":
+            hamiltonian = self.hermitize().eliminate_ladder_conjugates()
+            commuting_groups = hamiltonian.group_up(lambda a, b: a.commute_pauli(b))
             com_qw_cache = []
             for com_group in commuting_groups:
                 qw_groups = com_group.group_up(lambda a, b: a.ladders_agree(b))
@@ -1899,7 +1927,7 @@ class QubitOperator(Hamiltonian):
 
             intersect_cache = {}
 
-            def trotter_step(qarg, t, steps):
+            def trotter_step(qarg, dt):
                 for com_group, qw_groups in com_qw_cache:
                     for qw_group in qw_groups:
                         with conjugate(com_group.change_of_basis)(qarg, method="commuting") as diagonal_operator:
@@ -1912,28 +1940,39 @@ class QubitOperator(Hamiltonian):
                                 for term, coeff in intersect_group.terms_dict.items():
                                     coeff = jnp.real(coeff)
                                     term.simulate(
-                                        -coeff * t / steps * (-1) ** int(forward_evolution),
+                                        -coeff * dt * (-1) ** int(forward_evolution),
                                         qarg,
                                     )
 
+        else:
+            # Pauli networks take Pauli strings only, so ladder and projector factors are expanded.
+            hamiltonian = self.hermitize().to_pauli()
+            coeffs = np.real(list(hamiltonian.terms_dict.values()))
+            network = pauli_network_methods[method](PauliSet.from_operator(hamiltonian))
+            sign = 1 if forward_evolution else -1
+
+            def trotter_step(qarg, dt):
+                network.apply(qarg, sign * dt * coeffs)
+
+            def second_order_step(qarg, dt):
+                # The mirror step has the same unitary and the CNOTs of a first order step.
+                network.apply(qarg, sign * dt * coeffs, mirror=True)
+
         def U(qarg, t=1, steps=1, iter=1):
+            dt = t / steps
             if check_for_tracing_mode():
                 for i in jrange(iter * steps):
                     if order == 1:
-                        trotter_step(qarg, t, steps)
+                        trotter_step(qarg, dt)
                     elif order == 2:
-                        trotter_step(qarg, t, steps * 2)
-                        with invert():
-                            trotter_step(qarg, -t, steps * 2)
+                        second_order_step(qarg, dt)
             else:
                 merge([qarg])
                 with IterationEnvironment(qarg.qs, iter * steps):
                     if order == 1:
-                        trotter_step(qarg, t, steps)
+                        trotter_step(qarg, dt)
                     elif order == 2:
-                        trotter_step(qarg, t, steps * 2)
-                        with invert():
-                            trotter_step(qarg, -t, steps * 2)
+                        second_order_step(qarg, dt)
 
         return U
 
