@@ -215,6 +215,12 @@ Improvements
   longer contains progress bar text
   (`PR #991 <https://github.com/eclipse-qrisp/Qrisp/pull/991>`_).
 
+* **Faster modular inversion for** ``BigInteger`` **and Jasp Montgomery arithmetic:**
+  ``bi_modinv`` and Montgomery multiplication setup are now significantly faster
+  for large integers, speeding up Jasp resource estimation such as Shor's order
+  finding
+  (`PR #1055 <https://github.com/eclipse-qrisp/Qrisp/pull/1055>`_).
+
 Other New Features
 ------------------
 
