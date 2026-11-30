@@ -773,7 +773,8 @@ API Changes
 
 * Renamed ``QubitOperator.terms_dict`` to ``QubitOperator.coeff_by_term`` and
   ``QubitTerm.factor_dict`` to ``QubitTerm.factor_by_qubit``, so the names say
-  what each dict maps. ``FermionicOperator.terms_dict`` is unchanged.
+  what each dict maps. ``FermionicOperator.terms_dict`` is unchanged
+  (`PR #1054 <https://github.com/eclipse-qrisp/Qrisp/pull/1054>`_).
 
 * Removed the deprecated ``qswitch`` function and its module
   ``qrisp.alg_primitives.program_control.switch_case``. Use
