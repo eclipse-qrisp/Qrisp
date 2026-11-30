@@ -16,11 +16,19 @@
 
 """Defines the Pauli multiplication table and the QubitTerm class representing Pauli tensor products."""
 
+import warnings
+
 import numpy as np
 from sympy import Symbol
 
 from qrisp import conjugate, custom_control, cx, gphase, rz, x, y, z
+from qrisp.misc.exceptions import QrispDeprecationWarning
 from qrisp.operators.qubit.visualization import X_, Y_, Z_
+
+_FACTOR_DICT_DEPRECATION = (
+    "QubitTerm.factor_dict is deprecated and will be removed in a future release. "
+    "Use QubitTerm.factor_by_qubit instead."
+)
 
 PAULI_TABLE = {
     ("I", "I"): ("I", 1),
@@ -101,6 +109,17 @@ class QubitTerm:
         self.factor_by_qubit = dict(factor_dict)
 
         self.hash_value = hash(tuple(sorted(factor_dict.items(), key=lambda x: x[0])))
+
+    @property
+    def factor_dict(self):
+        """Deprecated alias of :attr:`factor_by_qubit`."""
+        warnings.warn(_FACTOR_DICT_DEPRECATION, QrispDeprecationWarning, stacklevel=2)
+        return self.factor_by_qubit
+
+    @factor_dict.setter
+    def factor_dict(self, value):
+        warnings.warn(_FACTOR_DICT_DEPRECATION, QrispDeprecationWarning, stacklevel=2)
+        self.factor_by_qubit = value
 
     def update(self, update_dict):
         self.factor_by_qubit.update(update_dict)

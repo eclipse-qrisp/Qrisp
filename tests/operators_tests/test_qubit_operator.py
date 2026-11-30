@@ -20,6 +20,7 @@ import numpy as np
 import pytest
 
 from qrisp import QuantumVariable
+from qrisp.misc.exceptions import QrispDeprecationWarning
 from qrisp.operators.qubit import X, Y, Z
 
 
@@ -54,3 +55,23 @@ def test_change_of_basis_reconstructs_operator(operator):
     diagonal_operator = operator.change_of_basis(qv)
     U = qv.qs.compile().get_unitary()
     assert np.allclose(U.conj().T @ diagonal_operator.to_array(n) @ U, operator.to_array(n))
+
+
+def test_terms_dict_is_a_deprecated_alias_of_coeff_by_term():
+    operator = X(0) * Z(1) + 0.5 * Y(2)
+    with pytest.warns(QrispDeprecationWarning, match="coeff_by_term"):
+        assert operator.terms_dict is operator.coeff_by_term
+    replacement = (2 * Z(0)).coeff_by_term
+    with pytest.warns(QrispDeprecationWarning, match="coeff_by_term"):
+        operator.terms_dict = replacement
+    assert operator.coeff_by_term is replacement
+
+
+def test_factor_dict_is_a_deprecated_alias_of_factor_by_qubit():
+    (term,) = (X(0) * Z(1)).coeff_by_term
+    with pytest.warns(QrispDeprecationWarning, match="factor_by_qubit"):
+        assert term.factor_dict is term.factor_by_qubit
+    replacement = {0: "Y"}
+    with pytest.warns(QrispDeprecationWarning, match="factor_by_qubit"):
+        term.factor_dict = replacement
+    assert term.factor_by_qubit is replacement

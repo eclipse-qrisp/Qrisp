@@ -16,6 +16,7 @@
 
 """Implements the QubitOperator class for Pauli/ladder operators, measurement, and trotterization."""
 
+import warnings
 from itertools import product
 
 import jax.numpy as jnp
@@ -41,6 +42,7 @@ from qrisp import (
     sx,
 )
 from qrisp.jasp import check_for_tracing_mode, jrange, q_switch
+from qrisp.misc.exceptions import QrispDeprecationWarning
 from qrisp.operators.hamiltonian import Hamiltonian
 from qrisp.operators.hamiltonian_tools import group_up_iterable
 from qrisp.operators.qubit.commutativity_tools import construct_change_of_basis
@@ -49,6 +51,11 @@ from qrisp.operators.qubit.measurement import get_measurement
 from qrisp.operators.qubit.qubit_term import QubitTerm
 
 threshold = 1e-9
+
+_TERMS_DICT_DEPRECATION = (
+    "QubitOperator.terms_dict is deprecated and will be removed in a future release. "
+    "Use QubitOperator.coeff_by_term instead."
+)
 
 #
 # QubitOperator
@@ -192,6 +199,17 @@ class QubitOperator(Hamiltonian):
     def __init__(self, coeff_by_term={}):
         """Create the operator from a dict mapping each QubitTerm to its coefficient."""
         self.coeff_by_term = dict(coeff_by_term)
+
+    @property
+    def terms_dict(self):
+        """Deprecated alias of :attr:`coeff_by_term`."""
+        warnings.warn(_TERMS_DICT_DEPRECATION, QrispDeprecationWarning, stacklevel=2)
+        return self.coeff_by_term
+
+    @terms_dict.setter
+    def terms_dict(self, value):
+        warnings.warn(_TERMS_DICT_DEPRECATION, QrispDeprecationWarning, stacklevel=2)
+        self.coeff_by_term = value
 
     def len(self):
         return len(self.coeff_by_term)
