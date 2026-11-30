@@ -319,3 +319,22 @@ def test_DomainWall_validation():
 
     with pytest.raises(ValueError):
         QuantumEnum[Bad]()
+
+
+@pytest.mark.parametrize("encoding", ["OneHot", "Binary", "DomainWall"])
+@pytest.mark.parametrize("n", [2, 3, 4, 5])
+def test_feasible_superposition(encoding, n):
+    """Test that feasible_superposition gives every member equal probability and nothing else"""
+    from enum import auto
+
+    namespace = {"base": getattr(EnumEncoding, encoding), "auto": auto}
+    exec("class E(base):\n" + "".join(f"    M{i} = auto()\n" for i in range(n)), namespace)
+    E = namespace["E"]
+
+    q = QuantumEnum[E]()
+    q.feasible_superposition()
+    result = q.get_measurement()
+
+    assert set(result) == set(E)
+    for prob in result.values():
+        assert prob == pytest.approx(1 / n, abs=1e-6)
