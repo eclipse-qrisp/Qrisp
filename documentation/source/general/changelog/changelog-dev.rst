@@ -661,21 +661,20 @@ Compatibility
 
 * :meth:`BlockEncoding.from_array <qrisp.block_encodings.BlockEncoding.from_array>`
   and :meth:`BlockEncoding.from_operator <qrisp.block_encodings.BlockEncoding.from_operator>`
-  no longer implicitly hermitize non-Hermitian inputs to $(A + A^{\dagger})/2$
-  (or $(O + O^{\dagger})/2$). They now block-encode the given array or operator
-  directly via :meth:`QubitOperator.lcu_decomposition <qrisp.operators.qubit.QubitOperator.lcu_decomposition>`,
-  absorbing complex Pauli coefficient phases into the term unitaries while
-  keeping real nonnegative LCU weights, and setting ``is_hermitian=True`` only
-  when all emitted unitaries are Hermitian (all Pauli coefficients real up to
-  numerical precision) and ``is_hermitian=False`` otherwise. Hermitian inputs
-  are unaffected; callers that want the Hermitian part of a non-Hermitian input
-  should pass ``0.5 * (A + A.conj().T)`` or ``O.hermitize()`` explicitly.
+  no longer implicitly hermitize non-Hermitian inputs. They now encode the given
+  array or operator directly via
+  :meth:`QubitOperator.lcu_decomposition <qrisp.operators.qubit.QubitOperator.lcu_decomposition>`,
+  setting ``is_hermitian=False`` for non-Hermitian inputs. Hermitian inputs are
+  unaffected; pass ``0.5 * (A + A.conj().T)`` or ``O.hermitize()`` explicitly
+  if the Hermitian part is desired
+  (`PR #1047 <https://github.com/eclipse-qrisp/Qrisp/pull/1047>`_).
 
 * :meth:`QubitOperator.unitaries <qrisp.operators.qubit.QubitOperator.unitaries>`
-  is deprecated and emits a ``QrispDeprecationWarning``; use
-  :meth:`QubitOperator.lcu_decomposition <qrisp.operators.qubit.QubitOperator.lcu_decomposition>`
-  instead, which returns ``LCUDecomposition(coeffs, unitaries, is_hermitian)``
-  without implicitly hermitizing the operator.
+  is deprecated (emits ``QrispDeprecationWarning``) in favor of
+  :meth:`QubitOperator.lcu_decomposition <qrisp.operators.qubit.QubitOperator.lcu_decomposition>`,
+  which returns ``LCUDecomposition(coeffs, unitaries, is_hermitian)`` without
+  hermitizing
+  (`PR #1047 <https://github.com/eclipse-qrisp/Qrisp/pull/1047>`_).
 
 .. Add compatibility notes above this line
 
