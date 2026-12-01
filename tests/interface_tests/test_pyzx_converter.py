@@ -24,6 +24,7 @@ from qrisp.circuit import standard_operations as qrisp_ops
 from qrisp.interface.converter.pyzx_converter import (
     _check_ctrl_state,
     _check_pyzx_compatibility,
+    _emit_phase_gate,
     _phase,
     _ungadget,
 )
@@ -553,6 +554,32 @@ def test_pyzx_compatibility_check(pyzx_module: object, expect_error: bool) -> No
         _check_pyzx_compatibility(pyzx_module, Circuit)
 
 
+def test_pyzx_compatibility_check_rejects_unconstructable_circuit() -> None:
+    """A Circuit class that cannot be constructed is rejected with ImportError."""
+
+    class UnconstructableCircuit:
+        def __init__(self) -> None:
+            raise TypeError("unexpected constructor signature")
+
+    with pytest.raises(ImportError, match="PyZX >= 0.10.1"):
+        _check_pyzx_compatibility(pyzx, UnconstructableCircuit)
+
+
+@pytest.mark.parametrize(
+    "qubits, params, match",
+    [
+        ([0, 1], [0.3], "exactly one target qubit"),
+        ([0], [], "exactly one phase parameter"),
+        ([0], [0.3, 0.4], "exactly one phase parameter"),
+    ],
+    ids=["multiple_qubits", "no_parameter", "multiple_parameters"],
+)
+def test_emit_phase_gate_rejects_invalid_shape(qubits: list[int], params: list[float], match: str) -> None:
+    """Variable phase gates must target one qubit and carry one phase."""
+    with pytest.raises(ValueError, match=match):
+        _emit_phase_gate(None, qubits, params, gate_name="ZPhase")
+
+
 @pytest.mark.parametrize(
     "scale, expect_error",
     [(2.0, True), (0.0, True), (1j, False)],
@@ -778,6 +805,17 @@ def test_measurement_destination_qrisp_to_pyzx(measure: Callable[[QuantumCircuit
 
     assert pyzx_circuit.gates[0].result_bit == 0
     assert "measure" in pyzx_circuit.to_qasm()
+
+
+def test_measurement_unregistered_clbit_raises() -> None:
+    """A measurement into a clbit absent from the circuit raises a clear error."""
+    qc = QuantumCircuit(1, 1)
+    qc.measure(0, 0)
+    op = qc.data[0].op
+    qc.data = [Instruction(op, qc.qubits, [Clbit("missing")])]
+
+    with pytest.raises(ValueError, match="not part of the circuit"):
+        qc.to_pyzx()
 
 
 def test_measurement_destination_pyzx_to_qrisp() -> None:
