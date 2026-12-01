@@ -46,7 +46,7 @@ Key applications of block-encodings are:
      - Returns a BlockEncoding representing a polynomial transformation of the operator.
    * - :func:`~qrisp.block_encodings.BlockEncoding.pseudo_inv`
      - Returns a BlockEncoding approximating the threshold matrix pseudoinverse of the operator.
-      * - :func:`~qrisp.block_encodings.BlockEncoding.sim`
+   * - :func:`~qrisp.block_encodings.BlockEncoding.sim`
      - Returns a BlockEncoding approximating Hamiltonian simulation of the operator.
    * - :func:`~qrisp.block_encodings.BlockEncoding.svt`
      - Returns a BlockEncoding representing a singular value transformation of the operator.
