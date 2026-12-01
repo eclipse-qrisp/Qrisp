@@ -1288,8 +1288,13 @@ def reset(
     Parameters
     ----------
     qubits : Qubit or list[Qubit] or QuantumVariable or QuantumArray or DynamicQubitArray
-        The qubits to reset. In Jasp mode, a qubit array, such as a slice of a
-        QuantumVariable, can be reset too.
+        The qubits to reset. In :ref:`Jasp <jasp>` mode, a qubit array, such as a slice
+        of a QuantumVariable, can be reset too, but a list of qubits cannot.
+
+    Raises
+    ------
+    TypeError
+        In Jasp mode, if ``qubits`` has a type that cannot be reset.
 
     """
     qs = find_qs(qubits)
