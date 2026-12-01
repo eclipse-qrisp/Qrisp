@@ -1359,11 +1359,13 @@ def barrier(
 
     """
     tracing = check_for_tracing_mode()
+    # In Jasp mode, these have no static number of qubits, so no Barrier operation can be
+    # built. Qubit arrays and traced qubits only exist in Jasp mode.
+    traced_size = tracing and isinstance(qubits, QuantumVariable)
+    if traced_size or isinstance(qubits, (DynamicQubitArray, jax.core.Tracer)):
+        return
     if isinstance(qubits, Qubit):
         qubits = [qubits]
-    elif tracing and isinstance(qubits, (QuantumVariable, DynamicQubitArray, jax.core.Tracer)):
-        # These have no static number of qubits, so no Barrier operation can be built.
-        return
     elif not tracing and isinstance(qubits, QuantumArray):
         # One barrier qubit per qubit of the array, not per element.
         qubits = convert_to_qb_list(qubits)
