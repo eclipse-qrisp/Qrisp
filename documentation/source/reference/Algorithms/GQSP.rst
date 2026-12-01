@@ -20,6 +20,8 @@ Algorithms & Applications
     inversion
     dalzell_inversion
     pseudo_inversion
+    resolvent
+    greens_function
     convolve
     fourier_series_loader
 
@@ -32,5 +34,7 @@ Utilities
     poly2cheb
     cheb2poly
     gqsp_angles
+    resolvent_degree
+    greens_function_degree
     qsp_angles
     qsvt_angles

@@ -30,6 +30,11 @@ Key applications of block-encodings are:
 - **Hamiltonian Simulation:** Implements time-evolution :math:`e^{-iHt}` by approximating the exponential function with a low-degree polynomial [Low2019]_.
   See :func:`~qrisp.block_encodings.BlockEncoding.sim`.
 
+- **Resolvents and Green's Functions:** Block-encodes the resolvent :math:`(z-H)^{-1}` and the retarded Green's function
+  :math:`(\omega + E_0 + i\Gamma - H)^{-1}` via an exact Chebyshev expansion of :math:`1/(z-x)` [Motlagh2024]_.
+  Spectral functions follow from the success probability of the block-encoding.
+  See :func:`~qrisp.block_encodings.BlockEncoding.resolvent` and :func:`~qrisp.block_encodings.BlockEncoding.greens_function`.
+
 
 .. list-table::
    :header-rows: 0
@@ -41,10 +46,14 @@ Key applications of block-encodings are:
      - Returns a BlockEncoding representing a polynomial transformation of the operator.
    * - :func:`~qrisp.block_encodings.BlockEncoding.pseudo_inv`
      - Returns a BlockEncoding approximating the threshold matrix pseudoinverse of the operator.
-   * - :func:`~qrisp.block_encodings.BlockEncoding.sim`
+      * - :func:`~qrisp.block_encodings.BlockEncoding.sim`
      - Returns a BlockEncoding approximating Hamiltonian simulation of the operator.
    * - :func:`~qrisp.block_encodings.BlockEncoding.svt`
      - Returns a BlockEncoding representing a singular value transformation of the operator.
+   * - :func:`~qrisp.block_encodings.BlockEncoding.resolvent`
+     - Returns a BlockEncoding approximating the resolvent :math:`(z-A)^{-1}` of the operator.
+   * - :func:`~qrisp.block_encodings.BlockEncoding.greens_function`
+     - Returns a BlockEncoding approximating the retarded Green's function of the operator.
 
 **References**
 
