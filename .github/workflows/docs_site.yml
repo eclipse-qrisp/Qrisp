@@ -10,9 +10,6 @@ on:
   push:
     branches:
       - main
-      # TEMPORARY, for testing in the fork: remove before the pull request to
-      # eclipse-qrisp. "+" is a pattern character in branch filters, so it is escaped.
-      - 'Build-and-host-documentation-for-all-released-Qrisp-versions-\+-development-version'
   pull_request:
     types:
       - opened
@@ -21,8 +18,6 @@ on:
       - ready_for_review
     branches:
       - main
-      # TEMPORARY, see above
-      - 'Build-and-host-documentation-for-all-released-Qrisp-versions-\+-development-version'
     # The documentation of the checkout itself is already built for pull
     # requests by Read the Docs. Pull requests rebuild the website only when
     # they change how it is built.
