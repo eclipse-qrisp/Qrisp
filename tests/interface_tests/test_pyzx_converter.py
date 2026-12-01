@@ -790,6 +790,23 @@ def test_measurement_destination_pyzx_to_qrisp() -> None:
     assert qc.data[0].clbits == qc.data[1].clbits
 
 
+@pytest.mark.parametrize(
+    "bit_amount, expected_index",
+    [(0, 0), (2, 1)],
+    ids=["undeclared", "declared"],
+)
+def test_measurement_named_destination_reuses_clbit(bit_amount: int, expected_index: int) -> None:
+    """PyZX measurements sharing a result_symbol must share a Qrisp clbit."""
+    c = Circuit(2, bit_amount=bit_amount)
+    c.add_gate("Measurement", 0, result_symbol="c[1]")
+    c.add_gate("Measurement", 1, result_symbol="c[1]")
+
+    qc = QuantumCircuit.from_pyzx(c)
+
+    assert qc.data[0].clbits == qc.data[1].clbits
+    assert qc.data[0].clbits[0] == qc.clbits[expected_index]
+
+
 def test_measurement_and_reset_qrisp_to_pyzx() -> None:
     """Measurement and reset are emitted as the corresponding PyZX operations."""
     qc = QuantumCircuit(2, 1)

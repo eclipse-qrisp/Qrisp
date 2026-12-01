@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import copy
+import re
 from collections.abc import Callable
 from fractions import Fraction
 from functools import partial
@@ -223,24 +224,34 @@ def _ungadget(gate: Gate) -> Gate:
     return result
 
 
-def _measurement_clbit(qc: QuantumCircuit, result_bit: int | None, declared_bits: int) -> Clbit:
+def _measurement_clbit(
+    qc: QuantumCircuit,
+    result_bit: int | None,
+    result_symbol: str | None,
+    declared_bits: int,
+    symbol_map: dict[str, Clbit],
+) -> Clbit:
     """Return the Qrisp clbit for a PyZX measurement destination.
 
     Used by :func:`_handle_measurement` in the PyZX-to-Qrisp gate table.
 
-    A measurement without a destination is assigned a freshly allocated
-    classical bit. An explicit destination that exceeds the circuit's declared
-    classical bit count raises a ``ValueError``.
+    Numeric destinations reuse the declared clbit. Named destinations are
+    resolved through ``symbol_map`` so repeated uses of the same name share one
+    clbit. A measurement with neither destination field gets a fresh clbit.
 
     Parameters
     ----------
     qc : QuantumCircuit
         The Qrisp circuit that receives the measurement.
     result_bit : int or None
-        The measurement's destination as reported by PyZX.
+        The measurement's numeric destination as reported by PyZX.
+    result_symbol : str or None
+        The measurement's named destination as reported by PyZX.
     declared_bits : int
         The classical-bit count declared by the source PyZX circuit, captured
         before conversion allocates any additional clbits.
+    symbol_map : dict[str, Clbit]
+        Mapping from PyZX result symbols to already allocated Qrisp clbits.
 
     Returns
     -------
@@ -254,14 +265,29 @@ def _measurement_clbit(qc: QuantumCircuit, result_bit: int | None, declared_bits
         bits.
 
     """
-    if result_bit is None:
-        return qc.add_clbit()
-    if not 0 <= result_bit < declared_bits:
-        raise ValueError(
-            f"Measurement targets result bit {result_bit}, but the PyZX circuit "
-            f"only declares {declared_bits} classical bits."
-        )
-    return qc.clbits[result_bit]
+    if result_bit is not None:
+        if not 0 <= result_bit < declared_bits:
+            raise ValueError(
+                f"Measurement targets result bit {result_bit}, but the PyZX circuit "
+                f"only declares {declared_bits} classical bits."
+            )
+        return qc.clbits[result_bit]
+
+    if result_symbol is not None:
+        clbit = symbol_map.get(result_symbol)
+        if clbit is not None:
+            return clbit
+
+        # A standard ``c[N]`` symbol refers to a declared bit when possible.
+        match = re.fullmatch(r"c\[(\d+)\]", result_symbol)
+        if match is not None and int(match.group(1)) < declared_bits:
+            clbit = qc.clbits[int(match.group(1))]
+        else:
+            clbit = qc.add_clbit()
+        symbol_map[result_symbol] = clbit
+        return clbit
+
+    return qc.add_clbit()
 
 
 def _circuit_signature(circuit: QuantumCircuit) -> tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...]:
@@ -641,12 +667,13 @@ def _handle_measurement(
     method: Callable[..., None],
     gate: Gate,
     declared_bits: int,
+    symbol_map: dict[str, Clbit],
 ) -> None:
     """Append a measurement, allocating a clbit when PyZX has no destination.
 
     Used as the ``Measurement`` handler in the PyZX-to-Qrisp gate table.
     """
-    method(gate.target, _measurement_clbit(qc, gate.result_bit, declared_bits))
+    method(gate.target, _measurement_clbit(qc, gate.result_bit, gate.result_symbol, declared_bits, symbol_map))
 
 
 def _handle_single_qubit_parameter_free(qc: QuantumCircuit, method: Callable[..., None], gate: Gate) -> None:
@@ -759,6 +786,7 @@ def convert_from_pyzx(pyzx_circuit: Circuit) -> QuantumCircuit:
 
     declared_bits = pyzx_circuit.bits
     qc = QuantumCircuit(pyzx_circuit.qubits, declared_bits)
+    measurement_symbols: dict[str, Clbit] = {}
 
     gate_table: dict[str, tuple[Callable[..., None] | None, Callable[..., None] | None]] = {
         # single-qubit gates
@@ -802,7 +830,10 @@ def convert_from_pyzx(pyzx_circuit: Circuit) -> QuantumCircuit:
         "RXX": (qc.rxx, _handle_two_qubit_one_parameter),
         "FSim": (None, None),
         # non-unitary operations
-        "Measurement": (qc.measure, partial(_handle_measurement, declared_bits=declared_bits)),
+        "Measurement": (
+            qc.measure,
+            partial(_handle_measurement, declared_bits=declared_bits, symbol_map=measurement_symbols),
+        ),
         "Reset": (qc.reset, _handle_single_qubit_parameter_free),
         "InitAncilla": (None, None),
         "PostSelect": (None, None),
