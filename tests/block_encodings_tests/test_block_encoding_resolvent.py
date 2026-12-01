@@ -93,6 +93,20 @@ def test_resolvent_degree_pole_on_interval(z):
         resolvent_degree(z, 1.0)
 
 
+# For |x| >~ 1e8, x * x - 1 rounds to x * x, so x - s cancels to 0 and log|r| fails.
+@pytest.mark.parametrize("x", [1e4, 1e9, 2.0**30, -(2.0**30), 1e9j, 1e6 + 1e6j])
+def test_resolvent_far_pole(x):
+    """Test that poles far from the spectrum give a finite degree and accurate coefficients."""
+    K = resolvent_degree(x, 1.0, 1e-6)
+    assert isinstance(K, int)
+    assert K >= 1
+
+    r, s = 1.0 / (2.0 * x), x  # leading order of the small root and sqrt(x^2 - 1) for |x| >> 1
+    coeffs = np.asarray(_chebyshev_coeffs(x, 1))
+    d = float(_distance_to_interval(x))
+    np.testing.assert_allclose(coeffs, [d / s, 2.0 * d * r / s], rtol=1e-6)
+
+
 @pytest.mark.parametrize("eps", [0.0, 1.0, -0.1])
 def test_resolvent_degree_invalid_eps(eps):
     """Test that eps outside (0, 1) is rejected."""
