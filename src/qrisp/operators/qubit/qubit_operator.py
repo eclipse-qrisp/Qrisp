@@ -1974,7 +1974,7 @@ class QubitOperator(Hamiltonian):
         # built from a normalized copy, so later in-place changes of self do not affect it.
         plan = _create_measurement_plan(self, diagonalization_method)
         shots = plan.allocate_shots(atol=atol, rtol=rtol)
-        num_qubits = self.find_minimal_qubit_amount()
+        num_qubits = plan.num_qubits
         fixed_subs_dic = subs_dic or {}
 
         def return_function(*args, subs_dic=None):

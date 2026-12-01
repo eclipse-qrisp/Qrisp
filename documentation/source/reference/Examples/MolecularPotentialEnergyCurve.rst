@@ -39,7 +39,7 @@ Then we utilize the :meth:`electronic_structure_problem <qrisp.vqe.problems.elec
 
 VQE is a probabilistic algorithm and may not yield the optimal solution every time. 
 Therefore, we run VQE five times for each instance and select the minimal energy that was found.
-For more acurate results we set the absolute measurement tolerance ``mes_kwargs={'atol':0.005}``. 
+For more accurate results we set the absolute measurement tolerance ``mes_kwargs={'atol':0.005}``. 
 
 ::
 

@@ -32,7 +32,7 @@ class _RunData(dict):
             warnings.warn(
                 "The precision entry of the run data is deprecated; use atol or rtol.",
                 QrispDeprecationWarning,
-                stacklevel=3,
+                stacklevel=2,
             )
             return self["atol"] if self["atol"] is not None else self["rtol"]
         raise KeyError(key)
@@ -133,7 +133,7 @@ class VQEBenchmark:
             \text{OQV} = \text{circuit_depth} \times \text{qubits} \times \text{shots} \times \text{iterations}
 
         where $\text{shots} = 1/\text{tol}^2$ and $\text{tol}$ is the ``atol`` or ``rtol`` of the run.
-        The acutal number of shots exhibits a scaling factor that depends on the Hamiltonian.
+        The actual number of shots exhibits a scaling factor that depends on the Hamiltonian.
         For different Hamiltonians, the results for the OQV metric are not comparable, and neither are
         runs that used ``atol`` with runs that used ``rtol``.
 
