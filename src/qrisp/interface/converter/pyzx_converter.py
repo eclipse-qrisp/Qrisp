@@ -27,9 +27,23 @@ from importlib.metadata import version as package_version
 from typing import TYPE_CHECKING
 
 import numpy as np
+
+# ``packaging`` is not a direct Qrisp dependency, but it is always available as
+# a transitive dependency through matplotlib, which both Qrisp and PyZX depend
+# on. Importing it here therefore does not require adding it to pyproject.toml.
 from packaging.version import InvalidVersion, Version
 
-from qrisp import HGate, QuantumCircuit, RYGate, RZGate, SwapGate, SXGate, ZGate, u3Gate
+from qrisp.circuit import (
+    ControlledOperation,
+    HGate,
+    QuantumCircuit,
+    RYGate,
+    RZGate,
+    SwapGate,
+    SXGate,
+    ZGate,
+    u3Gate,
+)
 
 if TYPE_CHECKING:
     from pyzx import Circuit
@@ -38,8 +52,10 @@ if TYPE_CHECKING:
     from qrisp import Clbit, Operation, Qubit
 
 
-# PyZX 0.10 introduced the expanded circuit gate set and ``Circuit.bits`` we
-# rely on; 0.10.1 is the first supported release. See the PyZX release notes:
+# We rely on the circuit gate set PyZX added in 0.10 (``Reset``,
+# ``ConditionalGate``, and ``PhaseGadget``/``as_gadget``); ``Circuit.bits`` is
+# older than that. We require 0.10.1 because it's the first release with Python
+# 3.13 support, matching the Python versions Qrisp supports. Release notes:
 # https://github.com/zxcalc/pyzx/releases/tag/v0.10.0
 # https://github.com/zxcalc/pyzx/releases/tag/v0.10.1
 MIN_PYZX_VERSION = "0.10.1"
@@ -207,14 +223,14 @@ def _ungadget(gate: Gate) -> Gate:
     return result
 
 
-def _measurement_clbit(qc: QuantumCircuit, result_bit: int | None) -> Clbit:
+def _measurement_clbit(qc: QuantumCircuit, result_bit: int | None, declared_bits: int) -> Clbit:
     """Return the Qrisp clbit for a PyZX measurement destination.
 
     Used by :func:`_handle_measurement` in the PyZX-to-Qrisp gate table.
 
     A measurement without a destination is assigned a freshly allocated
-    classical bit. An explicit destination that exceeds the circuit's classical
-    bit count raises a ``ValueError``.
+    classical bit. An explicit destination that exceeds the circuit's declared
+    classical bit count raises a ``ValueError``.
 
     Parameters
     ----------
@@ -222,6 +238,9 @@ def _measurement_clbit(qc: QuantumCircuit, result_bit: int | None) -> Clbit:
         The Qrisp circuit that receives the measurement.
     result_bit : int or None
         The measurement's destination as reported by PyZX.
+    declared_bits : int
+        The classical-bit count declared by the source PyZX circuit, captured
+        before conversion allocates any additional clbits.
 
     Returns
     -------
@@ -231,15 +250,16 @@ def _measurement_clbit(qc: QuantumCircuit, result_bit: int | None) -> Clbit:
     Raises
     ------
     ValueError
-        If ``result_bit`` is an index beyond the circuit's classical bits.
+        If ``result_bit`` is an index beyond the circuit's declared classical
+        bits.
 
     """
     if result_bit is None:
         return qc.add_clbit()
-    if not 0 <= result_bit < len(qc.clbits):
+    if not 0 <= result_bit < declared_bits:
         raise ValueError(
             f"Measurement targets result bit {result_bit}, but the PyZX circuit "
-            f"only declares {len(qc.clbits)} classical bits."
+            f"only declares {declared_bits} classical bits."
         )
     return qc.clbits[result_bit]
 
@@ -386,6 +406,20 @@ def _has_default_ctrl_state(op: Operation) -> bool:
 
     state = str(ctrl_state)
     return len(state) == len(controls) and set(state) == {"1"}
+
+
+def _is_native_operation(op: Operation, gate_map: dict[str, str | Callable[..., None]]) -> bool:
+    """Return whether ``op`` can be mapped directly to a PyZX gate.
+
+    Used by :func:`convert_to_pyzx` for both transpilation and gate emission.
+
+    A matching name is not sufficient: custom operations may reuse a native
+    name while carrying their own definition. Built-in controlled operations
+    also have definitions, but their names still identify the full operation.
+    """
+    if op.name not in gate_map or not _has_default_ctrl_state(op):
+        return False
+    return op.definition is None or isinstance(op, ControlledOperation)
 
 
 def _check_ctrl_state(op: Operation) -> None:
@@ -555,7 +589,7 @@ def convert_to_pyzx(qrisp_circuit: QuantumCircuit) -> Circuit:
     qrisp_circuit = _transpile(
         qrisp_circuit,
         gate_map,
-        needs_transpile=lambda op: op.name not in gate_map or not _has_default_ctrl_state(op),
+        needs_transpile=lambda op: not _is_native_operation(op, gate_map),
     )
 
     num_qubits = qrisp_circuit.num_qubits()
@@ -565,9 +599,9 @@ def convert_to_pyzx(qrisp_circuit: QuantumCircuit) -> Circuit:
     qubit_map: dict[Qubit, int] = {}
     for i, q in enumerate(qrisp_circuit.qubits):
         qubit_map[q] = i
-    clbit_map: dict[Clbit, int] = {}
-    for i, c in enumerate(qrisp_circuit.clbits):
-        clbit_map[c] = i
+    # Resolve clbits by identifier: distinct Clbit objects can share an
+    # identifier but are not equal as dictionary keys.
+    clbit_map = {clbit.identifier: i for i, clbit in enumerate(qrisp_circuit.clbits)}
 
     for instr in qrisp_circuit.data:
         _check_ctrl_state(instr.op)
@@ -576,13 +610,16 @@ def convert_to_pyzx(qrisp_circuit: QuantumCircuit) -> Circuit:
         params = instr.op.params if hasattr(instr.op, "params") else []
         pyzx_op_qubits = [qubit_map[qubit] for qubit in instr.qubits]
 
+        if not _is_native_operation(instr.op, gate_map):
+            raise ValueError(f"Operation {name!r} could not be transpiled to a native PyZX gate.")
+
         mapping = gate_map[name]
         if not isinstance(mapping, str):
             mapping(pyzx_circuit, pyzx_op_qubits, params)
             continue
 
         if name == "measure" and instr.clbits:
-            pyzx_circuit.add_gate("Measurement", pyzx_op_qubits[0], clbit_map[instr.clbits[0]])
+            pyzx_circuit.add_gate("Measurement", pyzx_op_qubits[0], clbit_map[instr.clbits[0].identifier])
         elif params:
             pyzx_circuit.add_gate(mapping, *pyzx_op_qubits, *[_phase(p) for p in params])
         else:
@@ -599,12 +636,17 @@ def _append_controlled_sx(qc: QuantumCircuit, x: Qubit, y: Qubit) -> None:
     qc.append(SXGate().control(), [x, y])
 
 
-def _handle_measurement(qc: QuantumCircuit, method: Callable[..., None], gate: Gate) -> None:
+def _handle_measurement(
+    qc: QuantumCircuit,
+    method: Callable[..., None],
+    gate: Gate,
+    declared_bits: int,
+) -> None:
     """Append a measurement, allocating a clbit when PyZX has no destination.
 
     Used as the ``Measurement`` handler in the PyZX-to-Qrisp gate table.
     """
-    method(gate.target, _measurement_clbit(qc, gate.result_bit))
+    method(gate.target, _measurement_clbit(qc, gate.result_bit, declared_bits))
 
 
 def _handle_single_qubit_parameter_free(qc: QuantumCircuit, method: Callable[..., None], gate: Gate) -> None:
@@ -690,7 +732,8 @@ def convert_from_pyzx(pyzx_circuit: Circuit) -> QuantumCircuit:
     ImportError
         If PyZX is not installed or older than ``0.10.1``.
     ValueError
-        If a gate is not supported by the converter or a parameter is symbolic.
+        If a gate is not supported by the converter, a parameter is symbolic, or
+        the circuit uses qubit initialization or postselection.
 
     Notes
     -----
@@ -706,7 +749,16 @@ def convert_from_pyzx(pyzx_circuit: Circuit) -> QuantumCircuit:
 
     """
     _import_pyzx()
-    qc = QuantumCircuit(pyzx_circuit.qubits, pyzx_circuit.bits)
+
+    initialize_qubits = getattr(pyzx_circuit, "_initialize_qubits", None)
+    if initialize_qubits is not None and any(initialize_qubits):
+        raise ValueError("PyZX circuits with explicit qubit initialization cannot be converted to Qrisp.")
+
+    if getattr(pyzx_circuit, "_postselect_qubits", None) is not None:
+        raise ValueError("PyZX circuits with postselected measurements cannot be converted to Qrisp.")
+
+    declared_bits = pyzx_circuit.bits
+    qc = QuantumCircuit(pyzx_circuit.qubits, declared_bits)
 
     gate_table: dict[str, tuple[Callable[..., None] | None, Callable[..., None] | None]] = {
         # single-qubit gates
@@ -750,7 +802,7 @@ def convert_from_pyzx(pyzx_circuit: Circuit) -> QuantumCircuit:
         "RXX": (qc.rxx, _handle_two_qubit_one_parameter),
         "FSim": (None, None),
         # non-unitary operations
-        "Measurement": (qc.measure, _handle_measurement),
+        "Measurement": (qc.measure, partial(_handle_measurement, declared_bits=declared_bits)),
         "Reset": (qc.reset, _handle_single_qubit_parameter_free),
         "InitAncilla": (None, None),
         "PostSelect": (None, None),
