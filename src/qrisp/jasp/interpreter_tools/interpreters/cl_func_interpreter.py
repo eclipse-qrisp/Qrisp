@@ -965,16 +965,16 @@ def process_reset(eqn: JaxprEqn, context_dic: ContextDict) -> None:
     bit_array = invalues[-1][0]
 
     if isinstance(eqn.invars[0].aval, AbstractQubitArray):
-        # Reset all qubits in the array
-        start = invalues[0][0]
-        stop = start + invalues[0][1]
+        # Reset every qubit in the array. Its qubit indices need not be contiguous.
+        qubit_reg = invalues[0]
 
         def loop_body(i: QubitIndex, bit_array: BitArray) -> BitArray:
-            """Reset a single qubit by flipping it if it's 1."""
-            bit_array = conditional_bit_flip_bit_array(bit_array, i, get_bit_array(bit_array, i))
-            return bit_array
+            """Reset the i-th qubit of the array by flipping it if it's 1."""
+            qb_index = qubit_reg[i]
+            bit = get_bit_array(bit_array, qb_index)
+            return conditional_bit_flip_bit_array(bit_array, qb_index, bit)
 
-        bit_array = fori_loop(start, stop, loop_body, bit_array)
+        bit_array = fori_loop(0, qubit_reg.counter, loop_body, bit_array)
     else:
         # Reset a single qubit
         bit_array = conditional_bit_flip_bit_array(bit_array, invalues[0], get_bit_array(bit_array, invalues[0]))

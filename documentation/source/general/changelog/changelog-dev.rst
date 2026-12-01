@@ -682,6 +682,22 @@ Bug Fixes
 
   (`PR #949 <https://github.com/eclipse-qrisp/Qrisp/pull/949>`_).
 
+* Fixed :func:`~qrisp.barrier` raising ``TracerIntegerConversionError`` on a
+  QuantumVariable in :ref:`Jasp <jasp>` mode. A QuantumVariable has a traced size, so no
+  barrier operation can be built: in Jasp mode, a barrier on a QuantumVariable, a slice of
+  one or a single qubit now does nothing. A barrier on a list of qubits or on a
+  QuantumArray is applied as before. Outside of Jasp mode, a barrier on a QuantumArray
+  whose elements have several qubits raised a ``ValueError``, and now covers every
+  qubit of the array
+  (`Issue #375 <https://github.com/eclipse-qrisp/Qrisp/issues/375>`_,
+  `PR #1020 <https://github.com/eclipse-qrisp/Qrisp/pull/1020>`_).
+
+* Fixed :func:`~qrisp.reset` raising ``AttributeError`` on a qubit array in
+  :ref:`Jasp <jasp>` mode, such as ``reset(qv.reg)`` or a slice ``reset(qv[0:2])``.
+  Under :func:`~qrisp.jasp.boolean_simulation`, resetting a QuantumVariable or a qubit
+  array left some of its qubits unchanged or reset other qubits. It now resets exactly
+  its qubits (`PR #1020 <https://github.com/eclipse-qrisp/Qrisp/pull/1020>`_).
+
 Compatibility
 -------------
 
