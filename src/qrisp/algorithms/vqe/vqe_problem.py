@@ -244,7 +244,7 @@ class VQEProblem:
         """
         if check_for_tracing_mode():
             # Define optimization wrapper function to be minimized using VQE
-            def optimization_wrapper(theta, state_prep, mes_kwargs):
+            def optimization_wrapper(theta, ev_function):
                 """Wrapper function for the optimization method used in VQE.
 
                 This function calculates the expectation value of the Hamiltonian.
@@ -253,13 +253,8 @@ class VQEProblem:
                 ----------
                 theta : jax.Array
                     The array of angle parameters for the VQE circuit.
-                state_prep : callable
-                    A function returning a QuantumVariable.
-                    The expectation of the Hamiltonian for the state of this QuantumVariable will be measured.
-                    The state preparation function can only take classical values as arguments.
-                    This is because a quantum value would need to be copied for each sampling iteration, which is prohibited by the no-cloning theorem.
-                mes_kwargs : dict
-                    The keyword arguments for the measurement function.
+                ev_function : callable
+                    The expectation value function of the Hamiltonian.
 
                 Returns
                 -------
@@ -267,9 +262,7 @@ class VQEProblem:
                     The expectation value of the Hamiltonian.
 
                 """
-                expectation = self.hamiltonian.expectation_value(state_prep, **mes_kwargs)(theta)
-
-                return expectation
+                return ev_function(theta)
 
         else:
             # Define optimization wrapper function to be minimized using VQE
@@ -328,15 +321,13 @@ class VQEProblem:
 
         # Perform optimization using specified method
         if check_for_tracing_mode():
+            ev_function = self.hamiltonian.expectation_value(state_prep, **mes_kwargs)
             res_sample = jasp_minimize(
                 optimization_wrapper,
                 init_point,
                 method=optimizer,
                 options=options,
-                args=(
-                    state_prep,
-                    mes_kwargs,
-                ),
+                args=(ev_function,),
             )
 
             return res_sample.x, res_sample.fun

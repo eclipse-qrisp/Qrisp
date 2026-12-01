@@ -119,3 +119,26 @@ def test_vqe_benchmark_precision_range_deprecated():
     for kwargs in ({}, {"atol_range": [0.1], "rtol_range": [0.1]}, {"precision_range": [0.1], "rtol_range": [0.1]}):
         with pytest.raises(ValueError, match="Specify"):
             _benchmark(vqe, **kwargs)
+
+
+def test_jasp_vqe_builds_measurement_plan_once(monkeypatch):
+    import qrisp.operators.qubit.qubit_operator as qubit_operator_module
+    from qrisp.jasp import make_jaspr
+
+    calls = []
+    create_plan = qubit_operator_module._create_measurement_plan
+
+    def counting_create_plan(*args, **kwargs):
+        calls.append(None)
+        return create_plan(*args, **kwargs)
+
+    monkeypatch.setattr(qubit_operator_module, "_create_measurement_plan", counting_create_plan)
+
+    vqe = heisenberg_problem(nx.path_graph(2), 1, 0)
+
+    def main():
+        return vqe.run(QuantumVariable(2), depth=1, max_iter=2, optimizer="SPSA")
+
+    make_jaspr(main)()
+
+    assert len(calls) == 1
