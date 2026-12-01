@@ -22,7 +22,7 @@ import copy
 import re
 from collections.abc import Callable
 from fractions import Fraction
-from functools import partial
+from functools import lru_cache, partial
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as package_version
 from typing import TYPE_CHECKING
@@ -38,8 +38,10 @@ from qrisp.circuit import (
     ControlledOperation,
     HGate,
     QuantumCircuit,
+    RXXGate,
     RYGate,
     RZGate,
+    RZZGate,
     SwapGate,
     SXGate,
     ZGate,
@@ -299,9 +301,8 @@ def _transpile(
 def _has_default_ctrl_state(op: Operation) -> bool:
     """Return whether all controls of ``op`` trigger on ``|1>``.
 
-    Used by :func:`_check_ctrl_state` and :func:`_is_native_operation`.
-    Returns ``True`` if the operation has no controls or all controls use the
-    default ``|1>`` state.
+    Used by :func:`_is_native_operation`. Returns ``True`` if the operation has
+    no controls or all controls use the default ``|1>`` state.
     """
     ctrl_state = getattr(op, "ctrl_state", None)
     controls = getattr(op, "controls", None)
@@ -381,6 +382,68 @@ _QRISP_TO_PYZX: dict[str, str | Callable[..., None]] = {
 _QRISP_SKIP_GATES = frozenset({"qb_alloc", "qb_dealloc", "gphase", "id", "barrier"})
 
 
+# Standard Qrisp gates that carry a definition even though they map directly to a
+# PyZX gate. Their definitions are compared against freshly built canonical gates
+# so that custom operations reusing one of these names are still transpiled.
+_STANDARD_DEFINITIONAL_GATES: dict[str, Callable[..., Operation]] = {
+    "swap": SwapGate,
+    "rzz": RZZGate,
+    "rxx": RXXGate,
+}
+
+
+def _definition_signature(circuit: QuantumCircuit) -> tuple[tuple[str, str, tuple[int, ...], tuple[str, ...]], ...]:
+    """Return a structural signature of a gate definition, ignoring qubit identifiers.
+
+    Used by :func:`_has_standard_definition` to compare operation definitions.
+    """
+    qubit_indices = {qubit: i for i, qubit in enumerate(circuit.qubits)}
+    return tuple(
+        (
+            instr.op.name,
+            repr(getattr(instr.op, "params", ())),
+            tuple(qubit_indices[qubit] for qubit in instr.qubits),
+            tuple(clbit.identifier for clbit in instr.clbits),
+        )
+        for instr in circuit.data
+    )
+
+
+@lru_cache(maxsize=None)
+def _standard_definition_signature(name: str, params: tuple) -> tuple[tuple, int] | None:
+    """Return the expected definition signature for a standard gate.
+
+    Used by :func:`_has_standard_definition`; results are cached per gate name
+    and parameter tuple.
+    """
+    factory = _STANDARD_DEFINITIONAL_GATES.get(name)
+    if factory is None:
+        return None
+    try:
+        canonical = factory(*params)
+    except (TypeError, ValueError):
+        return None
+    if canonical.definition is None:
+        return None
+    return _definition_signature(canonical.definition), canonical.num_qubits
+
+
+def _has_standard_definition(op: Operation) -> bool:
+    """Return whether ``op`` matches the canonical definition of a standard gate.
+
+    Used by :func:`_is_native_operation` to accept standard gates that carry a
+    definition while still transpiling custom operations that reuse a native
+    name with their own definition.
+    """
+    if op.definition is None:
+        return False
+    expected = _standard_definition_signature(op.name, tuple(getattr(op, "params", ())))
+    if expected is None:
+        return False
+    signature, num_qubits = expected
+    return op.num_qubits == num_qubits and _definition_signature(op.definition) == signature
+
+
 def _is_native_operation(op: Operation) -> bool:
     """Return whether ``op`` can be mapped directly to a PyZX gate.
 
@@ -389,29 +452,35 @@ def _is_native_operation(op: Operation) -> bool:
     A matching name is not sufficient: custom operations may reuse a native
     name while carrying their own definition. Built-in controlled operations
     also have definitions, but their names still identify the full operation.
+    Standard gates that legitimately carry a definition are recognized by
+    matching their canonical definition.
     """
     if op.name not in _QRISP_TO_PYZX and op.name not in _QRISP_SKIP_GATES:
         return False
-    if not _has_default_ctrl_state(op):
+    if not _has_default_ctrl_state(op) and not isinstance(op, ControlledOperation):
         return False
-    return op.definition is None or isinstance(op, ControlledOperation)
+    return op.definition is None or isinstance(op, ControlledOperation) or _has_standard_definition(op)
 
 
-def _check_ctrl_state(op: Operation) -> None:
-    """Raise if an inverted control survived transpilation.
+def _zero_control_indices(op: Operation) -> list[int]:
+    """Return the indices of controls that trigger on ``|0>``.
 
-    Used by :func:`_emit_pyzx_gate` as a safety net after transpilation. Qrisp
-    keeps the operation name (for example ``"cx"``) when a control is inverted
-    via ``ctrl_state``. Such operations are normally routed through Qrisp's
-    transpiler, which conjugates them with X gates. This check is a safety net
-    for the rare case that transpilation leaves one behind. Raises
-    ``ValueError`` if the operation has a control state other than all ones.
+    Used by :func:`_emit_pyzx_gate` to conjugate inverted controls with NOT
+    gates before and after the mapped gate.
     """
-    if not _has_default_ctrl_state(op):
-        raise ValueError(
-            f"Controlled operation {op.name!r} with ctrl_state={getattr(op, 'ctrl_state', None)!r} "
-            "could not be transpiled into default controls."
-        )
+    controls = getattr(op, "controls", None)
+    ctrl_state = getattr(op, "ctrl_state", None)
+    if controls is None or ctrl_state is None:
+        return []
+    if isinstance(ctrl_state, int):
+        if ctrl_state == -1:
+            return []
+        state = format(ctrl_state, f"0{len(controls)}b")[::-1]
+    else:
+        state = str(ctrl_state)
+    if len(state) != len(controls):
+        return []
+    return [index for index, bit in enumerate(state) if bit == "0"]
 
 
 def _emit_pyzx_gate(
@@ -424,8 +493,6 @@ def _emit_pyzx_gate(
 
     Used by :func:`convert_to_pyzx` to emit one gate per instruction.
     """
-    _check_ctrl_state(instr.op)
-
     name = instr.op.name
     if name in _QRISP_SKIP_GATES:
         return
@@ -443,6 +510,10 @@ def _emit_pyzx_gate(
         pyzx_circuit.add_gate("Measurement", pyzx_op_qubits[0], clbit_map[identifier])
         return
 
+    zero_controls = _zero_control_indices(instr.op)
+    for index in zero_controls:
+        pyzx_circuit.add_gate("NOT", pyzx_op_qubits[index])
+
     mapping = _QRISP_TO_PYZX[name]
     if not isinstance(mapping, str):
         mapping(pyzx_circuit, pyzx_op_qubits, params)
@@ -450,6 +521,9 @@ def _emit_pyzx_gate(
         pyzx_circuit.add_gate(mapping, *pyzx_op_qubits, *[_phase(p) for p in params])
     else:
         pyzx_circuit.add_gate(mapping, *pyzx_op_qubits)
+
+    for index in zero_controls:
+        pyzx_circuit.add_gate("NOT", pyzx_op_qubits[index])
 
 
 def convert_to_pyzx(qrisp_circuit: QuantumCircuit) -> Circuit:

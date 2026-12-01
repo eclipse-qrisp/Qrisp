@@ -22,11 +22,11 @@ from qrisp import QPE, Clbit, QuantumCircuit, QuantumVariable, U1Gate, h, p
 from qrisp.circuit import Instruction, Operation
 from qrisp.circuit import standard_operations as qrisp_ops
 from qrisp.interface.converter.pyzx_converter import (
-    _check_ctrl_state,
     _check_pyzx_compatibility,
     _emit_phase_gate,
     _phase,
     _ungadget,
+    _zero_control_indices,
 )
 
 # ---------------------------------------------------------------------------
@@ -596,45 +596,53 @@ def test_compare_unitaries_global_phase_magnitude(scale: complex, expect_error: 
         compare_unitaries(U, scale * U)
 
 
-def test_inverted_control_is_transpiled() -> None:
-    """Controls that trigger on |0> are decomposed into X-conjugated default controls."""
+@pytest.mark.parametrize(
+    "gate, native",
+    [
+        (qrisp_ops.XGate, "CNOT"),
+        (qrisp_ops.YGate, "CY"),
+        (qrisp_ops.ZGate, "CZ"),
+    ],
+    ids=["x", "y", "z"],
+)
+def test_inverted_control_is_converted(gate: Callable[[], Operation], native: str) -> None:
+    """Controls that trigger on |0> are conjugated with NOT gates, not transpiled."""
     qc = QuantumCircuit(2)
-    qc.append(qrisp_ops.XGate().control(ctrl_state=0), [0, 1])
+    qc.append(gate().control(ctrl_state=0), [0, 1])
 
     check_qrisp_to_pyzx(qc)
+    check_roundtrip(qc)
 
-    expected_not_count = 2
-    names = [gate.name for gate in qc.to_pyzx().gates]
-    assert names.count("NOT") >= expected_not_count
-    assert "CNOT" in names
+    names = [pyzx_gate.name for pyzx_gate in qc.to_pyzx().gates]
+    assert names == ["NOT", native, "NOT"]
 
 
 @pytest.mark.parametrize(
-    "ctrl_state, expect_error",
+    "ctrl_state, expected",
     [
-        (3, False),
-        (2, True),
-        ("11", False),
-        ("10", True),
-        ("1", True),
+        (3, []),
+        (2, [0]),
+        (1, [1]),
+        ("11", []),
+        ("10", [1]),
+        ("01", [0]),
+        ("1", []),
     ],
     ids=[
         "integer_all_ones",
-        "integer_mixed",
+        "integer_low_zero",
+        "integer_high_zero",
         "string_all_ones",
-        "string_mixed",
+        "string_high_zero",
+        "string_low_zero",
         "string_length_mismatch",
     ],
 )
-def test_check_ctrl_state(ctrl_state: int | str, expect_error: bool) -> None:
-    """Integer and string control states are validated against the number of controls."""
-    op = SimpleNamespace(name="cx", ctrl_state=ctrl_state, controls=[object(), object()])
+def test_zero_control_indices(ctrl_state: int | str, expected: list[int]) -> None:
+    """Integer and string control states identify the controls that trigger on |0>."""
+    op = SimpleNamespace(ctrl_state=ctrl_state, controls=[object(), object()])
 
-    if expect_error:
-        with pytest.raises(ValueError, match="ctrl_state"):
-            _check_ctrl_state(op)
-    else:
-        _check_ctrl_state(op)
+    assert _zero_control_indices(op) == expected
 
 
 @pytest.mark.parametrize(
@@ -701,14 +709,16 @@ def test_qrisp_transpilation() -> None:
 
 
 @pytest.mark.parametrize("skip_transpile", [False, True], ids=["transpiled", "emission_guard"])
-def test_custom_operation_named_x_uses_definition(
+@pytest.mark.parametrize("name", ["x", "swap"])
+def test_custom_operation_named_native_uses_definition(
     monkeypatch: pytest.MonkeyPatch,
     skip_transpile: bool,
+    name: str,
 ) -> None:
     """A custom operation sharing a native name is transpiled via its definition."""
     source = QuantumCircuit(1)
     source.h(0)
-    custom = source.to_gate(name="x")
+    custom = source.to_gate(name=name)
 
     qc = QuantumCircuit(1)
     qc.append(custom, [0])
@@ -950,7 +960,15 @@ def test_pyzx_two_qubit_parametric_gate_roundtrip(name: str) -> None:
 
 @pytest.mark.parametrize(
     "name, expected",
-    [("ccx", "Tof"), ("cp", "CPhase"), ("ccz", "CCZ"), ("ch", "CHAD")],
+    [
+        ("ccx", "Tof"),
+        ("cp", "CPhase"),
+        ("ccz", "CCZ"),
+        ("ch", "CHAD"),
+        ("swap", "SWAP"),
+        ("rzz", "RZZ"),
+        ("rxx", "RXX"),
+    ],
 )
 def test_native_pyzx_gate_mapping(name: str, expected: str) -> None:
     """Qrisp gates with a native PyZX equivalent map directly, without decomposition."""

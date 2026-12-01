@@ -2172,73 +2172,84 @@ class QuantumCircuit:
         return convert_to_cirq(self)
 
     def to_pyzx(self):
-        """Method to convert the given QuantumCircuit to a PyZX Circuit.
+        """Convert this circuit to a PyZX ``Circuit``.
 
         Returns
         -------
         pyzx.Circuit
-            A PyZX Circuit equivalent to the Qrisp QuantumCircuit.
+            A PyZX circuit equivalent to this Qrisp circuit, up to global phase.
+
+        Raises
+        ------
+        ImportError
+            If PyZX is not installed or older than ``0.10.1``.
+        ValueError
+            If a gate cannot be transpiled to a gate with a PyZX equivalent, or
+            if a gate parameter is symbolic.
 
         Notes
         -----
-        Requires PyZX >= 0.10.1. Because PyZX does not track global phases,
-        conversions are equivalent only up to global phase.
+        Requires PyZX >= 0.10.1.
 
-        All standard Qrisp gates are supported, either directly or after
-        transpilation. The operations ``gphase``, ``id``, ``barrier``,
-        ``qb_alloc``, and ``qb_dealloc`` have no PyZX representation and are
-        intentionally dropped. Operations that cannot be transpiled raise a
-        ``ValueError``.
+        Qrisp operations are mapped to their native PyZX counterparts where
+        possible (for example ``h`` to ``HAD`` and ``cx`` to ``CNOT``). Gates
+        without a native equivalent are decomposed by Qrisp's transpiler first;
+        if a gate still cannot be expressed in terms of supported operations, a
+        ``ValueError`` is raised.
+
+        Because PyZX does not track global phases, global-phase operations
+        (``gphase``) are dropped and conversions are equivalent only up to
+        global phase. The operations ``id`` and ``barrier`` as well as the
+        allocation markers ``qb_alloc`` and ``qb_dealloc`` are also dropped.
+        Controls that trigger on ``|0>`` are converted by conjugating the
+        corresponding control qubits with ``NOT`` gates, so inverted controlled
+        gates are preserved. Symbolic parameters must be bound before
+        conversion.
+
+        Measurements keep their classical destination: a Qrisp measurement into
+        the ``i``-th ``Clbit`` becomes a PyZX ``Measurement`` with
+        ``result_bit=i``.
 
         Examples
         --------
-        Let's start with a small Bell state on the Qrisp side. We add the
-        qubits explicitly so that the printed diagram has predictable labels:
+        Converting to PyZX and back preserves the circuit up to a global phase.
+        This example combines a native gate, a decomposed gate, and an inverted
+        control:
 
-        >>> from qrisp import QuantumCircuit, Qubit
-        >>> qc = QuantumCircuit()
-        >>> _ = qc.add_qubit(Qubit("q0"))
-        >>> _ = qc.add_qubit(Qubit("q1"))
+        >>> import numpy as np
+        >>> from qrisp import QuantumCircuit
+        >>> from qrisp.circuit import XGate
+        >>> qc = QuantumCircuit(2)
         >>> qc.h(0)
         >>> qc.cx(0, 1)
-        >>> print(qc)  # doctest: +NORMALIZE_WHITESPACE
-            ┌───┐
-        q0: ┤ H ├──■──
-            └───┘┌─┴─┐
-        q1: ─────┤ X ├
-                 └───┘
-
-        Handing this circuit to :meth:`to_pyzx` gives us the matching PyZX
-        gates, with PyZX's own names for H and CNOT:
-
-        >>> pyzx_circuit = qc.to_pyzx()
-        >>> print(pyzx_circuit)
-        Circuit(2 qubits, 0 bits, 2 gates)
-        >>> [(gate.name, gate.target) for gate in pyzx_circuit.gates]
-        [('HAD', 0), ('CNOT', 1)]
-
-        If we convert that PyZX circuit back with :meth:`from_pyzx`, we get the
-        same operations again. The result is only defined up to global phase,
-        since PyZX does not track it:
-
-        >>> qc_roundtrip = QuantumCircuit.from_pyzx(pyzx_circuit)
-        >>> [(ins.op.name, [qc_roundtrip.qubits.index(q) for q in ins.qubits]) for ins in qc_roundtrip.data]
-        [('h', [0]), ('cx', [0, 1])]
-
-        Measurements carry their classical destination along. When qubit 0 is
-        measured into classical bit 0, the PyZX gate remembers that result bit:
-
-        >>> qc = QuantumCircuit(1, 1)
-        >>> qc.measure(0, 0)
-        >>> qc.to_pyzx().gates[0].result_bit
-        0
-
-        Gates that PyZX does not have natively are first broken down by Qrisp's
-        transpiler, so they still make the trip:
-
-        >>> qc = QuantumCircuit(2)
+        >>> qc.append(XGate().control(ctrl_state=0), [0, 1])
         >>> qc.ryy(0.1, 0, 1)
-        >>> len(qc.to_pyzx().gates) > 0
+        >>> qc_roundtrip = QuantumCircuit.from_pyzx(qc.to_pyzx())
+
+        The gate sequences need not match, but the unitaries agree up to a
+        phase of unit magnitude:
+
+        >>> U = qc.get_unitary()
+        >>> U_roundtrip = qc_roundtrip.get_unitary()
+        >>> index = np.unravel_index(np.argmax(np.abs(U)), U.shape)
+        >>> phase = U_roundtrip[index] / U[index]
+        >>> np.allclose(phase * U, U_roundtrip)
+        True
+        >>> np.allclose(abs(phase), 1.0)
+        True
+
+        Global-phase operations are dropped during conversion. They therefore
+        show up as a global phase in the round trip rather than as gates:
+
+        >>> qc = QuantumCircuit(1)
+        >>> qc.x(0)
+        >>> qc.gphase(0.5, 0)
+        >>> qc_roundtrip = QuantumCircuit.from_pyzx(qc.to_pyzx())
+        >>> U = qc.get_unitary()
+        >>> U_roundtrip = qc_roundtrip.get_unitary()
+        >>> index = np.unravel_index(np.argmax(np.abs(U)), U.shape)
+        >>> phase = U_roundtrip[index] / U[index]
+        >>> np.allclose(phase * U, U_roundtrip)
         True
 
         """
@@ -2287,83 +2298,86 @@ class QuantumCircuit:
 
     @classmethod
     def from_pyzx(cls, pyzx_circuit):
-        """Class method to create QuantumCircuits from PyZX Circuits.
+        """Create a ``QuantumCircuit`` from a PyZX ``Circuit``.
 
         Parameters
         ----------
         pyzx_circuit : pyzx.Circuit
-            The PyZX Circuit to convert.
+            The PyZX circuit to convert.
 
         Returns
         -------
         QuantumCircuit
-            The converted QuantumCircuit.
+            A Qrisp circuit equivalent to the input PyZX circuit, up to global
+            phase.
+
+        Raises
+        ------
+        ImportError
+            If PyZX is not installed or older than ``0.10.1``.
+        ValueError
+            If a gate has no Qrisp equivalent and cannot be decomposed, if a
+            phase is symbolic, or if the PyZX circuit uses unsupported metadata
+            such as explicit qubit initialization or postselection.
 
         Notes
         -----
-        Requires PyZX >= 0.10.1. Because PyZX does not track global phases,
-        round-trips are equivalent only up to global phase.
+        Requires PyZX >= 0.10.1.
 
-        PyZX gates without a Qrisp equivalent are decomposed with
-        ``to_basic_gates()`` when possible. The following gates are genuinely
-        unsupported and raise a ``ValueError``: ``FSim``, ``InitAncilla``,
-        ``PostSelect``, ``DiscardBit``, and ``ConditionalGate``.
+        PyZX gates are mapped to their Qrisp counterparts where possible. Gates
+        without a direct equivalent (for example ``ParityPhase``,
+        ``PhaseGadget``, and ``CU``) are decomposed using PyZX's
+        ``to_basic_gates()`` before conversion. ``FSim``, ``InitAncilla``,
+        ``PostSelect``, ``DiscardBit``, and ``ConditionalGate`` have no Qrisp
+        equivalent and cannot be decomposed, so they raise ``ValueError``.
+
+        Measurements are wired to Qrisp ``Clbit`` objects based on their PyZX
+        destination: ``result_bit`` selects a declared classical bit,
+        ``result_symbol`` is reused for repeated names, and a measurement
+        without a destination allocates a new clbit. Because PyZX does not track
+        global phases, round trips are equivalent only up to global phase.
+        Symbolic phases must be replaced by numeric values before conversion.
 
         Examples
         --------
-        This time we start on the PyZX side and build a two-qubit Bell circuit
-        directly from PyZX gates:
+        Round-tripping a PyZX circuit through Qrisp preserves its matrix up to
+        a global phase. Here a ``ParityPhase`` gate has to be decomposed into a
+        short Qrisp CNOT/RZ sequence:
 
+        >>> import numpy as np
+        >>> from fractions import Fraction
         >>> from pyzx import Circuit
         >>> from qrisp import QuantumCircuit
-        >>> pyzx_circuit = Circuit(2)
-        >>> pyzx_circuit.add_gate("HAD", 0)
-        >>> pyzx_circuit.add_gate("CNOT", 0, 1)
-        >>> print(pyzx_circuit)
-        Circuit(2 qubits, 0 bits, 2 gates)
-
-        Calling :meth:`from_pyzx` gives us the equivalent Qrisp circuit. We
-        rename the auto-generated qubits here only so the printed diagram stays
-        stable from run to run:
-
-        >>> qc = QuantumCircuit.from_pyzx(pyzx_circuit)
-        >>> for i, qubit in enumerate(qc.qubits):
-        ...     qubit.identifier = f"q{i}"
-        >>> print(qc)  # doctest: +NORMALIZE_WHITESPACE
-            ┌───┐
-        q0: ┤ H ├──■──
-            └───┘┌─┴─┐
-        q1: ─────┤ X ├
-                 └───┘
-
-        Sending it back through :meth:`to_pyzx` reproduces the same PyZX gates
-        we started with:
-
-        >>> pyzx_roundtrip = qc.to_pyzx()
-        >>> print(pyzx_roundtrip)
-        Circuit(2 qubits, 0 bits, 2 gates)
-        >>> [(gate.name, gate.target) for gate in pyzx_roundtrip.gates]
-        [('HAD', 0), ('CNOT', 1)]
-
-        A PyZX result bit becomes the Qrisp clbit that receives the measurement.
-        Here qubit 0 is measured into result bit 0, and the converted circuit
-        stores the outcome in the matching clbit:
-
-        >>> pyzx_circuit = Circuit(1, bit_amount=1)
-        >>> pyzx_circuit.add_gate("Measurement", 0, result_bit=0)
-        >>> qc = QuantumCircuit.from_pyzx(pyzx_circuit)
-        >>> [(ins.op.name, qc.clbits.index(ins.clbits[0])) for ins in qc.data]
-        [('measure', 0)]
-
-        If PyZX has a gate that Qrisp does not, PyZX is asked to decompose it
-        first. A parity-phase gate, for example, becomes a short CNOT/RZ
-        sequence:
-
-        >>> from fractions import Fraction
         >>> pyzx_circuit = Circuit(3)
         >>> pyzx_circuit.add_gate("ParityPhase", Fraction(1, 2), 0, 1, 2)
-        >>> [ins.op.name for ins in QuantumCircuit.from_pyzx(pyzx_circuit).data]
+        >>> qc = QuantumCircuit.from_pyzx(pyzx_circuit)
+        >>> [ins.op.name for ins in qc.data]
         ['cx', 'cx', 'rz', 'cx', 'cx']
+
+        Sending the result back to PyZX gives an equivalent circuit:
+
+        >>> pyzx_roundtrip = qc.to_pyzx()
+        >>> U = pyzx_circuit.to_matrix()
+        >>> U_roundtrip = pyzx_roundtrip.to_matrix()
+        >>> index = np.unravel_index(np.argmax(np.abs(U)), U.shape)
+        >>> phase = U_roundtrip[index] / U[index]
+        >>> np.allclose(phase * U, U_roundtrip)
+        True
+        >>> np.allclose(abs(phase), 1.0)
+        True
+
+        Native PyZX gates round-trip the same way:
+
+        >>> pyzx_circuit = Circuit(2)
+        >>> pyzx_circuit.add_gate("SWAP", 0, 1)
+        >>> pyzx_circuit.add_gate("RZZ", 0, 1, Fraction(1, 3))
+        >>> qc_roundtrip = QuantumCircuit.from_pyzx(pyzx_circuit).to_pyzx()
+        >>> U = pyzx_circuit.to_matrix()
+        >>> U_roundtrip = qc_roundtrip.to_matrix()
+        >>> index = np.unravel_index(np.argmax(np.abs(U)), U.shape)
+        >>> phase = U_roundtrip[index] / U[index]
+        >>> np.allclose(phase * U, U_roundtrip)
+        True
 
         """
         # NOTE: This is here to avoid circular imports
