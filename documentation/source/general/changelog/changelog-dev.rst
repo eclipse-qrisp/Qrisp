@@ -687,6 +687,7 @@ Bug Fixes
   <qrisp.QuantumCircuit.from_qiskit>`, which also broke printing them.
   ``RYYGate`` was not registered for import, so it was imported as a generic
   gate that lost its angle.
+  (`PR #1059 <https://github.com/eclipse-qrisp/Qrisp/pull/1059>`_).
 
 Compatibility
 -------------
