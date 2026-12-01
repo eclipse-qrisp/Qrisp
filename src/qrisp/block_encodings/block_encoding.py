@@ -26,7 +26,15 @@ from .constructors import (
     build_from_operator,
     build_from_projector,
 )
-from .transformations import apply_inv, apply_poly, apply_pseudo_inv, apply_sim, apply_svt
+from .transformations import (
+    apply_greens_function,
+    apply_inv,
+    apply_poly,
+    apply_pseudo_inv,
+    apply_resolvent,
+    apply_sim,
+    apply_svt,
+)
 
 BlockEncoding.from_array = classmethod(build_from_array)
 BlockEncoding.from_eye = classmethod(build_from_eye)
@@ -41,5 +49,7 @@ BlockEncoding.poly = apply_poly
 BlockEncoding.pseudo_inv = apply_pseudo_inv
 BlockEncoding.sim = apply_sim
 BlockEncoding.svt = apply_svt
+BlockEncoding.resolvent = apply_resolvent
+BlockEncoding.greens_function = apply_greens_function
 
 __all__ = ["BlockEncoding"]

@@ -162,3 +162,24 @@ def test_yqsp_angles_unimplemented():
 
     with pytest.raises(NotImplementedError):
         yqsp_angles(np.array([1.0, 0.0, 0.0]))
+
+
+@pytest.mark.parametrize("degree", [1500, 4000])
+def test_gqsp_angles_high_degree(degree):
+    """Test that the normalization of poly_to_nlft_sequence is correct for degrees of at least 1024.
+
+    The maximum of |p| on the unit circle used to be evaluated on a fixed grid of 1024 points,
+    which silently truncates all coefficients beyond degree 1023.
+    """
+    p = np.zeros(degree + 1, dtype=np.complex128)
+    p[0] = 0.1
+    p[degree // 2] = 0.2j
+    p[degree] = 0.7
+
+    # Maximum of |p| on the unit circle, evaluated on an oversampled grid.
+    expected_max = np.max(np.abs(np.fft.fft(p, n=16 * len(p))))
+
+    F, alpha = poly_to_nlft_sequence(p)
+    assert np.isclose(0.99 * alpha, expected_max, rtol=1e-3)
+
+    assert_nlft_sequence_match_target(F_sequence=F, alpha=alpha, target_coeffs=p, num_test_points=200, atol=1e-5)

@@ -100,6 +100,24 @@ New Features
   * Raises ``ValueError`` for a non-positive shot count — including a
     dynamic one, which only becomes concrete once the backend runs.
 
+- **Resolvents and Green's functions of block-encoded operators**
+  :meth:`BlockEncoding.resolvent <qrisp.block_encodings.BlockEncoding.resolvent>`
+  returns a block-encoding of :math:`(z - A)^{-1}` for a Hermitian operator
+  :math:`A` and :math:`z \notin [-\lambda, \lambda]`, and
+  :meth:`BlockEncoding.greens_function <qrisp.block_encodings.BlockEncoding.greens_function>`
+  returns the retarded Green's function
+  :math:`(\omega + E_0 + i\Gamma - H)^{-1}`. The function :math:`1/(z - x)`
+  is expanded exactly in Chebyshev polynomials (no fitting) and applied via
+  GQSP on the qubitization walk operator; the normalization is within a few
+  percent of the optimal :math:`1/\mathrm{dist}(z, [-\lambda, \lambda])`.
+  ``z`` and ``omega`` may be traced values (Jasp sweeps) when the degree ``K``
+  is given. Also available as :func:`qrisp.gqsp.resolvent`,
+  :func:`qrisp.gqsp.greens_function`, and the degree estimators
+  :func:`qrisp.gqsp.resolvent_degree` and
+  :func:`qrisp.gqsp.greens_function_degree`. Operator inputs have their
+  identity component folded into the pole, which lowers the normalization.
+  (`PR #1060 <https://github.com/eclipse-qrisp/Qrisp/pull/1060>`_)
+
 Improvements
 ------------
 
@@ -257,6 +275,12 @@ Other New Features
 
 Bug Fixes
 ---------
+
+* Fixed :func:`gqsp_angles <qrisp.gqsp.gqsp_angles>` for polynomials of degree
+  1024 or higher. The maximum of :math:`|p|` on the unit circle was evaluated on
+  a fixed grid of 1024 points, which truncated all higher coefficients and gave
+  a wrong normalization. The grid is now oversampled relative to the degree
+  (`PR #1060 <https://github.com/eclipse-qrisp/Qrisp/pull/1060>`_).
 
 * Fixed terminal sampling returning fewer than ``shots`` samples from
   :func:`~qrisp.jasp.sample` when distinct measurement results decode to the

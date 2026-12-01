@@ -318,7 +318,10 @@ def poly_to_nlft_sequence(p: "ArrayLike") -> Array:
 
     """
     # Comupute the maximum of |p(z)| for |z|=1
-    M = _maximum(p, N=1024)
+    # The grid must be larger than the degree, otherwise the FFT truncates the coefficients.
+    # Use the same oversampled grid as _complementary_polynomial (static, since p.shape is static).
+    d = p.shape[0] - 1
+    M = _maximum(p, N=max(1024, 8 * (1 << (2 * d + 2).bit_length())))
 
     # Rescale p(z)
     # Divide by M such that |p(z)|<=1 for |z|=1 and QSP success probability is maximized

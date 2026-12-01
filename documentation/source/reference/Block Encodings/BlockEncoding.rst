@@ -124,6 +124,10 @@ Algorithms & Applications
      - Returns a BlockEncoding approximating Hamiltonian simulation of the operator.
    * - :func:`~qrisp.block_encodings.BlockEncoding.svt`
      - Returns a BlockEncoding representing a singular value transformation of the operator.
+   * - :func:`~qrisp.block_encodings.BlockEncoding.resolvent`
+     - Returns a BlockEncoding approximating the resolvent :math:`(z-A)^{-1}` of the operator.
+   * - :func:`~qrisp.block_encodings.BlockEncoding.greens_function`
+     - Returns a BlockEncoding approximating the retarded Green's function of the operator.
 
 .. toctree::
    :hidden:
@@ -133,3 +137,5 @@ Algorithms & Applications
    methods/pseudo_inv
    methods/sim
    methods/svt
+   methods/resolvent
+   methods/greens_function
