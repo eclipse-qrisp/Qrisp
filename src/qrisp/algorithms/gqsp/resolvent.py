@@ -45,14 +45,14 @@ def _r_and_s(x: "ArrayLike") -> tuple["Array", "Array"]:
     r"""Return $r = x - s$ with $|r| \leq 1$ and the matching branch $s$ of $\sqrt{x^2-1}$.
 
     Since $r (x + s) = 1$, flipping the sign of $s$ maps $r$ to $1/r$. The branch with $|r| < 1$ is the one
-    for which the Chebyshev series of $1/(x - t)$ converges on $[-1, 1]$.
+    for which the Chebyshev series of $1/(x - t)$ converges on $[-1, 1]$. It is the branch with
+    $|x + s| \geq |x - s|$, i.e. $\mathrm{Re}(\bar{x} s) \geq 0$. The small root is computed as $r = 1/(x + s)$
+    rather than $x - s$ to avoid cancellation for $|x| \gg 1$.
     """
     x = jnp.asarray(x, dtype=jnp.complex128)
-    s = jnp.sqrt(x * x - 1.0)
-    r = x - s
-    flip = jnp.abs(r) > 1.0
-    s = jnp.where(flip, -s, s)
-    r = jnp.where(flip, x - s, r)
+    s = jnp.sqrt((x - 1.0) * (x + 1.0))
+    s = jnp.where(jnp.real(jnp.conj(x) * s) < 0.0, -s, s)
+    r = 1.0 / (x + s)
     return r, s
 
 
@@ -87,10 +87,10 @@ def _concrete_r_s_d(z: "ArrayLike", lam: "ArrayLike") -> tuple[complex, complex,
     Python int and the pole check must raise during tracing, so both use plain Python arithmetic.
     """
     x = complex(z) / float(lam)
-    s = cmath.sqrt(x * x - 1.0)
-    r = x - s
-    if abs(r) > 1.0:
-        s, r = -s, x + s
+    s = cmath.sqrt((x - 1.0) * (x + 1.0))
+    if (x.conjugate() * s).real < 0.0:
+        s = -s
+    r = 1.0 / (x + s)  # small root without cancellation, |r| <= 1
     d = abs(x - min(max(x.real, -1.0), 1.0))
     # The second condition also guards log|r| = 0 below for poles extremely close to the interval.
     if d == 0.0 or abs(r) >= 1.0 - 1e-15:
