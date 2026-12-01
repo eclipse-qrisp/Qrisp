@@ -18,7 +18,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import jax
 import jax.core
@@ -1304,7 +1304,8 @@ def reset(
         case QuantumArray():
             flattened_qa = qubits.flatten()
             for i in jrange(qubits.size):
-                reset(flattened_qa[i])
+                # The elements of a QuantumArray are QuantumVariables.
+                reset(cast("QuantumVariable", flattened_qa[i]))
             return
         case DynamicQubitArray():
             abs_qst = reset_p.bind(qubits.tracer, qs.abs_qst)
