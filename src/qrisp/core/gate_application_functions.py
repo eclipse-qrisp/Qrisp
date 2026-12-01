@@ -1337,6 +1337,11 @@ def barrier(
     qubits : Qubit or list[Qubit] or QuantumVariable or QuantumArray
         The qubits to apply the barrier to.
 
+    Raises
+    ------
+    TypeError
+        In Jasp mode, if ``qubits`` is a traced classical value, such as an integer.
+
     Examples
     --------
     >>> from qrisp import QuantumVariable, x, y, barrier
@@ -1364,16 +1369,21 @@ def barrier(
 
     """
     tracing = check_for_tracing_mode()
-    # In Jasp mode, these have no static number of qubits, so no Barrier operation can be
-    # built. Qubit arrays and traced qubits only exist in Jasp mode.
-    traced_size = tracing and isinstance(qubits, QuantumVariable)
-    if traced_size or isinstance(qubits, (DynamicQubitArray, jax.core.Tracer)):
-        return
-    if isinstance(qubits, Qubit):
-        qubits = [qubits]
-    elif not tracing and isinstance(qubits, QuantumArray):
-        # One barrier qubit per qubit of the array, not per element.
-        qubits = convert_to_qb_list(qubits)
+    match qubits:
+        # In Jasp mode, these have no static number of qubits, so no Barrier operation can
+        # be built. Qubit arrays and traced qubits only exist in Jasp mode.
+        case DynamicQubitArray() | jax.core.Tracer(aval=AbstractQubitArray() | AbstractQubit()):
+            return
+        case QuantumVariable() if tracing:
+            return
+        case jax.core.Tracer():
+            # A tracer is reported by its abstract value, such as ShapedArray for an integer.
+            raise TypeError(f"Tried to apply a barrier to type {type(qubits.aval)}")
+        case Qubit():
+            qubits = [qubits]
+        case QuantumArray() if not tracing:
+            # One barrier qubit per qubit of the array, not per element.
+            qubits = convert_to_qb_list(qubits)
 
     append_operation(std_ops.Barrier(len(qubits)), qubits)
 

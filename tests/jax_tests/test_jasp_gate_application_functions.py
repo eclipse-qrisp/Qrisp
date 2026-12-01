@@ -21,12 +21,20 @@ import pytest
 
 from qrisp import QuantumArray, QuantumBool, QuantumFloat, cx, h, measure, x
 from qrisp.core.gate_application_functions import barrier, reset
-from qrisp.jasp import jaspify, make_jaspr
+from qrisp.jasp import boolean_simulation, jaspify, make_jaspr
+
+# The simulators that run reset, which each implement it on their own.
+SIMULATORS = {"jaspify": jaspify, "boolean_simulation": boolean_simulation}
 
 # barrier
 
 
-UNSIZED_BARRIER_ARGUMENTS = [lambda qf: qf, lambda qf: qf[0:2], lambda qf: qf[0]]
+UNSIZED_BARRIER_ARGUMENTS = [
+    lambda qf: qf,
+    lambda qf: qf[0:2],
+    lambda qf: qf.reg.tracer,
+    lambda qf: qf[0],
+]
 
 
 @pytest.mark.parametrize("argument", UNSIZED_BARRIER_ARGUMENTS)
@@ -90,13 +98,26 @@ def test_jasp_barrier_on_a_quantum_array():
     assert barrier_qubits == {0, 1}
 
 
+def test_jasp_barrier_rejects_classical_values():
+    """Traced classical values raise a TypeError instead of being ignored."""
+
+    def main(n):
+        qf = QuantumFloat(2)
+        barrier(n)
+        return measure(qf)
+
+    with pytest.raises(TypeError, match="Tried to apply a barrier to type"):
+        make_jaspr(main)(1)
+
+
 # reset
 
 
-def test_jasp_reset():
+@pytest.mark.parametrize("simulator", SIMULATORS)
+def test_jasp_reset(simulator):
     """QuantumVariables, QuantumArrays and single qubits are reset to zero."""
 
-    @jaspify
+    @SIMULATORS[simulator]
     def main():
         qf = QuantumFloat(3)
         x(qf)
@@ -110,31 +131,35 @@ def test_jasp_reset():
         return measure(qf), measure(qa), measure(qb)
 
     qf_value, qa_values, qb_value = main()
-    assert float(qf_value) == 0
+    assert qf_value == 0
     assert not np.any(qa_values)
     assert not qb_value
 
 
+# Qubit arrays of a QuantumFloat of three qubits in the state 7, with its value after
+# their reset. The fused slices hold the non-adjacent qubits 0 and 2.
 QUBIT_ARRAYS = {
-    "register": lambda qf: qf.reg,
-    "register tracer": lambda qf: qf.reg.tracer,
-    "slice": lambda qf: qf[0:2],
+    "register": (lambda qf: qf.reg, 0),
+    "register tracer": (lambda qf: qf.reg.tracer, 0),
+    "slice": (lambda qf: qf[0:2], 4),
+    "fused slices": (lambda qf: qf[0:1] + qf[2:3], 2),
 }
 
 
+@pytest.mark.parametrize("simulator", SIMULATORS)
 @pytest.mark.parametrize("name", QUBIT_ARRAYS)
-def test_jasp_reset_qubit_array(name):
+def test_jasp_reset_qubit_array(name, simulator):
     """A qubit array, as a DynamicQubitArray or as its tracer, can be reset too."""
+    make_argument, expected = QUBIT_ARRAYS[name]
 
-    @jaspify
+    @SIMULATORS[simulator]
     def main():
         qf = QuantumFloat(3)
         x(qf)
-        reset(QUBIT_ARRAYS[name](qf))
+        reset(make_argument(qf))
         return measure(qf)
 
-    # The slice holds qubits 0 and 1, so only qubit 2 stays in state 1.
-    assert main() == (4 if name == "slice" else 0)
+    assert main() == expected
 
 
 def test_jasp_reset_rejects_classical_values():

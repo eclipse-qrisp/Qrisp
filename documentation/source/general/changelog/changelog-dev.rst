@@ -693,8 +693,10 @@ Bug Fixes
   `PR #1020 <https://github.com/eclipse-qrisp/Qrisp/pull/1020>`_).
 
 * Fixed :func:`~qrisp.reset` raising ``AttributeError`` on a qubit array in
-  :ref:`Jasp <jasp>` mode, such as ``reset(qv.reg)`` or a slice ``reset(qv[0:2])``
-  (`PR #1020 <https://github.com/eclipse-qrisp/Qrisp/pull/1020>`_).
+  :ref:`Jasp <jasp>` mode, such as ``reset(qv.reg)`` or a slice ``reset(qv[0:2])``.
+  Under :func:`~qrisp.jasp.boolean_simulation`, resetting a QuantumVariable or a qubit
+  array left some of its qubits unchanged or reset other qubits. It now resets exactly
+  its qubits (`PR #1020 <https://github.com/eclipse-qrisp/Qrisp/pull/1020>`_).
 
 Compatibility
 -------------
