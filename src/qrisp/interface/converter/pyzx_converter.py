@@ -489,52 +489,17 @@ def _skip_operation(
     return None
 
 
-def _emit_s_dg(
-    pyzx_circuit: Circuit,
-    qubits: list[int],
-    _params: list[float],
-) -> None:
-    """Emit the adjoint of S as a PyZX ZPhase gate.
-
-    Used as the ``s_dg`` handler in the Qrisp-to-PyZX gate map.
-    """
-    pyzx_circuit.add_gate("ZPhase", qubits[0], _phase(-np.pi / 2))
-
-
-def _emit_t_dg(
-    pyzx_circuit: Circuit,
-    qubits: list[int],
-    _params: list[float],
-) -> None:
-    """Emit the adjoint of T as a PyZX ZPhase gate.
-
-    Used as the ``t_dg`` handler in the Qrisp-to-PyZX gate map.
-    """
-    pyzx_circuit.add_gate("ZPhase", qubits[0], _phase(-np.pi / 4))
-
-
-def _emit_p(
+def _emit_phase_gate(
     pyzx_circuit: Circuit,
     qubits: list[int],
     params: list[float],
+    *,
+    gate_name: str,
+    fixed_phase: float | None = None,
 ) -> None:
-    """Emit Qrisp's phase gate as a PyZX ZPhase gate.
-
-    Used as the ``p`` handler in the Qrisp-to-PyZX gate map.
-    """
-    pyzx_circuit.add_gate("ZPhase", qubits[0], _phase(params[0]))
-
-
-def _emit_sx_dg(
-    pyzx_circuit: Circuit,
-    qubits: list[int],
-    _params: list[float],
-) -> None:
-    """Emit the adjoint of SX as a PyZX XPhase gate.
-
-    Used as the ``sx_dg`` handler in the Qrisp-to-PyZX gate map.
-    """
-    pyzx_circuit.add_gate("XPhase", qubits[0], _phase(-np.pi / 2))
+    """Emit a PyZX phase gate with a fixed or parameter-derived phase."""
+    phase = fixed_phase if fixed_phase is not None else params[0]
+    pyzx_circuit.add_gate(gate_name, qubits[0], _phase(phase))
 
 
 def convert_to_pyzx(qrisp_circuit: QuantumCircuit) -> Circuit:
@@ -600,10 +565,10 @@ def convert_to_pyzx(qrisp_circuit: QuantumCircuit) -> Circuit:
         "measure": "Measurement",
         "reset": "Reset",
         # Gates without a direct PyZX equivalent are handled by these callables.
-        "s_dg": _emit_s_dg,
-        "t_dg": _emit_t_dg,
-        "p": _emit_p,
-        "sx_dg": _emit_sx_dg,
+        "s_dg": partial(_emit_phase_gate, gate_name="ZPhase", fixed_phase=-np.pi / 2),
+        "t_dg": partial(_emit_phase_gate, gate_name="ZPhase", fixed_phase=-np.pi / 4),
+        "p": partial(_emit_phase_gate, gate_name="ZPhase"),
+        "sx_dg": partial(_emit_phase_gate, gate_name="XPhase", fixed_phase=-np.pi / 2),
         # Skip allocation/deallocation, identity, global phase, and barriers.
         "qb_alloc": _skip_operation,
         "qb_dealloc": _skip_operation,
@@ -676,69 +641,27 @@ def _handle_measurement(
     method(gate.target, _measurement_clbit(qc, gate.result_bit, gate.result_symbol, declared_bits, symbol_map))
 
 
-def _handle_single_qubit_parameter_free(qc: QuantumCircuit, method: Callable[..., None], gate: Gate) -> None:
-    """Append a parameter-free single-qubit gate or non-unitary operation.
-
-    Used by the PyZX-to-Qrisp gate table for NOT, Y, Z, HAD, and Reset.
-    """
-    method(gate.target)
+_PYZX_ADJOINT_GATES = frozenset({"S", "T", "SX"})
+_PYZX_PHASE_GATES = frozenset({"XPhase", "YPhase", "ZPhase", "CRX", "CRY", "CRZ", "CPhase", "RZZ", "RXX"})
+_PYZX_MULTI_PHASE_GATES = frozenset({"U2", "U3", "CU3"})
 
 
-def _handle_single_qubit_with_adjoint_version(qc: QuantumCircuit, method: Callable[..., None], gate: Gate) -> None:
-    """Append a single-qubit gate, honoring its ``adjoint`` flag.
+def _handle_pyzx_gate(qc: QuantumCircuit, method: Callable[..., None], gate: Gate) -> None:
+    """Append a PyZX gate by extracting its phase, adjoint, and qubit operands."""
+    args: list[object] = []
 
-    Used by the PyZX-to-Qrisp gate table for S, T, and SX.
-    """
-    method(gate.adjoint, gate.target)
+    if gate.name in _PYZX_ADJOINT_GATES:
+        args.append(gate.adjoint)
+    if gate.name in _PYZX_MULTI_PHASE_GATES:
+        args.extend(_to_float(phase, "phase") * np.pi for phase in gate.phases)
+    elif gate.name in _PYZX_PHASE_GATES:
+        args.append(_to_float(gate.phase, "phase") * np.pi)
 
+    for attribute in ("ctrl1", "ctrl2", "control", "target"):
+        if hasattr(gate, attribute):
+            args.append(getattr(gate, attribute))
 
-def _handle_single_qubit_one_parameter(qc: QuantumCircuit, method: Callable[..., None], gate: Gate) -> None:
-    """Append a single-qubit gate with one phase parameter (in units of pi).
-
-    Used by the PyZX-to-Qrisp gate table for XPhase, YPhase, and ZPhase.
-    """
-    method(_to_float(gate.phase, "phase") * np.pi, gate.target)
-
-
-def _handle_single_qubit_multi_parameter(qc: QuantumCircuit, method: Callable[..., None], gate: Gate) -> None:
-    """Append a single-qubit gate with multiple phase parameters (in units of pi).
-
-    Used by the PyZX-to-Qrisp gate table for U2 and U3.
-    """
-    method(*[_to_float(phase, "phase") * np.pi for phase in gate.phases], gate.target)
-
-
-def _handle_two_qubit_parameter_free(qc: QuantumCircuit, method: Callable[..., None], gate: Gate) -> None:
-    """Append a parameter-free two-qubit gate.
-
-    Used by the PyZX-to-Qrisp gate table for CNOT, CY, CZ, CSX, SWAP, and CHAD.
-    """
-    method(gate.control, gate.target)
-
-
-def _handle_two_qubit_one_parameter(qc: QuantumCircuit, method: Callable[..., None], gate: Gate) -> None:
-    """Append a two-qubit gate with one phase parameter (in units of pi).
-
-    Used by the PyZX-to-Qrisp gate table for CRX, CRY, CRZ, CPhase, RZZ, and
-    RXX.
-    """
-    method(_to_float(gate.phase, "phase") * np.pi, gate.control, gate.target)
-
-
-def _handle_two_qubit_multi_parameter(qc: QuantumCircuit, method: Callable[..., None], gate: Gate) -> None:
-    """Append a two-qubit gate with multiple phase parameters (in units of pi).
-
-    Used by the PyZX-to-Qrisp gate table for CU3.
-    """
-    method(*[_to_float(phase, "phase") * np.pi for phase in gate.phases], gate.control, gate.target)
-
-
-def _handle_multi_qubit_parameter_free(qc: QuantumCircuit, method: Callable[..., None], gate: Gate) -> None:
-    """Append a parameter-free three-qubit gate.
-
-    Used by the PyZX-to-Qrisp gate table for CSWAP, Toffoli, and CCZ.
-    """
-    method(gate.ctrl1, gate.ctrl2, gate.target)
+    method(*args)
 
 
 def convert_from_pyzx(pyzx_circuit: Circuit) -> QuantumCircuit:
@@ -790,51 +713,51 @@ def convert_from_pyzx(pyzx_circuit: Circuit) -> QuantumCircuit:
 
     gate_table: dict[str, tuple[Callable[..., None] | None, Callable[..., None] | None]] = {
         # single-qubit gates
-        "NOT": (qc.x, _handle_single_qubit_parameter_free),
-        "Y": (qc.y, _handle_single_qubit_parameter_free),
-        "Z": (qc.z, _handle_single_qubit_parameter_free),
-        "HAD": (qc.h, _handle_single_qubit_parameter_free),
-        "XPhase": (qc.rx, _handle_single_qubit_one_parameter),
-        "YPhase": (qc.ry, _handle_single_qubit_one_parameter),
-        "ZPhase": (qc.rz, _handle_single_qubit_one_parameter),
-        "U2": (partial(qc.u3, np.pi / 2), _handle_single_qubit_multi_parameter),
-        "U3": (qc.u3, _handle_single_qubit_multi_parameter),
-        "SX": (lambda adj, x: qc.sx_dg(x) if adj else qc.sx(x), _handle_single_qubit_with_adjoint_version),
-        "S": (lambda adj, x: qc.s_dg(x) if adj else qc.s(x), _handle_single_qubit_with_adjoint_version),
-        "T": (lambda adj, x: qc.t_dg(x) if adj else qc.t(x), _handle_single_qubit_with_adjoint_version),
+        "NOT": (qc.x, _handle_pyzx_gate),
+        "Y": (qc.y, _handle_pyzx_gate),
+        "Z": (qc.z, _handle_pyzx_gate),
+        "HAD": (qc.h, _handle_pyzx_gate),
+        "XPhase": (qc.rx, _handle_pyzx_gate),
+        "YPhase": (qc.ry, _handle_pyzx_gate),
+        "ZPhase": (qc.rz, _handle_pyzx_gate),
+        "U2": (partial(qc.u3, np.pi / 2), _handle_pyzx_gate),
+        "U3": (qc.u3, _handle_pyzx_gate),
+        "SX": (lambda adj, x: qc.sx_dg(x) if adj else qc.sx(x), _handle_pyzx_gate),
+        "S": (lambda adj, x: qc.s_dg(x) if adj else qc.s(x), _handle_pyzx_gate),
+        "T": (lambda adj, x: qc.t_dg(x) if adj else qc.t(x), _handle_pyzx_gate),
         # multi-qubit gates
-        "CNOT": (qc.cx, _handle_two_qubit_parameter_free),
-        "CY": (qc.cy, _handle_two_qubit_parameter_free),
-        "CZ": (qc.cz, _handle_two_qubit_parameter_free),
-        "CRX": (qc.crx, _handle_two_qubit_one_parameter),
-        "CRY": (lambda phase, x, y: qc.append(RYGate(phase).control(), [x, y]), _handle_two_qubit_one_parameter),
-        "CRZ": (lambda phase, x, y: qc.append(RZGate(phase).control(), [x, y]), _handle_two_qubit_one_parameter),
-        "CSX": (partial(_append_controlled_sx, qc), _handle_two_qubit_parameter_free),
-        "CPhase": (qc.cp, _handle_two_qubit_one_parameter),
+        "CNOT": (qc.cx, _handle_pyzx_gate),
+        "CY": (qc.cy, _handle_pyzx_gate),
+        "CZ": (qc.cz, _handle_pyzx_gate),
+        "CRX": (qc.crx, _handle_pyzx_gate),
+        "CRY": (lambda phase, x, y: qc.append(RYGate(phase).control(), [x, y]), _handle_pyzx_gate),
+        "CRZ": (lambda phase, x, y: qc.append(RZGate(phase).control(), [x, y]), _handle_pyzx_gate),
+        "CSX": (partial(_append_controlled_sx, qc), _handle_pyzx_gate),
+        "CPhase": (qc.cp, _handle_pyzx_gate),
         "ParityPhase": (None, None),
         "XCX": (None, None),
-        "SWAP": (qc.swap, _handle_two_qubit_parameter_free),
+        "SWAP": (qc.swap, _handle_pyzx_gate),
         "CSWAP": (
             lambda x, y, z: qc.append(SwapGate().control(), [x, y, z]),
-            _handle_multi_qubit_parameter_free,
+            _handle_pyzx_gate,
         ),
-        "CHAD": (lambda x, y: qc.append(HGate().control(), [x, y]), _handle_two_qubit_parameter_free),
-        "Tof": (qc.ccx, _handle_multi_qubit_parameter_free),
-        "CCZ": (lambda x, y, z: qc.append(ZGate().control(2), [x, y, z]), _handle_multi_qubit_parameter_free),
+        "CHAD": (lambda x, y: qc.append(HGate().control(), [x, y]), _handle_pyzx_gate),
+        "Tof": (qc.ccx, _handle_pyzx_gate),
+        "CCZ": (lambda x, y, z: qc.append(ZGate().control(2), [x, y, z]), _handle_pyzx_gate),
         "CU3": (
             lambda theta, phi, lam, x, y: qc.append(u3Gate(theta, phi, lam).control(), [x, y]),
-            _handle_two_qubit_multi_parameter,
+            _handle_pyzx_gate,
         ),
         "CU": (None, None),
-        "RZZ": (qc.rzz, _handle_two_qubit_one_parameter),
-        "RXX": (qc.rxx, _handle_two_qubit_one_parameter),
+        "RZZ": (qc.rzz, _handle_pyzx_gate),
+        "RXX": (qc.rxx, _handle_pyzx_gate),
         "FSim": (None, None),
         # non-unitary operations
         "Measurement": (
             qc.measure,
             partial(_handle_measurement, declared_bits=declared_bits, symbol_map=measurement_symbols),
         ),
-        "Reset": (qc.reset, _handle_single_qubit_parameter_free),
+        "Reset": (qc.reset, _handle_pyzx_gate),
         "InitAncilla": (None, None),
         "PostSelect": (None, None),
         "DiscardBit": (None, None),
