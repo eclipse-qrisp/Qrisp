@@ -682,6 +682,12 @@ Bug Fixes
 
   (`PR #949 <https://github.com/eclipse-qrisp/Qrisp/pull/949>`_).
 
+* Fixed Qiskit circuits containing ``RYYGate`` failing to convert back to
+  Qiskit after :meth:`QuantumCircuit.from_qiskit
+  <qrisp.QuantumCircuit.from_qiskit>`, which also broke printing them.
+  ``RYYGate`` was not registered for import, so it was imported as a generic
+  gate that lost its angle.
+
 Compatibility
 -------------
 
