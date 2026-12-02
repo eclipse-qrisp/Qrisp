@@ -56,57 +56,24 @@ jobs:
           path: documentation/build/linkcheck/
           if-no-files-found: ignore
 
-      # Runs only if the "Run linkcheck" step itself failed. `failure()` is
-      # required because a step `if` without a status-check function is
-      # implicitly ANDed with `success()`, which would skip this step exactly
-      # when it is needed. Combining it with the step outcome still avoids
-      # opening the issue when an earlier setup step (apt, pip, ...) fails.
-      - name: Open or update tracking issue if linkcheck failed
+      # Open an issue whenever the "Run linkcheck" step itself failed. The
+      # `failure()` check is needed because a step-level `if` without a
+      # status-check function is implicitly ANDed with `success()`.
+      - name: Open tracking issue if linkcheck failed
         if: failure() && steps.linkcheck.outcome == 'failure'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
-          # Exposed to the script via process.env.RUN_URL.
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         with:
-          # github-script reports errors automatically; no GITHUB_TOKEN env is
-          # needed because the action uses ${{ github.token }} by default.
           script: |
             const fs = require('fs');
-
-            // Read the body template from the repo and substitute the run URL.
-            // The file has no front matter; title and labels are handled below.
             const body = fs
               .readFileSync('.github/linkcheck_issue.md', 'utf8')
               .replaceAll('{{ env.RUN_URL }}', process.env.RUN_URL);
 
-            const title = 'Link check failed';
-
-            // Find open issues whose title contains the given text. Search is
-            // used instead of a title lookup because the REST API has no direct
-            // "issue by exact title" endpoint.
-            const { data } = await github.rest.search.issuesAndPullRequests({
-              q: `repo:${context.repo.owner}/${context.repo.repo} is:issue is:open in:title "${title}" label:documentation label:CI`,
+            await github.rest.issues.create({
+              ...context.repo,
+              title: 'Link check failed',
+              body,
+              labels: ['documentation', 'CI'],
             });
-
-            // Search can match partially, so require an exact title match.
-            const existing = data.items.find((issue) => issue.title === title);
-
-            if (existing) {
-              // Keep a single tracking issue: refresh its body with the latest
-              // run URL instead of opening a duplicate every week.
-              await github.rest.issues.update({
-                ...context.repo,
-                issue_number: existing.number,
-                body,
-              });
-              core.info(`Updated issue #${existing.number}`);
-            } else {
-              // No open tracking issue exists, so create one with the labels.
-              const issue = await github.rest.issues.create({
-                ...context.repo,
-                title,
-                body,
-                labels: ['documentation', 'CI'],
-              });
-              core.info(`Created issue #${issue.data.number}`);
-            }
