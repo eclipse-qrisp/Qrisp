@@ -47,7 +47,9 @@ build and by the scheduled link check:
   with ``:link-type: doc`` (or ``:link-type: ref`` when the target document
   path contains spaces) instead of an image ``:target:`` or a raw anchor.
 
-For example::
+For example:
+
+.. code-block:: rst
 
     See :doc:`Contributing Guide <reference/Development Guide/index>`
     and :ref:`quantumfloat`.
