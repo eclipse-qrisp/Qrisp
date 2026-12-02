@@ -147,12 +147,6 @@ html_context = {
 
 html_theme = "pydata_sphinx_theme"
 html_theme_options = {
-    "announcement": (
-        "🌟 Join us for the "
-        '<a href="https://qrisp.eu/general/community_day.html">Eclipse Qrisp Community Day</a>'
-        " on October 29th, 2026 in Berlin &mdash; "
-        '<a href="https://luma.com/56k6pve5">register now</a>! 🌟'
-    ),
     "collapse_navigation": True,
     "navigation_depth": 4,
     "show_prev_next": False,
@@ -181,7 +175,6 @@ html_sidebars = {
     "**": ["sidebar-nav-bs"],
     "index": [],
     "install": [],
-    "community_day": [],
     # "tutorial": [],
     "tutorial/*": ["sidebar-nav-bs"],
     "auto_examples/index": [],
