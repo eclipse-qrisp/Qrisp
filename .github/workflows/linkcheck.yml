@@ -56,11 +56,13 @@ jobs:
           path: documentation/build/linkcheck/
           if-no-files-found: ignore
 
-      # Runs only if the "Run linkcheck" step itself failed. Using the step
-      # outcome (instead of failure()) avoids opening this issue when an earlier
-      # setup step (apt, pip, ...) fails.
+      # Runs only if the "Run linkcheck" step itself failed. `failure()` is
+      # required because a step `if` without a status-check function is
+      # implicitly ANDed with `success()`, which would skip this step exactly
+      # when it is needed. Combining it with the step outcome still avoids
+      # opening the issue when an earlier setup step (apt, pip, ...) fails.
       - name: Open or update tracking issue if linkcheck failed
-        if: steps.linkcheck.outcome == 'failure'
+        if: failure() && steps.linkcheck.outcome == 'failure'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           # Exposed to the script via process.env.RUN_URL.
@@ -83,7 +85,7 @@ jobs:
             // used instead of a title lookup because the REST API has no direct
             // "issue by exact title" endpoint.
             const { data } = await github.rest.search.issuesAndPullRequests({
-              q: `repo:${context.repo.owner}/${context.repo.repo} is:issue is:open in:title "${title}"`,
+              q: `repo:${context.repo.owner}/${context.repo.repo} is:issue is:open in:title "${title}" label:documentation label:CI`,
             });
 
             // Search can match partially, so require an exact title match.

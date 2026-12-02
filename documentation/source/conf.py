@@ -129,12 +129,11 @@ linkcheck_exclude_documents = [
     r"^_static/",
 ]
 
-# Relative ``*.html`` links point at pages that Sphinx generates during the
-# HTML build, but the linkcheck builder checks them against the source tree,
-# where they do not exist yet. The publisher sites below reject automated
-# requests (403/401), so their links cannot be verified.
+# The publisher sites below reject automated requests (403/401), so their links
+# cannot be verified. Internal cross-references use Sphinx roles (``:doc:`` /
+# ``:ref:``), which are validated at build time, so they must not be ignored
+# here.
 linkcheck_ignore = [
-    r"^\./.*\.html$",
     r"^https://dl\.acm\.org/",
     r"^https://journals\.aps\.org/",
     r"^https://link\.aps\.org/",
