@@ -253,6 +253,14 @@ Other New Features
   without simulating it
   (`PR #932 <https://github.com/eclipse-qrisp/Qrisp/pull/932>`_).
 
+- **PyZX interface**
+  :meth:`QuantumCircuit.to_pyzx <qrisp.QuantumCircuit.to_pyzx>` and
+  :meth:`QuantumCircuit.from_pyzx <qrisp.QuantumCircuit.from_pyzx>` convert
+  circuits between Qrisp and `PyZX <https://github.com/zxcalc/pyzx>`_ in both
+  directions. Gates without a direct equivalent are decomposed, and global
+  phases are dropped because PyZX does not track them. Requires PyZX >= 0.10.1
+  (`PR #782 <https://github.com/eclipse-qrisp/Qrisp/pull/782>`_).
+
 .. Add other new features above this line
 
 Bug Fixes
@@ -864,8 +872,6 @@ API Changes
 Development
 -----------
 
-* Added a PyZX bidirectional conversion interface
-  (`PR #782 <https://github.com/eclipse-qrisp/Qrisp/pull/782>`_).
 * Removed the obsolete ``src/qrisp/examples`` directory. These standalone
   scripts were not part of the installed package and duplicated examples that
   are maintained in the documentation

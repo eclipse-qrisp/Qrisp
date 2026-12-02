@@ -2332,8 +2332,13 @@ class QuantumCircuit:
         equivalent and cannot be decomposed, so they raise ``ValueError``.
 
         Measurements are wired to Qrisp ``Clbit`` objects based on their PyZX
-        destination: ``result_bit`` selects a declared classical bit,
-        ``result_symbol`` is reused for repeated names, and a measurement
+        destination: ``result_bit`` selects a declared classical bit, and
+        ``result_symbol`` names such as ``meas[1]`` (as produced by PyZX's
+        QASM parser) are mapped onto the declared bits. As in PyZX,
+        ``result_bit=i`` is the same destination as ``c[i]``, so register
+        ``c`` starts at bit 0 and the other registers follow in order of first
+        appearance. A name takes precedence over a ``result_bit`` set on the
+        same measurement, and repeated names share one clbit. A measurement
         without a destination allocates a new clbit. Because PyZX does not track
         global phases, round trips are equivalent only up to global phase.
         Symbolic phases must be replaced by numeric values before conversion.

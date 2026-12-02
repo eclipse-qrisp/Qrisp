@@ -224,15 +224,11 @@ QRISP_GATE_SPECS = {
 # PyZX gates that legitimately have no Qrisp equivalent and no decomposition.
 PYZX_UNSUPPORTED = {"FSim", "InitAncilla", "PostSelect", "DiscardBit", "ConditionalGate"}
 
-PYZX_FIXTURE_GATES = {
-    PYZX_ALIASES.get(gate, gate) for gate, *_ in (*SINGLE_QUBIT_PYZX_GATES, *MULTI_QUBIT_PYZX_GATES)
-} | {"Measurement", "Reset"}
+# Non-unitary PyZX gates and the Qrisp operation each one converts to.
+PYZX_NON_UNITARY = {"Measurement": "measure", "Reset": "reset"}
 
-PYZX_GAP_PARAMS = [
-    pytest.param(name, name in PYZX_UNSUPPORTED, id=name)
-    for name in sorted(PYZX_GATE_SPECS)
-    if name not in PYZX_FIXTURE_GATES
-]
+# Non-unitary Qrisp gates and the PyZX gate each one converts to.
+QRISP_NON_UNITARY = {"measure": "Measurement", "reset": "Reset"}
 
 QRISP_FIXTURE_GATES = {name for name, _ in (*SINGLE_QUBIT_QRISP_OPERATIONS, *MULTI_QUBIT_QRISP_OPERATIONS)} | {
     "measure",
@@ -389,6 +385,12 @@ def initialize_qubits(circuit: Circuit) -> None:
 def leave_qubits_open(circuit: Circuit) -> None:
     """Declare all qubits as open inputs."""
     circuit.initialize_qubits([False])
+
+
+def postselect_no_qubits(circuit: Circuit) -> None:
+    """Configure an empty circuit-level postselection, which PyZX treats as none."""
+    circuit.add_gate("HAD", 0)
+    circuit.postselect_qubits([])
 
 
 def postselect_measurement(circuit: Circuit) -> None:
@@ -581,22 +583,6 @@ def test_emit_phase_gate_rejects_invalid_shape(qubits: list[int], params: list[f
 
 
 @pytest.mark.parametrize(
-    "scale, expect_error",
-    [(2.0, True), (0.0, True), (1j, False)],
-    ids=["scaled", "zero", "global_phase"],
-)
-def test_compare_unitaries_global_phase_magnitude(scale: complex, expect_error: bool) -> None:
-    """The global-phase correction must have unit magnitude."""
-    U = np.eye(2, dtype=complex)
-
-    if expect_error:
-        with pytest.raises(AssertionError):
-            compare_unitaries(U, scale * U)
-    else:
-        compare_unitaries(U, scale * U)
-
-
-@pytest.mark.parametrize(
     "gate, native",
     [
         (qrisp_ops.XGate, "CNOT"),
@@ -734,6 +720,19 @@ def test_custom_operation_named_native_uses_definition(
         assert [gate.name for gate in qc.to_pyzx().gates] == ["HAD"]
 
 
+@pytest.mark.parametrize("name, num_ctrl_qubits", [("x", 1), ("z", 2), ("p", 1)])
+def test_controlled_custom_operation_named_native_uses_definition(name: str, num_ctrl_qubits: int) -> None:
+    """A controlled custom operation whose base shares a native name is transpiled via its definition."""
+    source = QuantumCircuit(1)
+    source.h(0)
+    custom = source.to_gate(name=name)
+
+    qc = QuantumCircuit(num_ctrl_qubits + 1)
+    qc.append(custom.control(num_ctrl_qubits), list(range(num_ctrl_qubits + 1)))
+
+    check_qrisp_to_pyzx(qc)
+
+
 # ---------------------------------------------------------------------------
 # Metadata and measurement tests
 # ---------------------------------------------------------------------------
@@ -755,8 +754,9 @@ def test_convert_from_pyzx_does_not_mutate_input() -> None:
         (initialize_qubits, "initialization"),
         (leave_qubits_open, None),
         (postselect_measurement, "postselected"),
+        (postselect_no_qubits, None),
     ],
-    ids=["initialized", "open", "postselected"],
+    ids=["initialized", "open", "postselected", "empty_postselection"],
 )
 def test_circuit_metadata(configure: Callable[[Circuit], None], match: str | None) -> None:
     """Unsupported circuit-level metadata is rejected; open inputs are accepted."""
@@ -855,6 +855,77 @@ def test_measurement_named_destination_reuses_clbit(bit_amount: int, expected_in
     assert qc.data[0].clbits[0] == qc.clbits[expected_index]
 
 
+QASM_HEADER = 'OPENQASM 2.0;\ninclude "qelib1.inc";\nqreg q[2];\n'
+
+
+@pytest.mark.parametrize(
+    "registers, measurements, expected_indices",
+    [
+        ("creg meas[2];", "measure q[0] -> meas[0];\nmeasure q[1] -> meas[1];", [0, 1]),
+        ("creg c[2];", "measure q[0] -> c[1];\nmeasure q[1] -> c[0];", [1, 0]),
+        ("creg a[1];\ncreg c[2];", "measure q[0] -> a[0];\nmeasure q[1] -> c[1];", [2, 1]),
+        ("creg meas[2];", "measure q -> meas;", [0, 1]),
+    ],
+    ids=["non_c_register", "out_of_order", "multiple_registers", "register_broadcast"],
+)
+def test_measurement_qasm_registers_use_declared_bits(
+    registers: str, measurements: str, expected_indices: list[int]
+) -> None:
+    """Named QASM measurement destinations map onto declared bits without allocating extra clbits."""
+    c = Circuit.from_qasm(f"{QASM_HEADER}{registers}\n{measurements}\n")
+
+    qc = QuantumCircuit.from_pyzx(c)
+
+    assert len(qc.clbits) == c.bits
+    assert [qc.clbits.index(instr.clbits[0]) for instr in qc.data] == expected_indices
+
+
+def test_measurement_unparseable_symbol_allocates_clbit() -> None:
+    """A named destination without the ``reg[i]`` form gets a fresh clbit."""
+    c = Circuit(1, bit_amount=1)
+    c.add_gate("Measurement", 0, result_symbol="result")
+
+    qc = QuantumCircuit.from_pyzx(c)
+
+    assert len(qc.clbits) == c.bits + 1
+    assert qc.data[0].clbits == [qc.clbits[c.bits]]
+
+
+@pytest.mark.parametrize(
+    "destinations, expected_indices",
+    [
+        ([{"result_bit": 0}, {"result_symbol": "x[0]"}], [0, 1]),
+        ([{"result_symbol": "a[0]"}, {"result_bit": 0}], [1, 0]),
+        ([{"result_symbol": "a[0]"}, {"result_symbol": "c[0]"}], [1, 0]),
+        ([{"result_bit": 1}, {"result_symbol": "c[1]"}], [1, 1]),
+    ],
+    ids=["bit_then_other_register", "other_register_then_bit", "c_register_second", "bit_matches_c_symbol"],
+)
+def test_measurement_mixed_destinations_follow_pyzx_c_register(
+    destinations: list[dict[str, int | str]], expected_indices: list[int]
+) -> None:
+    """``result_bit=i`` and ``c[i]`` share a clbit, and other registers never overlap them."""
+    c = Circuit(2, bit_amount=2)
+    for qubit, destination in enumerate(destinations):
+        c.add_gate(pyzx_gates.Measurement(qubit, **destination))
+
+    qc = QuantumCircuit.from_pyzx(c)
+
+    assert len(qc.clbits) == c.bits
+    assert [qc.clbits.index(instr.clbits[0]) for instr in qc.data] == expected_indices
+
+
+def test_measurement_symbol_takes_precedence_over_result_bit() -> None:
+    """A measurement with both destination fields uses the symbol, as PyZX's QASM export does."""
+    c = Circuit(1, bit_amount=2)
+    c.add_gate(pyzx_gates.Measurement(0, result_bit=0, result_symbol="c[1]"))
+
+    qc = QuantumCircuit.from_pyzx(c)
+
+    assert "c[1]" in c.to_qasm()
+    assert qc.data[0].clbits == [qc.clbits[1]]
+
+
 def test_measurement_and_reset_qrisp_to_pyzx() -> None:
     """Measurement and reset are emitted as the corresponding PyZX operations."""
     qc = QuantumCircuit(2, 1)
@@ -922,30 +993,21 @@ def test_convert_from_pyzx_raises(circuit_builder: Callable[[], Circuit], match:
 
 
 @pytest.mark.parametrize("key", sorted(pyzx_gates.gate_types))
-def test_pyzx_gate_key_smoke(key: str) -> None:
-    """Every PyZX gate key either converts or is explicitly unsupported."""
+def test_pyzx_gate_key(key: str) -> None:
+    """Every PyZX gate key either converts correctly or is explicitly unsupported."""
     canonical = PYZX_ALIASES.get(key, key)
     if canonical not in PYZX_GATE_SPECS:
         pytest.fail(f"New PyZX gate {key!r}: add it to PYZX_GATE_SPECS (and PYZX_UNSUPPORTED if needed).")
 
-    c = Circuit(4, bit_amount=1)
+    # Only the measurement needs a classical bit; it would change the unitary check's matrix size.
+    c = Circuit(4, bit_amount=int(canonical in PYZX_NON_UNITARY))
     c.add_gate(pyzx_gate_instance(canonical))
 
     if canonical in PYZX_UNSUPPORTED:
         with pytest.raises(ValueError):
             QuantumCircuit.from_pyzx(c)
-    else:
-        assert isinstance(QuantumCircuit.from_pyzx(c), QuantumCircuit)
-
-
-@pytest.mark.parametrize("name, expect_raise", PYZX_GAP_PARAMS)
-def test_pyzx_gap_gate(name: str, expect_raise: bool) -> None:
-    """PyZX gates absent from the fixtures convert unitarily or raise as expected."""
-    c = Circuit(4)
-    c.add_gate(pyzx_gate_instance(name))
-    if expect_raise:
-        with pytest.raises(ValueError):
-            QuantumCircuit.from_pyzx(c)
+    elif canonical in PYZX_NON_UNITARY:
+        assert [instr.op.name for instr in QuantumCircuit.from_pyzx(c).data] == [PYZX_NON_UNITARY[canonical]]
     else:
         check_pyzx_to_qrisp(c)
 
@@ -994,8 +1056,10 @@ def test_qrisp_controlled_parametric_gate_roundtrip_phase_is_global(name: str) -
     These Qrisp gates are transpiled before conversion, so this test covers that
     path rather than the direct PyZX CRX/CRY/CRZ/CU3 handlers (which are covered
     by ``test_pyzx_two_qubit_parametric_gate_roundtrip``). PyZX intentionally
-    drops global phases, so exact equality is not preserved; wrapping the gate
-    under control would expose any relative phase error.
+    drops global phases, so exact equality is not preserved. Because these
+    gates act on two qubits, a phase error on only some basis states would be a
+    relative phase and is caught by requiring ``U2 @ U1^dagger`` to be a
+    multiple of the identity.
     """
     qc = qrisp_gate_circuit(name)
     qc_roundtrip = QuantumCircuit.from_pyzx(qc.to_pyzx())
@@ -1010,11 +1074,14 @@ def test_qrisp_controlled_parametric_gate_roundtrip_phase_is_global(name: str) -
 
 
 @pytest.mark.parametrize("name", sorted(QRISP_GATE_SPECS))
-def test_qrisp_gate_smoke(name: str) -> None:
-    """Every Qrisp standard gate converts to a PyZX circuit."""
+def test_qrisp_gate(name: str) -> None:
+    """Every Qrisp standard gate converts to an equivalent PyZX circuit."""
     qc = qrisp_gate_circuit(name)
 
-    assert isinstance(qc.to_pyzx(), Circuit)
+    if name in QRISP_NON_UNITARY:
+        assert [gate.name for gate in qc.to_pyzx().gates] == [QRISP_NON_UNITARY[name]]
+    else:
+        check_qrisp_to_pyzx(qc)
 
 
 def test_empty_circuit_smoke() -> None:
@@ -1030,10 +1097,8 @@ def test_empty_circuit_smoke() -> None:
 
 @pytest.mark.parametrize("name", QRISP_GAP_SUPPORTED)
 def test_qrisp_gap_gate_roundtrip(name: str) -> None:
-    """Gap gates survive both Qrisp -> PyZX and a full round-trip."""
+    """Gap gates survive a full round-trip; ``test_qrisp_gate`` covers Qrisp -> PyZX."""
     qc = qrisp_gate_circuit(name)
-
-    check_qrisp_to_pyzx(qc)
 
     qc2 = check_roundtrip(qc)
     assert qc2.num_qubits() == qc.num_qubits()
