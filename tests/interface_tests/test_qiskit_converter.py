@@ -288,6 +288,35 @@ class TestQiskitToQrispRoundtrip:
         qc_rt = convert_to_qiskit(convert_from_qiskit(qc))
         assert_unitary_equal(qc, qc_rt)
 
+    @pytest.mark.parametrize(
+        "gate,params,num_qubits",
+        [
+            ("rx", [0.37], 1),
+            ("ry", [0.37], 1),
+            ("rz", [0.37], 1),
+            ("p", [0.37], 1),
+            ("u", [0.37, 0.5, -0.3], 1),
+            ("rxx", [0.37], 2),
+            ("ryy", [0.37], 2),
+            ("rzz", [0.37], 2),
+        ],
+    )
+    def test_parametric_gates_keep_params(self, gate, params, num_qubits):
+        """Parametric gates must import as native Qrisp gates that keep their angles.
+
+        A gate missing from ``op_list`` is imported as a generic wrapper with no
+        parameters, and converting it back to Qiskit then fails.
+        """
+        qc = QiskitQC(num_qubits)
+        getattr(qc, gate)(*params, *range(num_qubits))
+
+        qrisp_qc = convert_from_qiskit(qc)
+        (instr,) = qrisp_qc.data
+        assert instr.op.params == pytest.approx(params)
+
+        qc_rt = convert_to_qiskit(qrisp_qc)
+        assert_unitary_equal(qc, qc_rt)
+
     def test_qubit_names_preserved(self):
         """Qubit register names survive round-trip."""
         from qiskit import QuantumRegister
