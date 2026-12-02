@@ -37,8 +37,8 @@ This is the pattern already used in the existing codebase.
 Linking to other pages
 ----------------------
 
-Internal links must use Sphinx roles so that they are validated during the
-build and by the scheduled link check:
+In reStructuredText documents, internal links must use Sphinx roles so that
+they are validated during the build and by the scheduled link check:
 
 - ``:doc:`` links to another document.
 - ``:ref:`` links to a label. Labels are case-insensitive, so use the
@@ -47,11 +47,19 @@ build and by the scheduled link check:
   with ``:link-type: doc`` (or ``:link-type: ref`` when the target document
   path contains spaces) instead of an image ``:target:`` or a raw anchor.
 
+Markdown cells in Jupyter notebooks cannot use Sphinx roles. Link to other
+source documents with a path relative to the notebook that ends in ``.rst``
+(URL-encode spaces as ``%20``). The link checker validates these paths too:
+
+.. code-block:: markdown
+
+    [QuantumFloat](../../reference/Quantum%20Types/QuantumFloat.rst)
+
 For example:
 
 .. code-block:: rst
 
-    See :doc:`Contributing Guide <reference/Development Guide/index>`
+    See :doc:`Contributing Guide </reference/Development Guide/index>`
     and :ref:`quantumfloat`.
 
 Do not hardcode generated ``*.html`` paths such as
@@ -63,7 +71,8 @@ Checklist for documentation contributions:
 
 - All docstring ``Examples`` blocks execute correctly.
 - New pages are registered in the appropriate ``index.rst`` ``toctree``.
-- Internal links use Sphinx roles, not hardcoded ``*.html`` paths or raw anchors.
+- Internal links use Sphinx roles (or relative ``.rst`` paths in notebook
+  Markdown), not hardcoded ``*.html`` paths or raw anchors.
 - Cross-references (e.g., ``:ref:`QuantumFloat```) resolve without warnings.
 - The build produces zero new Sphinx warnings.
 
