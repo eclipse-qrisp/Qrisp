@@ -762,6 +762,7 @@ op_list = [
     SGate,
     TGate,
     RXXGate,
+    RYYGate,
     RZZGate,
     SXGate,
     SXDGGate,
