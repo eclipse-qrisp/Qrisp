@@ -781,12 +781,12 @@ def _convert_pyzx_gate(
         _convert_pyzx_gate(qc, sub_gate, gate_table, seen | {signature})
 
 
-def convert_from_pyzx(pyzx_circuit: Circuit | BaseGraph) -> QuantumCircuit:
+def convert_from_pyzx(pyzx_input: Circuit | BaseGraph) -> QuantumCircuit:
     """Convert a PyZX Circuit or ZX-graph to a Qrisp QuantumCircuit.
 
     Parameters
     ----------
-    pyzx_circuit : pyzx.Circuit or pyzx.graph.base.BaseGraph
+    pyzx_input : pyzx.Circuit or pyzx.graph.base.BaseGraph
         The PyZX circuit or circuit-like ZX-graph to convert. A graph is first
         converted with :meth:`pyzx.Circuit.from_graph`; graphs that are not
         circuit-like are simplified and extracted with PyZX's circuit
@@ -823,13 +823,14 @@ def convert_from_pyzx(pyzx_circuit: Circuit | BaseGraph) -> QuantumCircuit:
     pyzx, Circuit = _import_pyzx()
     from pyzx.graph.base import BaseGraph
 
-    if isinstance(pyzx_circuit, BaseGraph):
+    pyzx_circuit = pyzx_input
+    if isinstance(pyzx_input, BaseGraph):
         try:
-            pyzx_circuit = Circuit.from_graph(pyzx_circuit)
+            pyzx_circuit = Circuit.from_graph(pyzx_input)
         except TypeError:
             # Graphs with gadgets or other non-circuit structure are first
             # simplified into a graph-like form, then extracted as a circuit.
-            pyzx_graph = copy.deepcopy(pyzx_circuit)
+            pyzx_graph = copy.deepcopy(pyzx_input)
             pyzx.full_reduce(pyzx_graph)
             pyzx_circuit = pyzx.extract_circuit(pyzx_graph)
 

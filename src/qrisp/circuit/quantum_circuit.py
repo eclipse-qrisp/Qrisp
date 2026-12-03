@@ -2177,49 +2177,41 @@ class QuantumCircuit:
         Parameters
         ----------
         as_graph : bool, optional
-            If True, return a PyZX ZX-graph instead of a PyZX circuit. The
-            default is False.
+            If True, return a PyZX ZX-graph. If False, return a PyZX circuit.
+            The default is False.
 
         Returns
         -------
         pyzx.Circuit or pyzx.graph.base.BaseGraph
-            A PyZX circuit (or ZX-graph if ``as_graph`` is True) equivalent to
-            this Qrisp circuit, up to global phase.
+            The matching PyZX object. It represents the same circuit, up to
+            global phase.
 
         Raises
         ------
         ImportError
-            If PyZX is not installed or older than ``0.10.1``.
+            If PyZX is not installed or is older than ``0.10.1``.
         ValueError
-            If a gate cannot be transpiled to a gate with a PyZX equivalent, or
-            if a gate parameter is symbolic.
+            If a gate cannot be converted, or if a gate parameter is a symbol.
 
         Notes
         -----
         Requires PyZX >= 0.10.1.
 
-        Qrisp operations are mapped to their native PyZX counterparts where
-        possible (for example ``h`` to ``HAD`` and ``cx`` to ``CNOT``). Gates
-        without a native equivalent are decomposed by Qrisp's transpiler first;
-        if a gate still cannot be expressed in terms of supported operations, a
-        ``ValueError`` is raised.
+        Qrisp gates are converted directly when PyZX has the same gate. For
+        example, ``h`` becomes ``HAD``. Other gates are first broken down by
+        Qrisp's transpiler. If that fails, a ``ValueError`` is raised.
 
-        Because PyZX does not track global phases, global-phase operations
-        (``gphase``) are dropped and conversions are equivalent only up to
-        global phase. The operations ``id`` and ``barrier`` as well as the
-        allocation markers ``qb_alloc`` and ``qb_dealloc`` are also dropped.
-        Controls that trigger on ``|0>`` are converted by conjugating the
-        corresponding control qubits with ``NOT`` gates, so inverted controlled
-        gates are preserved. Symbolic parameters must be bound before
-        conversion.
+        PyZX ignores global phase. So ``gphase`` is dropped. ``id``,
+        ``barrier``, ``qb_alloc``, and ``qb_dealloc`` are dropped too. A
+        control that fires on ``|0>`` is kept by adding ``NOT`` gates around
+        the gate. Symbols must be replaced by numbers before conversion.
 
-        Measurements keep their classical destination: a Qrisp measurement into
-        the ``i``-th ``Clbit`` becomes a PyZX ``Measurement`` with
-        ``result_bit=i``.
+        A measurement keeps its classical bit: measuring into the ``i``-th
+        ``Clbit`` becomes a PyZX ``Measurement`` with ``result_bit=i``.
 
         Examples
         --------
-        Convert a Qrisp circuit to a PyZX ZX-graph:
+        Make a Qrisp circuit and turn it into a PyZX ZX-graph:
 
         >>> import numpy as np
         >>> from qrisp import QuantumCircuit
@@ -2231,12 +2223,12 @@ class QuantumCircuit:
         >>> qc.ryy(0.1, 0, 1)
         >>> graph = qc.to_pyzx(as_graph=True)
 
-        Convert the graph back to a Qrisp circuit:
+        Turn the graph back into a Qrisp circuit:
 
         >>> qc_roundtrip = QuantumCircuit.from_pyzx(graph)
 
-        The gate sequences need not match, but the unitaries agree up to a
-        phase of unit magnitude:
+        The gates may differ, but the circuits do the same thing, up to a
+        global phase:
 
         >>> U = qc.get_unitary()
         >>> U_roundtrip = qc_roundtrip.get_unitary()
@@ -2247,8 +2239,8 @@ class QuantumCircuit:
         >>> np.allclose(abs(phase), 1.0)
         True
 
-        Global-phase operations are dropped during conversion. They therefore
-        show up as a global phase in the graph round trip rather than as gates:
+        Global phase is dropped during the conversion. It therefore shows up
+        as a phase after the round trip, not as a gate:
 
         >>> qc = QuantumCircuit(1)
         >>> qc.x(0)
@@ -2262,7 +2254,7 @@ class QuantumCircuit:
         >>> np.allclose(phase * U, U_roundtrip)
         True
 
-        Omitting ``as_graph`` returns a :class:`pyzx.Circuit` instead of a
+        If ``as_graph`` is False, you get a :class:`pyzx.Circuit` instead of a
         ZX-graph.
 
         """
@@ -2310,59 +2302,47 @@ class QuantumCircuit:
         return convert_from_cirq(cirq_circuit)
 
     @classmethod
-    def from_pyzx(cls, pyzx_circuit):
-        """Create a ``QuantumCircuit`` from a PyZX ``Circuit`` or ZX-graph.
+    def from_pyzx(cls, pyzx_input):
+        """Convert a PyZX ``Circuit`` or ZX-graph to a ``QuantumCircuit``.
 
         Parameters
         ----------
-        pyzx_circuit : pyzx.Circuit or pyzx.graph.base.BaseGraph
-            The PyZX circuit or circuit-like ZX-graph to convert. A graph is
-            first converted with :meth:`pyzx.Circuit.from_graph`; graphs that
-            are not circuit-like are simplified and extracted with PyZX's
-            circuit extraction instead.
+        pyzx_input : pyzx.Circuit or pyzx.graph.base.BaseGraph
+            The PyZX circuit or ZX-graph to convert. A graph is first turned
+            into a PyZX circuit. If the graph is not circuit-like, PyZX
+            simplifies it and extracts a circuit.
 
         Returns
         -------
         QuantumCircuit
-            A Qrisp circuit equivalent to the input PyZX circuit or graph, up
-            to global phase.
+            A Qrisp circuit with the same behavior, up to global phase.
 
         Raises
         ------
         ImportError
-            If PyZX is not installed or older than ``0.10.1``.
+            If PyZX is not installed or is older than ``0.10.1``.
         ValueError
-            If a gate has no Qrisp equivalent and cannot be decomposed, if a
-            phase is symbolic, or if the PyZX circuit uses unsupported metadata
-            such as explicit qubit initialization or postselection.
+            If a gate cannot be converted, if a phase is a symbol, or if the
+            circuit uses qubit initialization or postselection.
 
         Notes
         -----
         Requires PyZX >= 0.10.1.
 
-        PyZX gates are mapped to their Qrisp counterparts where possible. Gates
-        without a direct equivalent (for example ``ParityPhase``,
-        ``PhaseGadget``, and ``CU``) are decomposed using PyZX's
-        ``to_basic_gates()`` before conversion. ``FSim``, ``InitAncilla``,
-        ``PostSelect``, ``DiscardBit``, and ``ConditionalGate`` have no Qrisp
-        equivalent and cannot be decomposed, so they raise ``ValueError``.
+        PyZX gates are converted directly when Qrisp has the same gate. Other
+        gates are broken down with PyZX's ``to_basic_gates()``. Gates with no
+        Qrisp equivalent, such as ``FSim``, ``InitAncilla``, ``PostSelect``,
+        ``DiscardBit``, and ``ConditionalGate``, raise ``ValueError``.
 
-        Measurements are wired to Qrisp ``Clbit`` objects based on their PyZX
-        destination: ``result_bit`` selects a declared classical bit, and
-        ``result_symbol`` names such as ``meas[1]`` (as produced by PyZX's
-        QASM parser) are mapped onto the declared bits. As in PyZX,
-        ``result_bit=i`` is the same destination as ``c[i]``, so register
-        ``c`` starts at bit 0 and the other registers follow in order of first
-        appearance. A name takes precedence over a ``result_bit`` set on the
-        same measurement, and repeated names share one clbit. A measurement
-        without a destination allocates a new clbit. Because PyZX does not track
-        global phases, round trips are equivalent only up to global phase.
-        Symbolic phases must be replaced by numeric values before conversion.
+        A measurement uses the declared ``Clbit`` objects. ``result_bit`` picks
+        a bit (``result_bit=i`` means ``c[i]``). A name such as ``meas[1]`` is
+        mapped to the declared register. A measurement without a destination
+        gets a new clbit. The round trip can differ by a global phase. Symbols
+        must be replaced by numbers before conversion.
 
         Examples
         --------
-        Convert a PyZX ZX-graph to a Qrisp circuit. Here the graph is obtained
-        from a Qrisp circuit, but any PyZX ZX-graph can be passed:
+        Make a PyZX ZX-graph from a Qrisp circuit:
 
         >>> import numpy as np
         >>> from qrisp import QuantumCircuit
@@ -2372,15 +2352,15 @@ class QuantumCircuit:
         >>> source.rz(0.3, 1)
         >>> graph = source.to_pyzx(as_graph=True)
 
-        Convert it to a Qrisp circuit:
+        Turn the graph into a Qrisp circuit:
 
         >>> qc = QuantumCircuit.from_pyzx(graph)
 
-        The resulting circuit can be converted back to a graph:
+        Turn the result back into a graph:
 
         >>> graph_roundtrip = qc.to_pyzx(as_graph=True)
 
-        Both circuits agree up to a global phase:
+        Both circuits do the same thing, up to a global phase:
 
         >>> U = source.get_unitary()
         >>> U_roundtrip = qc.get_unitary()
@@ -2391,14 +2371,13 @@ class QuantumCircuit:
         >>> np.allclose(abs(phase), 1.0)
         True
 
-        A :class:`pyzx.Circuit` is also accepted directly and is converted in
-        the same way.
+        You can also pass a :class:`pyzx.Circuit` directly.
 
         """
         # NOTE: This is here to avoid circular imports
         from qrisp.interface import convert_from_pyzx
 
-        return convert_from_pyzx(pyzx_circuit)
+        return convert_from_pyzx(pyzx_input)
 
     def to_pdag(self, remove_artificials: bool = False):
         """Method to convert the given QuantumCircuit to a PermeabilityGraph.
