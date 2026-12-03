@@ -419,6 +419,27 @@ def measure_undeclared_result_bit_after_allocated_clbit() -> Circuit:
     return c
 
 
+def measure_negative_result_bit() -> Circuit:
+    """Measure into a negative result bit."""
+    c = Circuit(1, bit_amount=1)
+    c.add_gate("Measurement", 0, result_bit=-1)
+    return c
+
+
+def measure_without_destination() -> Circuit:
+    """Measure without a classical destination."""
+    c = Circuit(1)
+    c.add_gate("Measurement", 0)
+    return c
+
+
+def measure_unparseable_symbol() -> Circuit:
+    """Measure into a destination that is not a declared register entry."""
+    c = Circuit(1, bit_amount=1)
+    c.add_gate("Measurement", 0, result_symbol="result")
+    return c
+
+
 def mock_unknown_circuit() -> QuantumCircuit:
     """Qrisp circuit with a genuinely unknown mock operation (triggers an error during transpile)."""
     op = MagicMock()
@@ -700,43 +721,38 @@ def test_circuit_qrisp_to_pyzx(builder: Callable[[], QuantumCircuit]) -> None:
     check_qrisp_to_pyzx(builder())
 
 
+@pytest.mark.parametrize("as_graph", [False, True], ids=["circuit", "graph"])
 @pytest.mark.parametrize("builder", PYZX_CIRCUIT_BUILDERS)
-def test_circuit_pyzx_to_qrisp(builder: Callable[[], Circuit]) -> None:
-    """Test conversion of pyzx circuits to qrisp circuits."""
-    check_pyzx_to_qrisp(builder())
+def test_circuit_pyzx_to_qrisp(builder: Callable[[], Circuit], as_graph: bool) -> None:
+    """Test conversion of pyzx circuits and ZX-graphs to qrisp circuits."""
+    c = builder()
+
+    if as_graph:
+        qc = QuantumCircuit.from_pyzx(c.to_graph())
+        compare_unitaries(qc.get_unitary(), pyzx_reference_matrix(c))
+    else:
+        check_pyzx_to_qrisp(c)
 
 
+@pytest.mark.parametrize("as_graph", [False, True], ids=["circuit", "graph"])
 @pytest.mark.parametrize("builder", QRISP_CIRCUIT_BUILDERS)
-def test_circuit_roundtrip(builder: Callable[[], QuantumCircuit]) -> None:
-    """Test roundtrip starting from qrisp circuits."""
-    check_roundtrip(builder())
+def test_circuit_roundtrip(builder: Callable[[], QuantumCircuit], as_graph: bool) -> None:
+    """Test roundtrip starting from qrisp circuits, through circuits or ZX-graphs."""
+    qc = builder()
+
+    if as_graph:
+        graph = qc.to_pyzx(as_graph=True)
+
+        assert isinstance(graph, BaseGraph)
+        compare_unitaries(qc.get_unitary(), QuantumCircuit.from_pyzx(graph).get_unitary())
+    else:
+        check_roundtrip(qc)
 
 
 @pytest.mark.parametrize("builder", PYZX_CIRCUIT_BUILDERS)
 def test_circuit_roundtrip_reverse(builder: Callable[[], Circuit]) -> None:
     """Test roundtrip starting from pyzx circuits."""
     check_roundtrip_reverse(builder())
-
-
-@pytest.mark.parametrize("builder", QRISP_CIRCUIT_BUILDERS)
-def test_circuit_qrisp_to_pyzx_graph(builder: Callable[[], QuantumCircuit]) -> None:
-    """Qrisp circuits can be converted directly to a PyZX ZX-graph and back."""
-    qc = builder()
-
-    graph = qc.to_pyzx(as_graph=True)
-
-    assert isinstance(graph, BaseGraph)
-    compare_unitaries(qc.get_unitary(), QuantumCircuit.from_pyzx(graph).get_unitary())
-
-
-@pytest.mark.parametrize("builder", PYZX_CIRCUIT_BUILDERS)
-def test_circuit_pyzx_graph_to_qrisp(builder: Callable[[], Circuit]) -> None:
-    """A PyZX ZX-graph can be converted directly to an equivalent Qrisp circuit."""
-    c = builder()
-
-    qc = QuantumCircuit.from_pyzx(c.to_graph())
-
-    compare_unitaries(qc.get_unitary(), pyzx_reference_matrix(c))
 
 
 def test_qrisp_transpilation() -> None:
@@ -838,35 +854,42 @@ def test_circuit_metadata(configure: Callable[[Circuit], None], match: str | Non
             QuantumCircuit.from_pyzx(c)
 
 
-def test_measurement_without_result_bit_allocates_clbit() -> None:
-    """A measurement with no PyZX destination gets a fresh classical bit."""
-    c = Circuit(1)
-    c.add_gate("Measurement", 0)
+@pytest.mark.parametrize(
+    "circuit_builder, expected_index, expected_bits",
+    [
+        (measure_without_destination, 0, 1),
+        (measure_unparseable_symbol, 1, 2),
+    ],
+    ids=["no_destination", "unparseable_symbol"],
+)
+def test_measurement_without_declared_destination_allocates_clbit(
+    circuit_builder: Callable[[], Circuit],
+    expected_index: int,
+    expected_bits: int,
+) -> None:
+    """A measurement without a usable PyZX destination gets a fresh classical bit."""
+    qc = QuantumCircuit.from_pyzx(circuit_builder())
 
-    qc = QuantumCircuit.from_pyzx(c)
-
-    assert len(qc.clbits) == 1
-    assert qc.data[0].clbits == [qc.clbits[0]]
+    assert len(qc.clbits) == expected_bits
+    assert qc.data[0].clbits == [qc.clbits[expected_index]]
 
 
 @pytest.mark.parametrize(
-    "circuit_builder",
-    [measure_undeclared_result_bit, measure_undeclared_result_bit_after_allocated_clbit],
-    ids=["direct", "after_allocated_clbit"],
+    "circuit_builder, match",
+    [
+        (measure_undeclared_result_bit, "targets result bit 1"),
+        (measure_undeclared_result_bit_after_allocated_clbit, "targets result bit 1"),
+        (measure_negative_result_bit, "targets result bit -1"),
+    ],
+    ids=["direct", "after_allocated_clbit", "negative"],
 )
-def test_measurement_result_bit_out_of_range_raises(circuit_builder: Callable[[], Circuit]) -> None:
+def test_measurement_result_bit_out_of_range_raises(
+    circuit_builder: Callable[[], Circuit],
+    match: str,
+) -> None:
     """An explicit but undeclared measurement destination raises a clear error."""
-    with pytest.raises(ValueError, match="targets result bit 1"):
+    with pytest.raises(ValueError, match=match):
         QuantumCircuit.from_pyzx(circuit_builder())
-
-
-def test_measurement_negative_result_bit_raises() -> None:
-    """A negative measurement destination is rejected instead of using the last clbit."""
-    c = Circuit(1, bit_amount=1)
-    c.add_gate("Measurement", 0, result_bit=-1)
-
-    with pytest.raises(ValueError, match="targets result bit -1"):
-        QuantumCircuit.from_pyzx(c)
 
 
 @pytest.mark.parametrize(
@@ -946,17 +969,6 @@ def test_measurement_qasm_registers_use_declared_bits(
 
     assert len(qc.clbits) == c.bits
     assert [qc.clbits.index(instr.clbits[0]) for instr in qc.data] == expected_indices
-
-
-def test_measurement_unparseable_symbol_allocates_clbit() -> None:
-    """A named destination without the ``reg[i]`` form gets a fresh clbit."""
-    c = Circuit(1, bit_amount=1)
-    c.add_gate("Measurement", 0, result_symbol="result")
-
-    qc = QuantumCircuit.from_pyzx(c)
-
-    assert len(qc.clbits) == c.bits + 1
-    assert qc.data[0].clbits == [qc.clbits[c.bits]]
 
 
 @pytest.mark.parametrize(

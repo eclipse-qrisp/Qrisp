@@ -2213,9 +2213,8 @@ class QuantumCircuit:
 
         Examples
         --------
-        Make a Qrisp circuit and turn it into a PyZX ZX-graph:
+        Make a Qrisp circuit and convert it to PyZX:
 
-        >>> import numpy as np
         >>> from qrisp import QuantumCircuit
         >>> from qrisp.circuit import XGate
         >>> qc = QuantumCircuit(2)
@@ -2223,41 +2222,11 @@ class QuantumCircuit:
         >>> qc.cx(0, 1)
         >>> qc.append(XGate().control(ctrl_state=0), [0, 1])
         >>> qc.ryy(0.1, 0, 1)
+        >>> pyzx_circuit = qc.to_pyzx()
         >>> graph = qc.to_pyzx(as_graph=True)
 
-        Turn the graph back into a Qrisp circuit:
-
-        >>> qc_roundtrip = QuantumCircuit.from_pyzx(graph)
-
-        The gates may differ, but the circuits do the same thing, up to a
-        global phase:
-
-        >>> U = qc.get_unitary()
-        >>> U_roundtrip = qc_roundtrip.get_unitary()
-        >>> index = np.unravel_index(np.argmax(np.abs(U)), U.shape)
-        >>> phase = U_roundtrip[index] / U[index]
-        >>> np.allclose(phase * U, U_roundtrip)
-        True
-        >>> np.allclose(abs(phase), 1.0)
-        True
-
-        Global phase is dropped during the conversion. It therefore shows up
-        as a phase after the round trip, not as a gate:
-
-        >>> qc = QuantumCircuit(1)
-        >>> qc.x(0)
-        >>> qc.gphase(0.5, 0)
-        >>> graph = qc.to_pyzx(as_graph=True)
-        >>> qc_roundtrip = QuantumCircuit.from_pyzx(graph)
-        >>> U = qc.get_unitary()
-        >>> U_roundtrip = qc_roundtrip.get_unitary()
-        >>> index = np.unravel_index(np.argmax(np.abs(U)), U.shape)
-        >>> phase = U_roundtrip[index] / U[index]
-        >>> np.allclose(phase * U, U_roundtrip)
-        True
-
-        If ``as_graph`` is False, you get a :class:`pyzx.Circuit` instead of a
-        ZX-graph.
+        ``pyzx_circuit`` is a PyZX ``Circuit`` and ``graph`` is a PyZX ZX-graph.
+        Both represent the same circuit, up to global phase.
 
         """
         # NOTE: This is here to avoid circular imports
@@ -2347,36 +2316,35 @@ class QuantumCircuit:
 
         Examples
         --------
-        Make a PyZX ZX-graph from a Qrisp circuit:
+        Start with a PyZX ZX-graph. Here it is created from a PyZX circuit:
 
-        >>> import numpy as np
-        >>> from qrisp import QuantumCircuit
-        >>> source = QuantumCircuit(2)
-        >>> source.h(0)
-        >>> source.cx(0, 1)
-        >>> source.rz(0.3, 1)
-        >>> graph = source.to_pyzx(as_graph=True)
+        >>> from fractions import Fraction
+        >>> from pyzx import Circuit
+        >>> pyzx_circuit = Circuit(2)
+        >>> pyzx_circuit.add_gate("HAD", 0)
+        >>> pyzx_circuit.add_gate("CNOT", 0, 1)
+        >>> pyzx_circuit.add_gate("ZPhase", 1, Fraction(1, 3))
+        >>> graph = pyzx_circuit.to_graph()
 
         Turn the graph into a Qrisp circuit:
 
+        >>> from qrisp import QuantumCircuit
         >>> qc = QuantumCircuit.from_pyzx(graph)
 
-        Turn the result back into a graph:
+        The result does the same thing as the PyZX circuit, up to a global
+        phase:
 
-        >>> graph_roundtrip = qc.to_pyzx(as_graph=True)
-
-        Both circuits do the same thing, up to a global phase:
-
-        >>> U = source.get_unitary()
-        >>> U_roundtrip = qc.get_unitary()
+        >>> import numpy as np
+        >>> U = pyzx_circuit.to_matrix()
+        >>> U_qrisp = qc.get_unitary()
         >>> index = np.unravel_index(np.argmax(np.abs(U)), U.shape)
-        >>> phase = U_roundtrip[index] / U[index]
-        >>> np.allclose(phase * U, U_roundtrip)
+        >>> phase = U_qrisp[index] / U[index]
+        >>> np.allclose(phase * U, U_qrisp)
         True
         >>> np.allclose(abs(phase), 1.0)
         True
 
-        You can also pass a :class:`pyzx.Circuit` directly.
+        A :class:`pyzx.Circuit` can also be passed directly.
 
         """
         # NOTE: This is here to avoid circular imports
