@@ -1506,7 +1506,7 @@ def bi_modinv(a: BigInteger, m: BigInteger) -> BigInteger:
 
     Raises
     ------
-    AssertionError
+    ValueError
         If inputs do not have the same width.
 
     Notes
@@ -1526,7 +1526,10 @@ def bi_modinv(a: BigInteger, m: BigInteger) -> BigInteger:
     1
 
     """
-    assert a.digits.shape[0] == m.digits.shape[0]
+    if a.digits.shape[0] != m.digits.shape[0]:
+        raise ValueError(
+            f"bi_modinv requires operands with the same limb width, got {a.digits.shape[0]} and {m.digits.shape[0]}."
+        )
     n = m.digits.shape[0]
     m_digits = m.digits
     zero = jnp.zeros_like(m_digits)

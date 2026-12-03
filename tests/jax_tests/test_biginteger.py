@@ -471,6 +471,11 @@ def test_modinv_even_composite_modulus(k, m_odd):
     assert 0 <= inv < m and (a * inv) % m == 1
 
 
+def test_modinv_mismatched_width():
+    with pytest.raises(ValueError, match="same limb width"):
+        bi_modinv(BigInteger.create_static(3, 2), BigInteger.create_static(11, 4))
+
+
 # ----------------- Montgomery encode/decode -----------------
 
 
