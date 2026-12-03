@@ -18,15 +18,12 @@
 
 from typing import Optional
 
-import numpy as np
 from scipy.linalg import hadamard
 from scipy.sparse import issparse
 
 from qrisp.block_encodings.block_encoding_base import BlockEncoding
 from qrisp.block_encodings.constructors.from_array import MatrixType
-from qrisp.block_encodings.constructors.from_fable import (
-    _fable,
-)
+from qrisp.block_encodings.constructors.from_fable import _fable_core, _validate
 
 
 def build_from_sfable(
@@ -59,7 +56,7 @@ def build_from_sfable(
     A : ndarray | csr_array | csr_matrix
         2-D array of shape ``(N, N)`` for a power of two ``N >= 2``.
     threshold : float
-        Compression threshold $\delta\geq 0$ on the Walsh-domain rotation angles of the FABLE
+        Compression threshold $\delta\geq 0$ on the Walsh-domain full rotation angles of the FABLE
         oracle of $\hat A$. The default is 0 (exact block-encoding).
     scale : float, optional
         Scale $\gamma\geq\max_{ij}|\hat a_{ij}|$. The default is $\max_{ij}|\hat a_{ij}|$ (as in the paper).
@@ -72,7 +69,8 @@ def build_from_sfable(
     Raises
     ------
     ValueError
-        If ``A`` is not square, its size is not a power of two, it is zero, or ``scale`` is too small.
+        If ``A`` is not square, its size is not a power of two, it is zero or contains non-finite
+        entries, ``threshold`` is negative, or ``scale`` is invalid.
 
     Notes
     -----
@@ -82,12 +80,14 @@ def build_from_sfable(
 
     Examples
     --------
-    Block-encode a random sparse $16\times 16$ matrix with $2N$ nonzero entries and compare the
-    number of rotations with FABLE at the same threshold.
+    **Unstructured sparse matrices.** Block-encode a random sparse $16\times 16$ matrix with $2N$
+    nonzero entries, given as a SciPy sparse matrix, and compare the number of rotations with
+    FABLE at the same threshold.
 
     ::
 
         import numpy as np
+        from scipy.sparse import csr_array
         from qrisp import *
         from qrisp.block_encodings import BlockEncoding
 
@@ -95,6 +95,7 @@ def build_from_sfable(
         N = 16
         A = np.zeros((N, N))
         A.flat[rng.choice(N * N, 2 * N, replace=False)] = rng.uniform(-1, 1, 2 * N)
+        A = csr_array(A)
 
         BE_s = BlockEncoding.from_sfable(A, threshold=1e-2)
         BE_f = BlockEncoding.from_fable(A, threshold=1e-2)
@@ -107,13 +108,22 @@ def build_from_sfable(
     With fewer rotations, S-FABLE is also more accurate here: the spectral-norm errors
     $\|A-\alpha\tilde A\|_2$ of the encoded matrices are about $0.092$ (S-FABLE) and $0.135$ (FABLE).
 
+    **Structured matrices.** For the tridiagonal 1-D Laplacian, the Hadamard transform destroys
+    the structure that FABLE exploits: FABLE needs fewer rotations and has the smaller
+    subnormalization.
+
+    ::
+
+        L = 2 * np.eye(N) - np.eye(N, k=1) - np.eye(N, k=-1)
+
+        for name, constructor in [("FABLE", BlockEncoding.from_fable), ("S-FABLE", BlockEncoding.from_sfable)]:
+            BE_L = constructor(L)
+            print(name, BE_L.resources(QuantumFloat(4))["gate counts"]["ry"], BE_L.alpha)
+        # FABLE 159 32.0
+        # S-FABLE 256 62.0
+
     """
-    N = A.shape[0]
-    if A.shape != (N, N):
-        raise ValueError(f"Array must be square (N, N), but got {A.shape}.")
-    if N <= 1 or N & (N - 1):
-        raise ValueError(f"Size N={N} must be a power of two greater than or equal to 2.")
-    n = N.bit_length() - 1
-    A = A.toarray() if issparse(A) else np.asarray(A)
-    H = hadamard(2**n) / np.sqrt(2**n)
-    return _fable(cls, H @ A @ H, threshold, scale, hadamard_system=True)
+    A, N, _ = _validate(A, threshold)
+    A_dense = A.toarray() if issparse(A) else A
+    H = hadamard(N, dtype=float)
+    return _fable_core(cls, (H @ A_dense @ H) / N, threshold, scale, hadamard_system=True)

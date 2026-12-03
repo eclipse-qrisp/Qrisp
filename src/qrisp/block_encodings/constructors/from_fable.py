@@ -68,8 +68,9 @@ def build_from_fable(
     A : ndarray | csr_array | csr_matrix
         2-D array of shape ``(N, N)`` for a power of two ``N >= 2``.
     threshold : float
-        Compression threshold $\delta\geq 0$ on the Walsh-domain rotation angles.
-        The default is 0 (exact block-encoding, only vanishing rotations are removed).
+        Compression threshold $\delta\geq 0$ on the Walsh-domain full rotation angles.
+        The default is 0 (exact block-encoding; use a small value such as ``1e-12`` to prune
+        floating-point zeros on structured matrices).
     scale : float, optional
         Scale $\gamma$ with $\gamma\geq\max_{ij}|a_{ij}|$. The default is $\max_{ij}|a_{ij}|$,
         which maximizes the success probability.
@@ -82,20 +83,22 @@ def build_from_fable(
     Raises
     ------
     ValueError
-        If ``A`` is not square, its size is not a power of two, it is zero, or ``scale`` is too small.
+        If ``A`` is not square, its size is not a power of two, it is zero or contains non-finite
+        entries, ``threshold`` is negative, or ``scale`` is invalid.
 
     Notes
     -----
     - **Normalization**: $\alpha = N\gamma$. For ``threshold`` $=\delta>0$ and real data, the
-      encoded matrix $\alpha\tilde A$ satisfies $\|A - \alpha\tilde A\|_2\leq\gamma N^3\delta$
-      up to third order in $\delta$ (Theorem 2 in the paper). In practice the error is
-      typically orders of magnitude smaller.
+      encoded matrix $\alpha\tilde A$ satisfies $\|A - \alpha\tilde A\|_2\leq\frac{1}{2}\gamma N^3\delta$
+      up to third order in $\delta$ (Theorem 2 in the paper, adjusted for full rotation angles).
+      In practice the error is typically orders of magnitude smaller.
     - **Ancillas**: $n+1$ qubits. **Gates**: at most $N^2$ $R_y$ ($+N^2$ $R_z$ for complex data)
       rotations and as many CNOT gates, $2n$ Hadamard gates and $n$ SWAP gates.
 
     Examples
     --------
-    Block-encode a random real $4\times 4$ matrix and apply it to $\ket{0}$.
+    **Applying the block-encoding.** Block-encode a real $4\times 4$ matrix and apply it to
+    $\ket{0}$. After post-selection, the operand holds the normalized first column of $A$.
 
     ::
 
@@ -109,6 +112,8 @@ def build_from_fable(
                       [0.7,  0.0, 0.1, -0.2]])
 
         BE = BlockEncoding.from_fable(A)
+        print(BE.alpha)  # N * max|a_ij| = 4 * 0.7
+        # 2.8
 
         @terminal_sampling
         def main():
@@ -117,117 +122,172 @@ def build_from_fable(
         print(main())
         # {3.0: 0.7101449091797282, 1.0: 0.2318840726562175, 0.0: 0.05797101816405437}
 
-        # Compare with the classical result: the first column of A, normalized
         print(A[:, 0]**2 / np.sum(A[:, 0]**2))
         # [0.05797101 0.23188406 0.         0.71014493]
 
-    Compression: rotations with small Walsh-domain angles are removed.
+    **Compression.** Smooth matrices have few large Walsh-domain angles, so a small ``threshold``
+    removes most rotations. For a $16\times 16$ Gaussian kernel matrix (256 rotations without
+    compression; 4 angles of this symmetric matrix vanish exactly):
 
     ::
 
-        print(BE.resources(QuantumFloat(2))["gate counts"]["ry"])
-        # 16
-        BE_c = BlockEncoding.from_fable(A, threshold=0.05)
-        print(BE_c.resources(QuantumFloat(2))["gate counts"]["ry"])
-        # 14
+        N = 16
+        i, j = np.indices((N, N))
+        K = np.exp(-((i - j) / 4) ** 2)
+
+        for threshold in [0, 1e-3, 1e-2, 5e-2]:
+            BE_K = BlockEncoding.from_fable(K, threshold=threshold)
+            print(threshold, BE_K.resources(QuantumFloat(4))["gate counts"]["ry"])
+        # 0 252
+        # 0.001 108
+        # 0.01 72
+        # 0.05 32
+
+    **Composition.** FABLE block-encodings support all :ref:`BlockEncoding` operations. For instance,
+    ``BE @ BE`` block-encodes $A^2$ (with subnormalization $\alpha^2$):
+
+    ::
+
+        BE2 = BE @ BE
+
+        @terminal_sampling
+        def main():
+            return BE2.apply_rus(lambda: QuantumFloat(2))()
+
+        print(main())
+        # {2.0: 0.7578796179682301, 1.0: 0.20630377484084853, 0.0: 0.03581660719092137}
+
+        A2 = A @ A
+        print(np.round(A2[:, 0]**2 / np.sum(A2[:, 0]**2), 6))
+        # [0.035817 0.206304 0.75788  0.      ]
 
     """
-    return _fable(cls, A, threshold, scale)
+    A, _, _ = _validate(A, threshold)
+    A_dense = A.toarray() if issparse(A) else A
+    return _fable_core(cls, A_dense, threshold, scale, hadamard_system=False)
 
 
-def _fable(
-    cls, A: MatrixType, threshold: float, scale: Optional[float], hadamard_system: bool = False
-) -> BlockEncoding:
-    r"""FABLE block-encoding of ``A``; ``hadamard_system`` conjugates it by $H^{\otimes n}$ on the system (S-FABLE)."""
-    N = A.shape[0]
+# ---------------------------------------------------------------------------
+# Shared classical helpers
+# ---------------------------------------------------------------------------
+
+
+def _validate(A: MatrixType, threshold: float):
+    """Validate that ``A`` is a finite square power-of-two matrix (N >= 2) and ``threshold >= 0``."""
+    if not np.isfinite(threshold) or threshold < 0:
+        raise ValueError(f"threshold must be finite and >= 0, but got {threshold}.")
+    if not issparse(A):
+        A = np.asarray(A)
+    N = A.shape[0] if A.ndim > 0 else 0
     if A.shape != (N, N):
-        raise ValueError(f"Array must be square (N, N), but got {A.shape}.")
+        raise ValueError(f"Array must be square (N, N), but got shape {A.shape}.")
     if N <= 1 or N & (N - 1):
         raise ValueError(f"Size N={N} must be a power of two greater than or equal to 2.")
-    n = N.bit_length() - 1
-    A = A.toarray() if issparse(A) else np.asarray(A)
-    max_abs = np.max(np.abs(A))
-    if max_abs == 0:
-        raise ValueError("The matrix to be block-encoded is zero.")
-    gamma = max_abs if scale is None else scale
-    if max_abs > gamma * (1 + 1e-12):
-        raise ValueError(f"scale must be >= the largest entry magnitude {max_abs}, but got {scale}.")
-    M = A / gamma
-
-    # Oracle angles theta[i, j] for control value c = i + N*j: R_y(2 arccos m_ij), plus R_z(-2 arg m_ij) if complex
-    if not _is_real(M):
-        oracle = [(ry, 2 * np.arccos(np.clip(np.abs(M), 0, 1))), (rz, -2 * np.angle(M))]
-    else:
-        oracle = [(ry, 2 * np.arccos(np.clip(np.real(M), -1, 1)))]
-
-    # Walsh-domain angles hat(theta)_{p + N*q} = (H theta H)_{pq} / N^2 (H: unnormalized Hadamard matrix)
-    H = hadamard(A.shape[0])
-    oracle = [(rot, _ucr_program((H @ theta @ H).flatten(order="F") / M.size, threshold)) for rot, theta in oracle]
-    return _fable_block_encoding(cls, A.shape[0] * gamma, n, oracle, hadamard_system)
+    data = A.data if issparse(A) else A
+    if not np.all(np.isfinite(data)):
+        raise ValueError("The matrix to be block-encoded must contain only finite entries.")
+    return A, N, N.bit_length() - 1
 
 
-def _is_real(A: np.ndarray) -> bool:
+def _is_real(A) -> bool:
     """Whether ``A`` is real up to rounding: imaginary parts below ``1e-12 * max|A|`` are treated as zero."""
-    return np.max(np.abs(np.imag(A))) <= 1e-12 * np.max(np.abs(A))
+    if np.isrealobj(A):
+        return True
+    data = A.data if issparse(A) else A
+    return data.size == 0 or float(np.max(np.abs(np.imag(data)))) <= 1e-12 * float(np.max(np.abs(data)))
+
+
+def _inv_gray(g: np.ndarray) -> np.ndarray:
+    """Inverse Gray code: returns ``k`` such that ``k ^ (k >> 1) == g``."""
+    k = g.copy()
+    shift = 1
+    while np.any(shifted := k >> shift):
+        k ^= shifted
+        shift <<= 1
+    return k
 
 
 def _ucr_program(walsh_angles: np.ndarray, threshold: float):
-    r"""Gray-code circuit of a uniformly controlled rotation, given its Walsh-domain angles.
-
-    A uniformly controlled rotation $R(\theta_c)$ with $\theta_c = \sum_w \hat\theta_w (-1)^{w\cdot c}$
-    is a product of rotations $R(\hat\theta_w)$, each conjugated by the CNOTs from the control bits
-    set in the mask $w$ (since $XR(\theta)X = R(-\theta)$). In Gray-code order of the masks, only the
-    CNOTs on the bits in which consecutive masks differ are needed. Rotations with
-    $|\hat\theta_w|\leq$ ``threshold`` are dropped (FABLE compression).
-
-    Returns the rotation angles in application order and ``cnot_masks``: ``cnot_masks[t]`` selects the
-    control bits whose CNOTs precede rotation ``t``, the last entry those after the last rotation.
-    """
-    gray = np.arange(len(walsh_angles))
+    r"""Gray-code circuit of a uniformly controlled rotation from dense Walsh-domain angles in O(N^2)."""
+    gray = np.arange(len(walsh_angles), dtype=np.int64)
     gray ^= gray >> 1
     keep = np.abs(walsh_angles[gray]) > threshold
     masks, angles = gray[keep], walsh_angles[gray][keep]
     return angles, np.append(masks, 0) ^ np.insert(masks, 0, 0)
 
 
-def _apply_ucr(rotation, program, controls: list, target) -> None:
-    """Apply a uniformly controlled ``rotation`` (``ry`` or ``rz``) returned by :func:`_ucr_program`.
+def _ucr_program_sparse(masks: np.ndarray, angles: np.ndarray, threshold: float):
+    r"""Gray-code circuit of a uniformly controlled rotation from sparse ``(masks, angles)`` in O(nnz log nnz)."""
+    keep = np.abs(angles) > threshold
+    masks = np.asarray(masks, dtype=np.int64)[keep]
+    angles = np.asarray(angles, dtype=np.float64)[keep]
+    if len(masks) > 1:
+        order = np.argsort(_inv_gray(masks))
+        masks, angles = masks[order], angles[order]
+    return angles, np.append(masks, 0) ^ np.insert(masks, 0, 0)
 
-    ``controls[b]`` is the qubit of control bit ``b``.
-    """
+
+# ---------------------------------------------------------------------------
+# Shared quantum primitives (static + Jasp)
+# ---------------------------------------------------------------------------
+
+
+def _apply_ucr(rotation, program, controls: list, target) -> None:
+    """Apply a uniformly controlled ``rotation`` (``ry`` or ``rz``) in both static and Jasp modes."""
     angles, cnot_masks = program
-    if len(angles) > 0:
-        angles_j, masks_j = jnp.asarray(angles), jnp.asarray(cnot_masks)
-        for t in jrange(len(angles)):
-            for b in range(len(controls)):
-                with control((masks_j[t] >> b) & 1 == 1):
-                    cx(controls[b], target)
-            rotation(angles_j[t], target)
+    if len(angles) == 0:
+        return
+
+    angles_j, masks_j = jnp.asarray(angles), jnp.asarray(cnot_masks)
+    for t in jrange(len(angles)):
+        for b in range(len(controls)):
+            with control((masks_j[t] >> b) & 1 == 1):
+                cx(controls[b], target)
+        rotation(angles_j[t], target)
+
+    final_mask = int(cnot_masks[-1])
     for b in range(len(controls)):
-        if (int(cnot_masks[-1]) >> b) & 1:
+        if (final_mask >> b) & 1:
             cx(controls[b], target)
 
 
-def _fable_block_encoding(cls, alpha: float, n: int, oracle, hadamard_system: bool = False) -> BlockEncoding:
-    r"""BlockEncoding with unitary $H_r\,\mathrm{SWAP}_{r,s}\,O_A\,H_r$.
-
-    ``oracle`` is the list of ``(rotation, program)`` pairs of the uniformly controlled rotations of $O_A$.
-    With ``hadamard_system``, the unitary is conjugated by $H^{\otimes n}$ on the system register
-    (S-FABLE and LS-FABLE).
-    """
+def _make_block_encoding(cls, alpha: float, n: int, oracle, hadamard_system: bool = False) -> BlockEncoding:
+    r"""BlockEncoding with unitary $H_r\,\mathrm{SWAP}_{r,s}\,O_A\,H_r$, optionally conjugated by $H^{\otimes n}_s$."""
 
     @qache
     def unitary(flag, row, system):
-        system_qubits = [system[i] for i in range(n)]
-        controls = [row[i] for i in range(n)] + system_qubits
-        if hadamard_system:
-            h(system_qubits)
-        with conjugate(h)(row):
+        sys_reg = [system[i] for i in range(n)]
+        row_q = [row[i] for i in range(n)]
+        controls = row_q + sys_reg
+        with conjugate(h)(controls if hadamard_system else row):
             for rotation, program in oracle:
                 _apply_ucr(rotation, program, controls, flag[0])
             for i in range(n):
-                swap(row[i], system_qubits[i])
-        if hadamard_system:
-            h(system_qubits)
+                swap(row_q[i], sys_reg[i])
 
     return cls(alpha, [QuantumBool().template(), QuantumVariable(n).template()], unitary)
+
+
+def _fable_core(
+    cls, A_dense: np.ndarray, threshold: float, scale: Optional[float], *, hadamard_system: bool
+) -> BlockEncoding:
+    """Core FABLE/S-FABLE builder assuming ``A_dense`` is already validated as finite (N, N)."""
+    N = A_dense.shape[0]
+    n = N.bit_length() - 1
+    max_abs = float(np.max(np.abs(A_dense)))
+    if max_abs == 0:
+        raise ValueError("The matrix to be block-encoded is zero.")
+    gamma = max_abs if scale is None else float(scale)
+    if not np.isfinite(gamma) or max_abs > gamma * (1 + 1e-12):
+        raise ValueError(f"scale must be finite and >= the largest entry magnitude {max_abs}, but got {scale}.")
+
+    M = A_dense / gamma
+    if _is_real(M):
+        oracle = [(ry, 2 * np.arccos(np.clip(np.real(M), -1, 1)))]
+    else:
+        oracle = [(ry, 2 * np.arccos(np.clip(np.abs(M), 0, 1))), (rz, -2 * np.angle(M))]
+
+    # Walsh-domain angles hat(theta)_{p + N*q} = (H theta H)_{pq} / N^2
+    H = hadamard(N, dtype=float)
+    oracle = [(rot, _ucr_program((H @ theta @ H).flatten(order="F") / M.size, threshold)) for rot, theta in oracle]
+    return _make_block_encoding(cls, N * gamma, n, oracle, hadamard_system=hadamard_system)
