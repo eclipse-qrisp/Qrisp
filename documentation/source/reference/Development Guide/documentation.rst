@@ -49,7 +49,8 @@ they are validated during the build and by the scheduled link check:
 
 Markdown cells in Jupyter notebooks cannot use Sphinx roles. Link to other
 source documents with a path relative to the notebook that ends in ``.rst``
-(URL-encode spaces as ``%20``). The link checker validates these paths too:
+for reference pages or ``.ipynb`` for notebooks (URL-encode spaces as ``%20``).
+The link checker validates these paths too:
 
 .. code-block:: markdown
 
@@ -71,8 +72,8 @@ Checklist for documentation contributions:
 
 - All docstring ``Examples`` blocks execute correctly.
 - New pages are registered in the appropriate ``index.rst`` ``toctree``.
-- Internal links use Sphinx roles (or relative ``.rst`` paths in notebook
-  Markdown), not hardcoded ``*.html`` paths or raw anchors.
+- Internal links use Sphinx roles (or relative ``.rst``/``.ipynb`` paths in
+  notebook Markdown), not hardcoded ``*.html`` paths or raw anchors.
 - Cross-references (e.g., ``:ref:`QuantumFloat```) resolve without warnings.
 - The build produces zero new Sphinx warnings.
 
