@@ -1585,6 +1585,7 @@ class BlockEncoding:
     if TYPE_CHECKING:
         from .constructors import (
             build_from_array,
+            build_from_dictionary,
             build_from_eye,
             build_from_foqcs_lcu_operator,
             build_from_foqcs_lcu_prep,
@@ -1601,6 +1602,7 @@ class BlockEncoding:
         )
 
         from_array = classmethod(build_from_array)
+        from_dictionary = classmethod(build_from_dictionary)
         from_eye = classmethod(build_from_eye)
         from_lcu = classmethod(build_from_lcu)
         from_foqcs_lcu_prep = classmethod(build_from_foqcs_lcu_prep)

@@ -19,6 +19,7 @@
 from .block_encoding_base import BlockEncoding
 from .constructors import (
     build_from_array,
+    build_from_dictionary,
     build_from_eye,
     build_from_foqcs_lcu_operator,
     build_from_foqcs_lcu_prep,
@@ -29,6 +30,7 @@ from .constructors import (
 from .transformations import apply_inv, apply_poly, apply_pseudo_inv, apply_sim, apply_svt
 
 BlockEncoding.from_array = classmethod(build_from_array)
+BlockEncoding.from_dictionary = classmethod(build_from_dictionary)
 BlockEncoding.from_eye = classmethod(build_from_eye)
 BlockEncoding.from_lcu = classmethod(build_from_lcu)
 BlockEncoding.from_foqcs_lcu_prep = classmethod(build_from_foqcs_lcu_prep)
