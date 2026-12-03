@@ -2231,21 +2231,6 @@ class QuantumCircuit:
         >>> qc.ryy(0.1, 0, 1)
         >>> graph = qc.to_pyzx(as_graph=True)
 
-        The resulting graph can be visualized with PyZX:
-
-        .. plot::
-
-            import pyzx
-            from qrisp import QuantumCircuit
-            from qrisp.circuit import XGate
-
-            qc = QuantumCircuit(2)
-            qc.h(0)
-            qc.cx(0, 1)
-            qc.append(XGate().control(ctrl_state=0), [0, 1])
-            qc.ryy(0.1, 0, 1)
-            pyzx.draw_matplotlib(qc.to_pyzx(as_graph=True))
-
         Convert the graph back to a Qrisp circuit:
 
         >>> qc_roundtrip = QuantumCircuit.from_pyzx(graph)
@@ -2386,19 +2371,6 @@ class QuantumCircuit:
         >>> source.cx(0, 1)
         >>> source.rz(0.3, 1)
         >>> graph = source.to_pyzx(as_graph=True)
-
-        The graph can be visualized with PyZX:
-
-        .. plot::
-
-            import pyzx
-            from qrisp import QuantumCircuit
-
-            source = QuantumCircuit(2)
-            source.h(0)
-            source.cx(0, 1)
-            source.rz(0.3, 1)
-            pyzx.draw_matplotlib(source.to_pyzx(as_graph=True))
 
         Convert it to a Qrisp circuit:
 

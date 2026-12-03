@@ -70,8 +70,6 @@ docs = [
     "sphinx-design==0.7.0",
     "sphinx-thebe==0.3.1",
     "pydata-sphinx-theme==0.23.0",
-    # Used by the PyZX graph examples rendered with the plot directive.
-    "pyzx>=0.10.1,<=0.10.7",
 ]
 dev-code-style = [
     "ruff==0.17.0",
