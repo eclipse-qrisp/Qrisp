@@ -290,7 +290,7 @@ tutorial_authors = {
     ],
     "general/tutorial/tutorial": [
         {
-            "name": "The Qrisp authors",
+            "name": "Contributors to the Eclipse Foundation",
             "affiliation": "Eclipse Qrisp Contributors",
             "role": "Eclipse Qrisp Contributors",
             "linkedin": None,
