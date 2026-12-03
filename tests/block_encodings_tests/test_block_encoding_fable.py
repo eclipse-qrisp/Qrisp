@@ -245,3 +245,55 @@ def test_invalid_scale_and_complex_lsfable():
         BlockEncoding.from_lsfable(np.eye(2), scale=0.0)
     with pytest.raises(ValueError, match="real"):
         BlockEncoding.from_lsfable(np.array([[1j, 0], [0, 1.0]]))
+
+
+@pytest.mark.parametrize("constructor", ["from_fable", "from_sfable", "from_lsfable"])
+def test_non_finite_inputs(constructor):
+    build = getattr(BlockEncoding, constructor)
+    with pytest.raises(ValueError, match="finite entries"):
+        build(np.array([[np.nan, 0], [0, 1.0]]))
+    with pytest.raises(ValueError, match="threshold"):
+        build(np.eye(2), threshold=np.nan)
+    with pytest.raises(ValueError, match="threshold"):
+        build(np.eye(2), threshold=-1.0)
+    with pytest.raises(ValueError, match="scale"):
+        build(np.eye(2), scale=np.inf)
+    with pytest.raises(ValueError, match="scale"):
+        build(np.eye(2), scale=np.nan)
+
+
+def test_list_input(encoded_matrix):
+    A = [[0.5, -0.2], [0.1, 0.3]]
+    assert np.allclose(encoded_matrix(BlockEncoding.from_fable(A), 1), np.array(A), atol=1e-9)
+
+
+@pytest.mark.filterwarnings("error:LS-FABLE")  # the sparse path must not warn about the error
+def test_lsfable_sparse_input_with_explicit_scale(encoded_matrix):
+    # Sparse input with an explicit scale skips computing HAH (and the error warning)
+    # even when the scale is inaccurate, while encoding the same matrix.
+    n = 3
+    A = 2 * np.eye(2**n) - np.eye(2**n, k=1) - np.eye(2**n, k=-1)
+    BE_sparse = BlockEncoding.from_lsfable(csr_array(A), scale=1.0)
+    with pytest.warns(UserWarning, match="relative error"):
+        BE_dense = BlockEncoding.from_lsfable(A, scale=1.0)
+    assert np.isclose(BE_sparse.alpha, 2**n * 1.0)
+    assert np.allclose(encoded_matrix(BE_sparse, n), encoded_matrix(BE_dense, n), atol=1e-9)
+
+
+@pytest.mark.parametrize("constructor", ["from_fable", "from_sfable", "from_lsfable"])
+def test_static_mode_execution(constructor):
+    # Verify that the unitary compiles and runs cleanly outside Jasp tracing.
+    A = np.array([[0.4, -0.2], [0.1, 0.3]])
+    BE = getattr(BlockEncoding, constructor)(A)
+    operand = QuantumFloat(1)
+    ancillas = BE.create_ancillas()
+    BE.unitary(*ancillas, operand)
+    qc = operand.qs.compile()
+    assert qc.num_qubits() == 3
+
+
+def test_lsfable_warning_points_to_caller():
+    A = 2 * np.eye(8) - np.eye(8, k=1) - np.eye(8, k=-1)
+    with pytest.warns(UserWarning, match="relative error") as record:
+        BlockEncoding.from_lsfable(A, scale=1.0)
+    assert record[0].filename == __file__
