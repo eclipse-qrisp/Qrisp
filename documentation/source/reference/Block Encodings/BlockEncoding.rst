@@ -29,8 +29,14 @@ Constructors
      - Constructs a BlockEncoding of a 2-D array with ones on the diagonal and zeros elsewhere.
    * - :func:`~qrisp.block_encodings.BlockEncoding.from_projector`
      - Constructs a BlockEncoding of a projector.
+   * - :func:`~qrisp.block_encodings.BlockEncoding.from_fable`
+     - Constructs a BlockEncoding of a matrix using FABLE (Fast Approximate BLock-Encoding).
+   * - :func:`~qrisp.block_encodings.BlockEncoding.from_sfable`
+     - Constructs a BlockEncoding of a sparse matrix using S-FABLE (Sparse FABLE).
+   * - :func:`~qrisp.block_encodings.BlockEncoding.from_lsfable`
+     - Constructs an approximate BlockEncoding of a sparse real matrix using LS-FABLE (Lazy S-FABLE).
 
-.. toctree:: 
+.. toctree::
    :hidden:
 
    methods/from_array
@@ -40,6 +46,9 @@ Constructors
    methods/from_foqcs_lcu_operator
    methods/from_foqcs_lcu_prep
    methods/from_projector
+   methods/from_fable
+   methods/from_sfable
+   methods/from_lsfable
 
 Utilities
 ---------
