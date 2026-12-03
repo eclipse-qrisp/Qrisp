@@ -1338,7 +1338,7 @@ def _remainder_division_knuth(u: jnp.ndarray, v: jnp.ndarray) -> tuple[jnp.ndarr
 
 
 @jax.jit
-def bi_modinv_pow2(a: BigInteger) -> BigInteger:
+def _bi_modinv_pow2(a: BigInteger) -> BigInteger:
     """Compute ``a**-1 mod 2**(32 * n)`` for an odd ``BigInteger`` via Hensel lifting.
 
     Uses 5 steps of 64-bit Newton–Raphson iteration for the lowest two limbs, then
@@ -1455,14 +1455,14 @@ def _bi_modinv_crt_even(a_digits: jnp.ndarray, m_odd: jnp.ndarray, x1: jnp.ndarr
     n = m_odd.shape[0]
     one = jnp.zeros_like(m_odd).at[0].set(jnp.uint32(1))
 
-    x2 = bi_modinv_pow2(BigInteger(a_digits))
+    x2 = _bi_modinv_pow2(BigInteger(a_digits))
     mask = (BigInteger.create_static(1, n) << k) - BigInteger.create_static(1, n)
 
     def general_even():
         # Garner CRT: x = x1 + m_odd * (((x2 - x1) * m_odd**-1) mod 2**k) < m < 2**(32*n)
         x1_bi = BigInteger(x1)
         m_odd_bi = BigInteger(m_odd)
-        m_odd_inv = bi_modinv_pow2(m_odd_bi)
+        m_odd_inv = _bi_modinv_pow2(m_odd_bi)
         y = ((x2 - x1_bi) * m_odd_inv) & mask
         return (x1_bi + m_odd_bi * y).digits
 
@@ -1497,7 +1497,7 @@ def bi_modinv(a: BigInteger, m: BigInteger) -> BigInteger:
     -----
     Stays within fixed width `n` without multi-precision division: odd moduli
     use unsigned-invariant Binary Extended GCD, power-of-2 moduli use Hensel
-    lifting (`bi_modinv_pow2`), and general even moduli combine both via CRT.
+    lifting (`_bi_modinv_pow2`), and general even moduli combine both via CRT.
 
     Examples
     --------

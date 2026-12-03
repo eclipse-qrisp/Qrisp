@@ -34,7 +34,7 @@ from qrisp.alg_primitives.arithmetic.jasp_arithmetic.jasp_bigintiger import (
     BASE,
     bi_contfrac_best_approx,
     bi_contfrac_convergents,
-    bi_modinv_pow2,
+    _bi_modinv_pow2,
     bi_shor_recover_denominator,
 )
 
@@ -418,7 +418,7 @@ def test_bi_modinv_pow2(size):
     mod = 1 << (32 * size)
     for _ in range(4):
         a = rng.getrandbits(32 * size) | 1
-        inv = to_int(bi_modinv_pow2(BigInteger.create_static(a, size)))
+        inv = to_int(_bi_modinv_pow2(BigInteger.create_static(a, size)))
         assert (a * inv) % mod == 1
 
 
