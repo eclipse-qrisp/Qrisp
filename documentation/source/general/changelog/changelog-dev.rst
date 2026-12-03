@@ -232,6 +232,9 @@ Improvements
     to controlled Qrisp operations and no longer raise an error.
   * A symbolic global phase on a Qiskit circuit is kept instead of raising
     an error.
+  * Qiskit's ``GlobalPhaseGate`` converts to the circuit's global phase instead
+    of raising an ``IndexError``. A circuit with a global phase but no qubits
+    raises ``NotImplementedError``.
   * The global phase of an uncontrolled Qrisp ``gphase`` or ``U3Gate`` is added
     to the Qiskit circuit's ``global_phase``, so the exported circuit uses only
     standard gates. Previously ``gphase`` lost its phase in a round trip.

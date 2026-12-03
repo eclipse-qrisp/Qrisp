@@ -31,7 +31,7 @@ from typing import TypeAlias, cast
 
 import numpy as np
 import qiskit.circuit.library.standard_gates as qsk_gates
-from qiskit import QiskitError
+from qiskit import ClassicalRegister, QiskitError, QuantumRegister
 from qiskit import QuantumCircuit as QiskitQuantumCircuit
 from qiskit.circuit import Barrier as QiskitBarrier
 from qiskit.circuit import Clbit as QiskitClbit
@@ -83,9 +83,8 @@ def convert_to_qiskit(qc: QuantumCircuit, transpile: bool = False) -> QiskitQuan
 
 
 def _convert_to_qiskit(qc: QuantumCircuit, param_by_symbol: ParamBySymbol) -> QiskitQuantumCircuit:
-    from qiskit import ClassicalRegister, QuantumCircuit, QuantumRegister
 
-    qiskit_qc = QuantumCircuit()
+    qiskit_qc = QiskitQuantumCircuit()
 
     # These dicts give the qiskit qubits/clbits when presented with their identifier
     qubit_by_id: dict[str, QiskitQubit] = {}
@@ -149,6 +148,7 @@ def _convert_cl_controlled_operation_to_qiskit(
     clbits: list[QiskitClbit],
     param_by_symbol: ParamBySymbol,
 ) -> IfElseOp:
+    # Disjoint, since QuantumCircuit.append rejects duplicate clbits, so the body never writes its condition bits
     ctrl_clbits = clbits[: op.num_control]
     base_clbits = clbits[op.num_control :]
 
@@ -332,8 +332,15 @@ def convert_from_qiskit(qiskit_qc: QiskitQuantumCircuit) -> QuantumCircuit:
     to_qrisp_qubit = {qiskit_qc.qubits[i]: qc.qubits[i] for i in range(qiskit_qc.num_qubits)}
     to_qrisp_clbit = {qiskit_qc.clbits[i]: qc.clbits[i] for i in range(qiskit_qc.num_clbits)}
 
+    global_phase = _convert_param_from_qiskit(qiskit_qc.global_phase)
+
     for instruction in qiskit_qc.data:
         qiskit_op = instruction.operation
+        if qiskit_op.name == "global_phase":
+            global_phase += _convert_param_from_qiskit(qiskit_op.params[0])
+            # Skip appending a Qrisp gphase, since GlobalPhaseGate acts on no qubits and gphase needs one
+            continue
+
         qubits = [to_qrisp_qubit[qb] for qb in instruction.qubits]
         clbits = [to_qrisp_clbit[cb] for cb in instruction.clbits]
 
@@ -365,8 +372,9 @@ def convert_from_qiskit(qiskit_qc: QiskitQuantumCircuit) -> QuantumCircuit:
     # for controlled operations built from gate definitions with phase.
     # QUESTION: should this be inversely at the start of the circuit to respect expectation of
     # functionalities like Qiskit's ``QuantumCircuit.remove_final_measurements``?
-    global_phase = _convert_param_from_qiskit(qiskit_qc.global_phase)
     if isinstance(global_phase, Expr) or abs(global_phase) > GLOBAL_PHASE_TOLERANCE:
+        if not qc.qubits:
+            raise NotImplementedError("Converting a Qiskit circuit with a global phase but no qubits is not supported")
         qc.gphase(global_phase, qc.qubits[0])
 
     return qc
