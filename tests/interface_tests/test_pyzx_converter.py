@@ -16,6 +16,7 @@ import pyzx
 from pyzx import Circuit
 from pyzx.circuit import ParityPhase
 from pyzx.circuit import gates as pyzx_gates
+from pyzx.graph.base import BaseGraph
 from pyzx.symbolic import new_var
 from sympy import symbols
 
@@ -721,6 +722,27 @@ def test_circuit_roundtrip(builder: Callable[[], QuantumCircuit]) -> None:
 def test_circuit_roundtrip_reverse(builder: Callable[[], Circuit]) -> None:
     """Test roundtrip starting from pyzx circuits."""
     check_roundtrip_reverse(builder())
+
+
+@pytest.mark.parametrize("builder", QRISP_CIRCUIT_BUILDERS)
+def test_circuit_qrisp_to_pyzx_graph(builder: Callable[[], QuantumCircuit]) -> None:
+    """Qrisp circuits can be converted directly to a PyZX ZX-graph and back."""
+    qc = builder()
+
+    graph = qc.to_pyzx(as_graph=True)
+
+    assert isinstance(graph, BaseGraph)
+    compare_unitaries(qc.get_unitary(), QuantumCircuit.from_pyzx(graph).get_unitary())
+
+
+@pytest.mark.parametrize("builder", PYZX_CIRCUIT_BUILDERS)
+def test_circuit_pyzx_graph_to_qrisp(builder: Callable[[], Circuit]) -> None:
+    """A PyZX ZX-graph can be converted directly to an equivalent Qrisp circuit."""
+    c = builder()
+
+    qc = QuantumCircuit.from_pyzx(c.to_graph())
+
+    compare_unitaries(qc.get_unitary(), pyzx_reference_matrix(c))
 
 
 def test_qrisp_transpilation() -> None:

@@ -51,6 +51,7 @@ from qrisp.circuit import (
 if TYPE_CHECKING:
     from pyzx import Circuit
     from pyzx.circuit.gates import Gate
+    from pyzx.graph.base import BaseGraph
 
     from qrisp import Clbit, Instruction, Operation, Qubit
 
@@ -561,18 +562,22 @@ def _emit_pyzx_gate(
         pyzx_circuit.add_gate("NOT", pyzx_op_qubits[index])
 
 
-def convert_to_pyzx(qrisp_circuit: QuantumCircuit) -> Circuit:
-    """Convert a Qrisp QuantumCircuit to a PyZX Circuit.
+def convert_to_pyzx(qrisp_circuit: QuantumCircuit, *, as_graph: bool = False) -> Circuit | BaseGraph:
+    """Convert a Qrisp QuantumCircuit to a PyZX Circuit or ZX-graph.
 
     Parameters
     ----------
     qrisp_circuit : qrisp.QuantumCircuit
         The Qrisp QuantumCircuit to convert.
+    as_graph : bool, optional
+        If True, return a PyZX ZX-graph instead of a PyZX circuit. The default
+        is False.
 
     Returns
     -------
-    pyzx.Circuit
-        A pyzx.Circuit equivalent to the input Qrisp circuit.
+    pyzx.Circuit or pyzx.graph.base.BaseGraph
+        A PyZX circuit (or ZX-graph if ``as_graph`` is True) equivalent to the
+        input Qrisp circuit, up to global phase.
 
     Raises
     ------
@@ -594,6 +599,9 @@ def convert_to_pyzx(qrisp_circuit: QuantumCircuit) -> Circuit:
     are dropped. Conversions are therefore only equivalent up to global phase.
     Symbolic parameters are not supported and must be bound before conversion.
 
+    When ``as_graph`` is True, this is equivalent to calling
+    ``convert_to_pyzx(qrisp_circuit).to_graph()``.
+
     """
     _, Circuit = _import_pyzx()
 
@@ -611,6 +619,8 @@ def convert_to_pyzx(qrisp_circuit: QuantumCircuit) -> Circuit:
     for instr in qrisp_circuit.data:
         _emit_pyzx_gate(pyzx_circuit, instr, qubit_map, clbit_map)
 
+    if as_graph:
+        return pyzx_circuit.to_graph()
     return pyzx_circuit
 
 
@@ -771,26 +781,31 @@ def _convert_pyzx_gate(
         _convert_pyzx_gate(qc, sub_gate, gate_table, seen | {signature})
 
 
-def convert_from_pyzx(pyzx_circuit: Circuit) -> QuantumCircuit:
-    """Convert a PyZX Circuit to a Qrisp QuantumCircuit.
+def convert_from_pyzx(pyzx_circuit: Circuit | BaseGraph) -> QuantumCircuit:
+    """Convert a PyZX Circuit or ZX-graph to a Qrisp QuantumCircuit.
 
     Parameters
     ----------
-    pyzx_circuit : pyzx.Circuit
-        The PyZX Circuit to convert.
+    pyzx_circuit : pyzx.Circuit or pyzx.graph.base.BaseGraph
+        The PyZX circuit or circuit-like ZX-graph to convert. A graph is first
+        converted with :meth:`pyzx.Circuit.from_graph`; graphs that are not
+        circuit-like are simplified and extracted with PyZX's circuit
+        extraction instead.
 
     Returns
     -------
     qrisp.QuantumCircuit
-        A qrisp.QuantumCircuit equivalent to the input PyZX circuit.
+        A qrisp.QuantumCircuit equivalent to the input PyZX circuit or graph,
+        up to global phase.
 
     Raises
     ------
     ImportError
         If PyZX is not installed or older than ``0.10.1``.
     ValueError
-        If a gate is not supported by the converter, a parameter is symbolic, or
-        the circuit uses qubit initialization or postselection.
+        If a gate is not supported by the converter, a parameter is symbolic,
+        the graph is not circuit-like, or the circuit uses qubit initialization
+        or postselection.
 
     Notes
     -----
@@ -805,7 +820,18 @@ def convert_from_pyzx(pyzx_circuit: Circuit) -> QuantumCircuit:
     replaced by numeric values before conversion.
 
     """
-    _import_pyzx()
+    pyzx, Circuit = _import_pyzx()
+    from pyzx.graph.base import BaseGraph
+
+    if isinstance(pyzx_circuit, BaseGraph):
+        try:
+            pyzx_circuit = Circuit.from_graph(pyzx_circuit)
+        except TypeError:
+            # Graphs with gadgets or other non-circuit structure are first
+            # simplified into a graph-like form, then extracted as a circuit.
+            pyzx_graph = copy.deepcopy(pyzx_circuit)
+            pyzx.full_reduce(pyzx_graph)
+            pyzx_circuit = pyzx.extract_circuit(pyzx_graph)
 
     initialize_qubits = getattr(pyzx_circuit, "_initialize_qubits", None)
     if initialize_qubits is not None and any(initialize_qubits):

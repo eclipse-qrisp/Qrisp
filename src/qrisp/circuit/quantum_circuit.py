@@ -2171,13 +2171,20 @@ class QuantumCircuit:
 
         return convert_to_cirq(self)
 
-    def to_pyzx(self):
-        """Convert this circuit to a PyZX ``Circuit``.
+    def to_pyzx(self, as_graph=False):
+        """Convert this circuit to a PyZX ``Circuit`` or ZX-graph.
+
+        Parameters
+        ----------
+        as_graph : bool, optional
+            If True, return a PyZX ZX-graph instead of a PyZX circuit. The
+            default is False.
 
         Returns
         -------
-        pyzx.Circuit
-            A PyZX circuit equivalent to this Qrisp circuit, up to global phase.
+        pyzx.Circuit or pyzx.graph.base.BaseGraph
+            A PyZX circuit (or ZX-graph if ``as_graph`` is True) equivalent to
+            this Qrisp circuit, up to global phase.
 
         Raises
         ------
@@ -2212,9 +2219,7 @@ class QuantumCircuit:
 
         Examples
         --------
-        Converting to PyZX and back preserves the circuit up to a global phase.
-        This example combines a native gate, a decomposed gate, and an inverted
-        control:
+        Convert a Qrisp circuit to a PyZX ZX-graph:
 
         >>> import numpy as np
         >>> from qrisp import QuantumCircuit
@@ -2224,7 +2229,26 @@ class QuantumCircuit:
         >>> qc.cx(0, 1)
         >>> qc.append(XGate().control(ctrl_state=0), [0, 1])
         >>> qc.ryy(0.1, 0, 1)
-        >>> qc_roundtrip = QuantumCircuit.from_pyzx(qc.to_pyzx())
+        >>> graph = qc.to_pyzx(as_graph=True)
+
+        The resulting graph can be visualized with PyZX:
+
+        .. plot::
+
+            import pyzx
+            from qrisp import QuantumCircuit
+            from qrisp.circuit import XGate
+
+            qc = QuantumCircuit(2)
+            qc.h(0)
+            qc.cx(0, 1)
+            qc.append(XGate().control(ctrl_state=0), [0, 1])
+            qc.ryy(0.1, 0, 1)
+            pyzx.draw_matplotlib(qc.to_pyzx(as_graph=True))
+
+        Convert the graph back to a Qrisp circuit:
+
+        >>> qc_roundtrip = QuantumCircuit.from_pyzx(graph)
 
         The gate sequences need not match, but the unitaries agree up to a
         phase of unit magnitude:
@@ -2239,12 +2263,13 @@ class QuantumCircuit:
         True
 
         Global-phase operations are dropped during conversion. They therefore
-        show up as a global phase in the round trip rather than as gates:
+        show up as a global phase in the graph round trip rather than as gates:
 
         >>> qc = QuantumCircuit(1)
         >>> qc.x(0)
         >>> qc.gphase(0.5, 0)
-        >>> qc_roundtrip = QuantumCircuit.from_pyzx(qc.to_pyzx())
+        >>> graph = qc.to_pyzx(as_graph=True)
+        >>> qc_roundtrip = QuantumCircuit.from_pyzx(graph)
         >>> U = qc.get_unitary()
         >>> U_roundtrip = qc_roundtrip.get_unitary()
         >>> index = np.unravel_index(np.argmax(np.abs(U)), U.shape)
@@ -2252,11 +2277,14 @@ class QuantumCircuit:
         >>> np.allclose(phase * U, U_roundtrip)
         True
 
+        Omitting ``as_graph`` returns a :class:`pyzx.Circuit` instead of a
+        ZX-graph.
+
         """
         # NOTE: This is here to avoid circular imports
         from qrisp.interface import convert_to_pyzx
 
-        return convert_to_pyzx(self)
+        return convert_to_pyzx(self, as_graph=as_graph)
 
     @classmethod
     def from_cirq(cls, cirq_circuit):
@@ -2298,18 +2326,21 @@ class QuantumCircuit:
 
     @classmethod
     def from_pyzx(cls, pyzx_circuit):
-        """Create a ``QuantumCircuit`` from a PyZX ``Circuit``.
+        """Create a ``QuantumCircuit`` from a PyZX ``Circuit`` or ZX-graph.
 
         Parameters
         ----------
-        pyzx_circuit : pyzx.Circuit
-            The PyZX circuit to convert.
+        pyzx_circuit : pyzx.Circuit or pyzx.graph.base.BaseGraph
+            The PyZX circuit or circuit-like ZX-graph to convert. A graph is
+            first converted with :meth:`pyzx.Circuit.from_graph`; graphs that
+            are not circuit-like are simplified and extracted with PyZX's
+            circuit extraction instead.
 
         Returns
         -------
         QuantumCircuit
-            A Qrisp circuit equivalent to the input PyZX circuit, up to global
-            phase.
+            A Qrisp circuit equivalent to the input PyZX circuit or graph, up
+            to global phase.
 
         Raises
         ------
@@ -2345,25 +2376,42 @@ class QuantumCircuit:
 
         Examples
         --------
-        Round-tripping a PyZX circuit through Qrisp preserves its matrix up to
-        a global phase. Here a ``ParityPhase`` gate has to be decomposed into a
-        short Qrisp CNOT/RZ sequence:
+        Convert a PyZX ZX-graph to a Qrisp circuit. Here the graph is obtained
+        from a Qrisp circuit, but any PyZX ZX-graph can be passed:
 
         >>> import numpy as np
-        >>> from fractions import Fraction
-        >>> from pyzx import Circuit
         >>> from qrisp import QuantumCircuit
-        >>> pyzx_circuit = Circuit(3)
-        >>> pyzx_circuit.add_gate("ParityPhase", Fraction(1, 2), 0, 1, 2)
-        >>> qc = QuantumCircuit.from_pyzx(pyzx_circuit)
-        >>> [ins.op.name for ins in qc.data]
-        ['cx', 'cx', 'rz', 'cx', 'cx']
+        >>> source = QuantumCircuit(2)
+        >>> source.h(0)
+        >>> source.cx(0, 1)
+        >>> source.rz(0.3, 1)
+        >>> graph = source.to_pyzx(as_graph=True)
 
-        Sending the result back to PyZX gives an equivalent circuit:
+        The graph can be visualized with PyZX:
 
-        >>> pyzx_roundtrip = qc.to_pyzx()
-        >>> U = pyzx_circuit.to_matrix()
-        >>> U_roundtrip = pyzx_roundtrip.to_matrix()
+        .. plot::
+
+            import pyzx
+            from qrisp import QuantumCircuit
+
+            source = QuantumCircuit(2)
+            source.h(0)
+            source.cx(0, 1)
+            source.rz(0.3, 1)
+            pyzx.draw_matplotlib(source.to_pyzx(as_graph=True))
+
+        Convert it to a Qrisp circuit:
+
+        >>> qc = QuantumCircuit.from_pyzx(graph)
+
+        The resulting circuit can be converted back to a graph:
+
+        >>> graph_roundtrip = qc.to_pyzx(as_graph=True)
+
+        Both circuits agree up to a global phase:
+
+        >>> U = source.get_unitary()
+        >>> U_roundtrip = qc.get_unitary()
         >>> index = np.unravel_index(np.argmax(np.abs(U)), U.shape)
         >>> phase = U_roundtrip[index] / U[index]
         >>> np.allclose(phase * U, U_roundtrip)
@@ -2371,18 +2419,8 @@ class QuantumCircuit:
         >>> np.allclose(abs(phase), 1.0)
         True
 
-        Native PyZX gates round-trip the same way:
-
-        >>> pyzx_circuit = Circuit(2)
-        >>> pyzx_circuit.add_gate("SWAP", 0, 1)
-        >>> pyzx_circuit.add_gate("RZZ", 0, 1, Fraction(1, 3))
-        >>> qc_roundtrip = QuantumCircuit.from_pyzx(pyzx_circuit).to_pyzx()
-        >>> U = pyzx_circuit.to_matrix()
-        >>> U_roundtrip = qc_roundtrip.to_matrix()
-        >>> index = np.unravel_index(np.argmax(np.abs(U)), U.shape)
-        >>> phase = U_roundtrip[index] / U[index]
-        >>> np.allclose(phase * U, U_roundtrip)
-        True
+        A :class:`pyzx.Circuit` is also accepted directly and is converted in
+        the same way.
 
         """
         # NOTE: This is here to avoid circular imports

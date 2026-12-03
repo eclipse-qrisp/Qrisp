@@ -70,6 +70,7 @@ extensions = [
     "sphinx.ext.intersphinx",
     "sphinx.ext.mathjax",
     "sphinx.ext.viewcode",
+    "matplotlib.sphinxext.plot_directive",
     # texext's math_dollar rewrites $...$ in docstrings/RST to :math:`...`; Sphinx core
     # (incl. sphinx.ext.mathjax) does not parse dollar-delimited math itself.
     "texext",
