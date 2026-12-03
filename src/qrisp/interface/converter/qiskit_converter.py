@@ -33,19 +33,17 @@ import numpy as np
 import qiskit.circuit.library.standard_gates as qsk_gates
 from qiskit import QiskitError
 from qiskit import QuantumCircuit as QiskitQuantumCircuit
+from qiskit.circuit import Barrier as QiskitBarrier
+from qiskit.circuit import Clbit as QiskitClbit
 from qiskit.circuit import (
-    AnnotatedOperation,
     ControlFlowOp,
     ControlledGate,
-    ControlModifier,
     IfElseOp,
     Measure,
     Parameter,
     ParameterExpression,
     Reset,
 )
-from qiskit.circuit import Barrier as QiskitBarrier
-from qiskit.circuit import Clbit as QiskitClbit
 from qiskit.circuit import Gate as QiskitGate
 from qiskit.circuit import Instruction as QiskitInstruction
 from qiskit.circuit import Operation as QiskitOperation
@@ -57,6 +55,11 @@ from qrisp import Clbit, QuantumCircuit, Qubit
 from qrisp.circuit import Barrier, ClControlledOperation, ControlledOperation, Instruction, Operation, PRXGate, U3Gate
 from qrisp.circuit.standard_operations import op_list
 from qrisp.typing import FloatLike
+
+try:
+    from qiskit.circuit import AnnotatedOperation, ControlModifier
+except ImportError:  # Qiskit < 0.45, where such operations cannot occur
+    AnnotatedOperation = ControlModifier = None
 
 GLOBAL_PHASE_TOLERANCE = 1e-10
 
@@ -493,7 +496,7 @@ def _convert_operation_from_qiskit(qiskit_op: QiskitOperation) -> Operation:
 
     # Qiskit's ``control()`` can return an AnnotatedOperation instead of a ControlledGate,
     # e.g. for gates with symbolic parameters and two or more controls.
-    if isinstance(qiskit_op, AnnotatedOperation):
+    if AnnotatedOperation is not None and ControlModifier is not None and isinstance(qiskit_op, AnnotatedOperation):
         modifier = qiskit_op.modifiers[0] if len(qiskit_op.modifiers) == 1 else None
         if not isinstance(modifier, ControlModifier):
             raise NotImplementedError(

@@ -383,7 +383,7 @@ class TestQiskitToQrispRoundtrip:
         assert instr.op.params == pytest.approx(params)
 
         qc_rt = convert_to_qiskit(qrisp_qc)
-        assert_unitary_equal(qc, qc_rt)
+        _assert_unitary_equal(qc, qc_rt)
 
     def test_qubit_names_preserved(self):
         """Qubit register names survive round-trip."""
