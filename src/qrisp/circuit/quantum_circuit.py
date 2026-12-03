@@ -2200,6 +2200,8 @@ class QuantumCircuit:
         Qrisp gates are converted directly when PyZX has the same gate. For
         example, ``h`` becomes ``HAD``. Other gates are first broken down by
         Qrisp's transpiler. If that fails, a ``ValueError`` is raised.
+        Classically controlled gates are not supported, because PyZX cannot
+        make a gate depend on a classical bit.
 
         PyZX ignores global phase. So ``gphase`` is dropped. ``id``,
         ``barrier``, ``qb_alloc``, and ``qb_dealloc`` are dropped too. A
@@ -2310,7 +2312,9 @@ class QuantumCircuit:
         pyzx_input : pyzx.Circuit or pyzx.graph.base.BaseGraph
             The PyZX circuit or ZX-graph to convert. A graph is first turned
             into a PyZX circuit. If the graph is not circuit-like, PyZX
-            simplifies it and extracts a circuit.
+            simplifies it and extracts a circuit. If PyZX cannot extract a
+            circuit, a ``ValueError`` is raised. For example, graphs that mix
+            phase gadgets with measurements cannot be extracted.
 
         Returns
         -------
@@ -2322,8 +2326,9 @@ class QuantumCircuit:
         ImportError
             If PyZX is not installed or is older than ``0.10.1``.
         ValueError
-            If a gate cannot be converted, if a phase is a symbol, or if the
-            circuit uses qubit initialization or postselection.
+            If a gate cannot be converted, if a phase is a symbol, if a graph
+            is not circuit-like and PyZX cannot extract a circuit from it, or
+            if the circuit uses qubit initialization or postselection.
 
         Notes
         -----

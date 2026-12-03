@@ -23,8 +23,6 @@ import re
 from collections.abc import Callable
 from fractions import Fraction
 from functools import lru_cache, partial
-from importlib.metadata import PackageNotFoundError
-from importlib.metadata import version as package_version
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -32,7 +30,7 @@ import numpy as np
 # ``packaging`` is not a direct Qrisp dependency, but it is always available as
 # a transitive dependency through matplotlib, which both Qrisp and PyZX depend
 # on. Importing it here therefore does not require adding it to pyproject.toml.
-from packaging.version import InvalidVersion, Version
+from packaging.version import Version
 
 from qrisp.circuit import (
     ControlledOperation,
@@ -49,6 +47,8 @@ from qrisp.circuit import (
 )
 
 if TYPE_CHECKING:
+    from types import ModuleType
+
     from pyzx import Circuit
     from pyzx.circuit.gates import Gate
     from pyzx.graph.base import BaseGraph
@@ -67,59 +67,31 @@ MIN_PYZX_VERSION = "0.10.1"
 PyZXGateTable = dict[str, tuple[Callable[..., None] | None, Callable[..., None] | None]]
 
 
-def _check_pyzx_compatibility(pyzx_module: object, circuit_cls: type) -> None:
-    """Raise a clear ``ImportError`` if the installed PyZX is too old.
+def _import_pyzx() -> ModuleType:
+    """Load PyZX and make sure the installed version is supported.
 
-    Used by :func:`_import_pyzx` before any conversion starts. Raises
-    ``ImportError`` if the installed PyZX is older than ``MIN_PYZX_VERSION`` or
-    lacks ``Circuit.bits``.
-    """
-    installed = getattr(pyzx_module, "__version__", None)
-    if installed is None:
-        try:
-            installed = package_version("pyzx")
-        except PackageNotFoundError:
-            installed = "unknown"
-
-    try:
-        too_old = installed != "unknown" and Version(str(installed)) < Version(MIN_PYZX_VERSION)
-    except InvalidVersion:
-        too_old = False
-
-    try:
-        has_bits = hasattr(circuit_cls(0), "bits")
-    except (TypeError, ValueError):
-        has_bits = False
-
-    if not too_old and has_bits:
-        return
-
-    raise ImportError(f"PyZX >= {MIN_PYZX_VERSION} is required by the Qrisp PyZX converter (found {installed}).")
-
-
-def _import_pyzx() -> tuple[object, type]:
-    """Import PyZX, verify compatibility, and return its module and ``Circuit`` class.
-
-    Used by :func:`convert_to_pyzx` and :func:`convert_from_pyzx`. Raises
-    ``ImportError`` if PyZX is not installed or too old.
+    PyZX is optional, so it is imported only when the converter is used. If it
+    is missing or too old, an ``ImportError`` explains what to install.
     """
     try:
         import pyzx
-        from pyzx import Circuit
     except ImportError as exc:
         raise ImportError("PyZX must be installed to be able to use the PyZX converter.") from exc
 
-    _check_pyzx_compatibility(pyzx, Circuit)
-    return pyzx, Circuit
+    installed = Version(pyzx.__version__)
+    if installed < Version(MIN_PYZX_VERSION):
+        raise ImportError(f"PyZX >= {MIN_PYZX_VERSION} is required by the Qrisp PyZX converter (found {installed}).")
+
+    # PyZX is optional, so import it lazily here and return the module for callers to use.
+    return pyzx
 
 
 def _to_float(value: object, description: str = "parameter") -> float:
-    """Convert a numeric value to float, raising a clear error for symbolic values.
+    """Turn a value into a float.
 
-    Used by :func:`_phase` and :func:`_handle_pyzx_gate` to reject symbolic
-    parameters. ``description`` is used in the error message, which is a
-    ``ValueError`` raised when ``value`` is symbolic or otherwise not
-    convertible to ``float``.
+    If the value is symbolic or cannot be converted, raise a ``ValueError``
+    that tells the user to bind parameters first. ``description`` names the
+    value in the error message.
     """
     try:
         return float(value)  # type: ignore[arg-type]
@@ -130,17 +102,12 @@ def _to_float(value: object, description: str = "parameter") -> float:
 
 
 def _phase(angle: float, max_denominator: int = 1024, tol: float = 1e-9) -> Fraction:
-    """Convert an angle in radians to a PyZX phase in units of pi.
+    """Turn an angle in radians into a PyZX phase measured in units of pi.
 
-    Used by :func:`_emit_phase_gate` and :func:`_emit_pyzx_gate` to build PyZX
-    phase arguments.
-
-    PyZX simplification rules key on small rational phases such as ``1/4`` or
-    ``1/2``. Since most angles are not exactly representable as binary floats,
-    the result is snapped to a rational with denominator at most
-    ``max_denominator`` (default 1024) whenever the approximation is within
-    ``tol`` (default 1e-9). Angles that are not close to such a rational are
-    kept as their exact float value. Returns the angle expressed in units of pi.
+    PyZX works best with simple fractions such as ``1/4`` or ``1/2``. This
+    function rounds the angle to a nearby fraction with a small denominator
+    when possible. Otherwise it keeps the exact value. ``max_denominator`` and
+    ``tol`` control how close the fraction must be.
 
     Examples
     --------
@@ -156,11 +123,11 @@ def _phase(angle: float, max_denominator: int = 1024, tol: float = 1e-9) -> Frac
 
 
 def _ungadget(gate: Gate) -> Gate:
-    """Return a copy of a phase gadget with its gadget flag disabled.
+    """Return a copy of a phase gadget with its gadget flag turned off.
 
-    Used by :func:`_convert_pyzx_gate` before asking PyZX to decompose a gate.
-    A copy is made so that converting a PyZX circuit does not mutate the
-    caller's gate objects. Gates that are not gadgets are returned unchanged.
+    PyZX gadgets cannot always be decomposed as-is. Turning the flag off lets
+    PyZX break the gate into basic gates. A copy is returned so the original
+    gate is not changed. Gates that are not gadgets are returned unchanged.
     """
     if not getattr(gate, "as_gadget", False):
         return gate
@@ -176,17 +143,19 @@ def _measurement_clbit(
     declared_bits: int,
     symbol_map: dict[str, Clbit],
 ) -> Clbit:
-    """Return the Qrisp clbit for a PyZX measurement destination.
+    """Pick the Qrisp classical bit that a PyZX measurement writes its result to.
 
-    Used by :func:`_handle_measurement` in the PyZX-to-Qrisp gate table.
-    Like PyZX, a named destination takes precedence over a numeric one. Named
-    destinations are resolved through ``symbol_map``, which
-    :func:`_symbol_clbit_layout` prefills with declared clbits; names it could
-    not place get a fresh clbit on first use, and repeated uses of the same
-    name share it. Numeric destinations reuse the declared clbit. A
-    measurement with neither destination field gets a fresh clbit. Raises
-    ``ValueError`` if ``result_bit`` indexes beyond the circuit's declared
-    classical bits.
+    A PyZX measurement can say where its result goes in three ways:
+
+    - By name, such as ``meas[1]``. Names are remembered, so several
+      measurements with the same name write to the same Qrisp bit.
+    - By number, such as ``result_bit=2``. This uses the matching bit that the
+      circuit already has.
+    - Not at all. In that case a new classical bit is created.
+
+    A name wins over a number if both are given. If the number is outside the
+    bits the circuit declares, a ``ValueError`` is raised. The ``symbol_map``
+    remembers names that have already been seen.
     """
     if result_symbol is not None:
         clbit = symbol_map.get(result_symbol)
@@ -207,20 +176,19 @@ def _measurement_clbit(
 
 
 def _symbol_clbit_layout(gates: list[Gate], declared_bits: int) -> dict[str, int]:
-    """Return the declared-bit index for each named measurement destination.
+    """Work out which declared classical bit each named PyZX register entry uses.
 
-    Used by :func:`convert_from_pyzx` to prefill the measurement symbol map.
+    PyZX can name a measurement destination like ``meas[1]``, but it only tells
+    us the total number of classical bits, not where each register starts. This
+    function fills that gap: it gives every name an index among the circuit's
+    declared bits.
 
-    PyZX's QASM parser stores measurement destinations as ``reg[i]`` symbols
-    and sets ``bits`` to the total size of all classical registers, but does
-    not record where each register starts. PyZX itself treats ``result_bit=i``
-    as ``c[i]``, so register ``c`` is placed at bit 0 and sized to cover the
-    numeric destinations as well. The other registers follow contiguously in
-    order of first appearance, each sized by its largest measured index. This
-    is exact for a single register. Symbols without the ``reg[i]`` form are
-    left out and get a fresh clbit. If the layout does not fit into the
-    declared bits, an empty mapping is returned and every name gets a fresh
-    clbit.
+    Register ``c`` is placed first because PyZX treats ``result_bit=i`` as
+    ``c[i]``. Other registers follow in the order they first appear.
+
+    Names that do not look like ``register[index]`` are skipped. If the names
+    do not fit in the declared bits, an empty mapping is returned and those
+    measurements will each get a new classical bit.
 
     Examples
     --------
@@ -263,11 +231,14 @@ def _symbol_clbit_layout(gates: list[Gate], declared_bits: int) -> dict[str, int
 
 
 def _circuit_signature(circuit: QuantumCircuit) -> tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...]:
-    """Return a comparable signature of a circuit's instructions.
+    """Make a short fingerprint of a circuit.
 
-    Used by :func:`_transpile` to detect whether a transpilation round made
-    progress, including cases where the set of unknown operation names stays
-    the same but the circuit itself changed.
+    The transpiler uses this to check whether a round of transpilation changed
+    the circuit. If two rounds have the same fingerprint, nothing changed, so
+    the transpiler can stop instead of repeating forever.
+
+    The fingerprint records each instruction's gate name, parameters, qubits,
+    and classical bits.
     """
     return tuple(
         (
@@ -285,30 +256,30 @@ def _transpile(
     max_iterations: int = 100,
     needs_transpile: Callable[[Operation], bool] | None = None,
 ) -> QuantumCircuit:
-    """Transpile a circuit until only supported operations remain.
+    """Break gates down until only gates the converter understands remain.
 
-    Used by :func:`convert_to_pyzx` to expand gates without native PyZX
-    mappings. Operations are repeatedly transpiled until no further progress can
-    be made. The code was adapted from the Cirq converter. Raises ``ValueError``
-    if an operation cannot be transpiled, if transpilation makes no further
-    progress, or if ``max_iterations`` is exceeded. By default, operations that
-    are not native PyZX gates are transpiled.
+    Some Qrisp gates have no direct PyZX equivalent. This function asks
+    Qrisp's transpiler to break them down, round after round, until only
+    supported gates are left. It stops with a ``ValueError`` if a gate cannot
+    be broken down, if a round changes nothing, or if ``max_iterations`` is
+    reached.
+
+    ``needs_transpile`` can override which gates are broken down.
     """
 
     def _needs_transpile(op: Operation) -> bool:
-        """Return whether ``op`` has to be transpiled.
+        """Say whether an operation must be broken down.
 
-        Used by :func:`_transpile` to select operations for each round.
+        Uses the caller's ``needs_transpile`` function if one was given.
+        Otherwise, only operations without a native PyZX equivalent are broken
+        down.
         """
         if needs_transpile is not None:
             return needs_transpile(op)
         return not _is_native_operation(op)
 
     def _unknown_names(circuit: QuantumCircuit) -> set[str]:
-        """Return the names of all operations that must be transpiled.
-
-        Used by :func:`_transpile` for progress checks and error messages.
-        """
+        """Return the names of the operations that still need breaking down."""
         return {instr.op.name for instr in circuit.data if _needs_transpile(instr.op)}
 
     for _ in range(max_iterations):
@@ -316,11 +287,19 @@ def _transpile(
         if not unknown:
             return qrisp_circuit
 
-        def _transpile_predicate(op: Operation) -> bool:
-            """Return whether ``op`` must be transpiled.
+        classically_controlled = sorted(name for name in unknown if name.startswith("c_if_"))
+        if classically_controlled:
+            names = ", ".join(classically_controlled)
+            raise ValueError(
+                f"Classically controlled gates ({names}) cannot be converted to PyZX. "
+                "PyZX has no way to make a gate depend on a classical bit, so "
+                "transpiling will not help."
+            )
 
-            Used by :func:`_transpile` as the predicate passed to
-            :meth:`QuantumCircuit.transpile`.
+        def _transpile_predicate(op: Operation) -> bool:
+            """Say whether an operation must be broken down.
+
+            This is the form Qrisp's transpiler expects.
             """
             return _needs_transpile(op)
 
@@ -359,12 +338,11 @@ def _emit_phase_gate(
     gate_name: str,
     fixed_phase: float | None = None,
 ) -> None:
-    """Emit a PyZX phase gate with a fixed or parameter-derived phase.
+    """Add a PyZX phase gate for a Qrisp gate.
 
-    Used by the phase-gate entries of :data:`_QRISP_TO_PYZX`, which are invoked
-    by :func:`_emit_pyzx_gate`. Raises ``ValueError`` if the operation does not
-    act on exactly one qubit or, when no fixed phase is given, does not carry
-    exactly one phase parameter.
+    The phase can be fixed (``fixed_phase``) or taken from the gate's
+    parameter. Raises ``ValueError`` if the gate does not act on exactly one
+    qubit or does not have exactly one phase parameter.
     """
     if len(qubits) != 1:
         raise ValueError(f"Phase gate {gate_name!r} expects exactly one target qubit, got {len(qubits)}.")
@@ -428,9 +406,10 @@ _STANDARD_DEFINITIONAL_GATES: dict[str, Callable[..., Operation]] = {
 
 
 def _definition_signature(circuit: QuantumCircuit) -> tuple[tuple[str, str, tuple[int, ...], tuple[str, ...]], ...]:
-    """Return a structural signature of a gate definition, ignoring qubit identifiers.
+    """Describe a gate definition as a comparable tuple.
 
-    Used by :func:`_has_standard_definition` to compare operation definitions.
+    Qubit names are replaced by their position, so two definitions can be
+    compared even if they use different qubit objects.
     """
     qubit_indices = {qubit: i for i, qubit in enumerate(circuit.qubits)}
     return tuple(
@@ -446,10 +425,10 @@ def _definition_signature(circuit: QuantumCircuit) -> tuple[tuple[str, str, tupl
 
 @lru_cache(maxsize=None)
 def _standard_definition_signature(name: str, params: tuple) -> tuple[tuple, int] | None:
-    """Return the expected definition signature for a standard gate.
+    """Return the expected definition signature for a standard Qrisp gate.
 
-    Used by :func:`_has_standard_definition`; results are cached per gate name
-    and parameter tuple.
+    Returns ``None`` if the gate has no standard definition or cannot be built
+    from the given parameters. Results are cached for speed.
     """
     factory = _STANDARD_DEFINITIONAL_GATES.get(name)
     if factory is None:
@@ -464,11 +443,10 @@ def _standard_definition_signature(name: str, params: tuple) -> tuple[tuple, int
 
 
 def _has_standard_definition(op: Operation) -> bool:
-    """Return whether ``op`` matches the canonical definition of a standard gate.
+    """Check whether an operation is a standard gate with its usual definition.
 
-    Used by :func:`_is_native_operation` to accept standard gates that carry a
-    definition while still transpiling custom operations that reuse a native
-    name with their own definition.
+    This helps tell a real standard gate from a custom gate that happens to
+    use the same name.
     """
     if op.definition is None:
         return False
@@ -480,16 +458,10 @@ def _has_standard_definition(op: Operation) -> bool:
 
 
 def _is_native_operation(op: Operation) -> bool:
-    """Return whether ``op`` can be mapped directly to a PyZX gate.
+    """Check whether an operation can be converted to PyZX directly.
 
-    Used by :func:`_transpile` and :func:`_emit_pyzx_gate`.
-
-    A matching name is not sufficient: custom operations may reuse a native
-    name while carrying their own definition. Controlled operations always
-    carry a definition, so their base operation is checked instead; this way a
-    controlled custom gate that reuses a native base name is still transpiled.
-    Standard gates that legitimately carry a definition are recognized by
-    matching their canonical definition.
+    A matching gate name is not enough, because a custom gate may reuse a
+    standard name. Controlled gates are checked through their base operation.
     """
     if op.name not in _QRISP_TO_PYZX and op.name not in _QRISP_SKIP_GATES:
         return False
@@ -499,10 +471,10 @@ def _is_native_operation(op: Operation) -> bool:
 
 
 def _zero_control_indices(op: Operation) -> list[int]:
-    """Return the indices of controls that trigger on ``|0>``.
+    """Return the positions of controls that activate on ``|0>``.
 
-    Used by :func:`_emit_pyzx_gate` to conjugate inverted controls with NOT
-    gates before and after the mapped gate.
+    These controls are handled by adding ``NOT`` gates before and after the
+    converted gate.
     """
     controls = getattr(op, "controls", None)
     ctrl_state = getattr(op, "ctrl_state", None)
@@ -525,9 +497,10 @@ def _emit_pyzx_gate(
     qubit_map: dict[Qubit, int],
     clbit_map: dict[str, int],
 ) -> None:
-    """Emit one Qrisp instruction as the corresponding PyZX gate.
+    """Add one Qrisp instruction to a PyZX circuit.
 
-    Used by :func:`convert_to_pyzx` to emit one gate per instruction.
+    Handles skipped gates, measurements, inverted controls, and the actual
+    gate conversion.
     """
     name = instr.op.name
     if name in _QRISP_SKIP_GATES:
@@ -603,11 +576,11 @@ def convert_to_pyzx(qrisp_circuit: QuantumCircuit, *, as_graph: bool = False) ->
     ``convert_to_pyzx(qrisp_circuit).to_graph()``.
 
     """
-    _, Circuit = _import_pyzx()
+    pyzx = _import_pyzx()
 
     qrisp_circuit = _transpile(qrisp_circuit)
 
-    pyzx_circuit = Circuit(qubit_amount=qrisp_circuit.num_qubits(), bit_amount=len(qrisp_circuit.clbits))
+    pyzx_circuit = pyzx.Circuit(qubit_amount=qrisp_circuit.num_qubits(), bit_amount=len(qrisp_circuit.clbits))
 
     qubit_map: dict[Qubit, int] = {}
     for i, q in enumerate(qrisp_circuit.qubits):
@@ -625,9 +598,9 @@ def convert_to_pyzx(qrisp_circuit: QuantumCircuit, *, as_graph: bool = False) ->
 
 
 def _append_controlled_sx(qc: QuantumCircuit, x: Qubit, y: Qubit) -> None:
-    """Append a controlled SX gate acting on ``x`` (control) and ``y`` (target).
+    """Add a controlled SX gate.
 
-    Used as the ``CSX`` entry of the table built by :func:`_qrisp_gate_table`.
+    ``x`` is the control and ``y`` is the target.
     """
     qc.append(SXGate().control(), [x, y])
 
@@ -639,10 +612,10 @@ def _handle_measurement(
     declared_bits: int,
     symbol_map: dict[str, Clbit],
 ) -> None:
-    """Append a measurement, allocating a clbit when PyZX has no destination.
+    """Add a PyZX measurement to a Qrisp circuit.
 
-    Used as the ``Measurement`` handler in the table built by
-    :func:`_qrisp_gate_table`.
+    The target classical bit comes from the measurement, or a new one is
+    created if PyZX did not specify one.
     """
     method(gate.target, _measurement_clbit(qc, gate.result_bit, gate.result_symbol, declared_bits, symbol_map))
 
@@ -665,9 +638,10 @@ _GATE_SIGNATURE_ATTRIBUTES = (
 
 
 def _handle_pyzx_gate(qc: QuantumCircuit, method: Callable[..., None], gate: Gate) -> None:
-    """Append a PyZX gate by extracting its phase, adjoint, and qubit operands.
+    """Add a PyZX gate to a Qrisp circuit.
 
-    Used as the default handler in the table built by :func:`_qrisp_gate_table`.
+    Reads the gate's phase, adjoint flag, and qubits, then calls the matching
+    Qrisp method.
     """
     args: list[object] = []
 
@@ -690,9 +664,11 @@ def _qrisp_gate_table(
     declared_bits: int,
     measurement_symbols: dict[str, Clbit],
 ) -> PyZXGateTable:
-    """Build the table of PyZX gates with direct Qrisp equivalents.
+    """Build a lookup table from PyZX gate names to Qrisp methods.
 
-    Used by :func:`convert_from_pyzx` to map PyZX gates onto Qrisp methods.
+    Some entries also provide a custom handler for gates that need extra work,
+    such as measurements. Gates without a direct Qrisp equivalent are marked
+    so they can be decomposed later.
     """
     return {
         # single-qubit gates
@@ -754,11 +730,11 @@ def _convert_pyzx_gate(
     gate_table: PyZXGateTable,
     seen: frozenset[tuple[object, ...]] = frozenset(),
 ) -> None:
-    """Convert one PyZX gate, decomposing it recursively when no direct mapping exists.
+    """Convert one PyZX gate to Qrisp, breaking it down if needed.
 
-    Used by :func:`convert_from_pyzx` for each gate in the circuit. ``seen``
-    tracks decomposition signatures to detect gates that decompose to
-    themselves, which would otherwise recurse forever.
+    If there is no direct Qrisp equivalent, the gate is decomposed with
+    ``to_basic_gates()``. ``seen`` remembers gates already being decomposed so
+    a gate that never gets simpler does not recurse forever.
     """
     entry = gate_table.get(gate.name)
     if entry is None:
@@ -820,19 +796,26 @@ def convert_from_pyzx(pyzx_input: Circuit | BaseGraph) -> QuantumCircuit:
     replaced by numeric values before conversion.
 
     """
-    pyzx, Circuit = _import_pyzx()
+    pyzx = _import_pyzx()
     from pyzx.graph.base import BaseGraph
 
     pyzx_circuit = pyzx_input
     if isinstance(pyzx_input, BaseGraph):
         try:
-            pyzx_circuit = Circuit.from_graph(pyzx_input)
+            pyzx_circuit = pyzx.Circuit.from_graph(pyzx_input)
         except TypeError:
             # Graphs with gadgets or other non-circuit structure are first
             # simplified into a graph-like form, then extracted as a circuit.
             pyzx_graph = copy.deepcopy(pyzx_input)
             pyzx.full_reduce(pyzx_graph)
-            pyzx_circuit = pyzx.extract_circuit(pyzx_graph)
+            try:
+                pyzx_circuit = pyzx.extract_circuit(pyzx_graph)
+            except ValueError as exc:
+                raise ValueError(
+                    "The PyZX ZX-graph is not circuit-like, and PyZX could not extract a circuit "
+                    "from it (for example, graphs that mix phase gadgets with measurements are "
+                    "not supported)."
+                ) from exc
 
     initialize_qubits = getattr(pyzx_circuit, "_initialize_qubits", None)
     if initialize_qubits is not None and any(initialize_qubits):

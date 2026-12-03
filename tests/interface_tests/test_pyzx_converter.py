@@ -5,7 +5,6 @@ from __future__ import annotations
 import sys
 from collections.abc import Callable
 from fractions import Fraction
-from importlib.metadata import PackageNotFoundError
 from types import SimpleNamespace
 from typing import NamedTuple
 from unittest.mock import MagicMock, patch
@@ -24,9 +23,9 @@ from qrisp import QPE, Clbit, QuantumCircuit, QuantumVariable, U1Gate, h, p
 from qrisp.circuit import Instruction, Operation
 from qrisp.circuit import standard_operations as qrisp_ops
 from qrisp.interface.converter.pyzx_converter import (
-    _check_pyzx_compatibility,
     _emit_phase_gate,
     _has_standard_definition,
+    _import_pyzx,
     _phase,
     _standard_definition_signature,
     _transpile,
@@ -439,6 +438,13 @@ def real_unknown_circuit() -> QuantumCircuit:
     return qc
 
 
+def classically_controlled_circuit() -> QuantumCircuit:
+    """Qrisp circuit with a classically controlled gate."""
+    qc = QuantumCircuit(2, 1)
+    qc.append(qrisp_ops.CZGate().c_if(1), [0, 1], 0)
+    return qc
+
+
 def build_pyzx_circuit_with_mock_gate() -> Circuit:
     """PyZX circuit with an unknown mock gate that cannot be decomposed."""
     gate = MagicMock()
@@ -462,6 +468,14 @@ def build_pyzx_circuit_with_undecomposable_gate() -> Circuit:
     c = Circuit(2)
     c.add_gate(SelfDecomposingGate(0, 0, 1))
     return c
+
+
+def build_pyzx_graph_with_gadget_and_measurement() -> BaseGraph:
+    """PyZX ZX-graph that mixes a phase gadget and a measurement."""
+    circuit = Circuit(2, bit_amount=1)
+    circuit.add_gate("PhaseGadget", Fraction(1, 2), 0, 1)
+    circuit.add_gate("Measurement", 0, result_bit=0)
+    return circuit.to_graph()
 
 
 def measure_into_allocated_clbit(qc: QuantumCircuit) -> None:
@@ -545,47 +559,27 @@ def test_prx_maps_to_u3_decomposition() -> None:
 
 
 @pytest.mark.parametrize(
-    "pyzx_module, patch_metadata, expect_error",
+    "pyzx_module, expect_error",
     [
-        (pyzx, False, False),
-        (SimpleNamespace(__version__="0.9.0"), False, True),
-        (SimpleNamespace(), False, False),
-        (SimpleNamespace(), True, False),
-        (SimpleNamespace(__version__="not-a-version"), False, False),
+        (pyzx, False),
+        (SimpleNamespace(__version__="0.9.0"), True),
     ],
-    ids=["current_version", "too_old", "package_metadata", "missing_metadata", "invalid_version"],
+    ids=["current_version", "too_old"],
 )
-def test_pyzx_compatibility_check(
+def test_import_pyzx_compatibility(
     monkeypatch: pytest.MonkeyPatch,
     pyzx_module: object,
-    patch_metadata: bool,
     expect_error: bool,
 ) -> None:
-    """The compatibility check handles every supported version source and rejects old versions."""
-    if patch_metadata:
-        module = sys.modules["qrisp.interface.converter.pyzx_converter"]
-
-        def missing(_name: str) -> str:
-            raise PackageNotFoundError
-
-        monkeypatch.setattr(module, "package_version", missing)
+    """Importing PyZX accepts supported versions and rejects old ones."""
+    if pyzx_module is not pyzx:
+        monkeypatch.setitem(sys.modules, "pyzx", pyzx_module)
 
     if expect_error:
         with pytest.raises(ImportError, match="PyZX >= 0.10.1"):
-            _check_pyzx_compatibility(pyzx_module, Circuit)
+            _import_pyzx()
     else:
-        _check_pyzx_compatibility(pyzx_module, Circuit)
-
-
-def test_pyzx_compatibility_check_rejects_unconstructable_circuit() -> None:
-    """A Circuit class that cannot be constructed is rejected with ImportError."""
-
-    class UnconstructableCircuit:
-        def __init__(self) -> None:
-            raise TypeError("unexpected constructor signature")
-
-    with pytest.raises(ImportError, match="PyZX >= 0.10.1"):
-        _check_pyzx_compatibility(pyzx, UnconstructableCircuit)
+        assert _import_pyzx() is pyzx_module
 
 
 @pytest.mark.parametrize(
@@ -1036,8 +1030,9 @@ def test_measurement_and_reset_pyzx_to_qrisp() -> None:
     [
         (mock_unknown_circuit, "could not be transpiled and are not supported"),
         (real_unknown_circuit, "could not be decomposed into elementary"),
+        (classically_controlled_circuit, "Classically controlled gates.*transpiling will not help"),
     ],
-    ids=["unknown_gate", "real_unknown_no_progress"],
+    ids=["unknown_gate", "real_unknown_no_progress", "classically_controlled"],
 )
 def test_convert_to_pyzx_raises(circuit_builder: Callable[[], QuantumCircuit], match: str) -> None:
     """Verify convert_to_pyzx raises ValueError for unsupported gates."""
@@ -1076,10 +1071,14 @@ def test_transpile(
     [
         (build_pyzx_circuit_with_mock_gate, "of PyZX is unknown"),
         (build_pyzx_circuit_with_undecomposable_gate, "cannot be decomposed either"),
+        (build_pyzx_graph_with_gadget_and_measurement, "mix phase gadgets with measurements"),
     ],
-    ids=["unknown_gate", "undecomposable_gate"],
+    ids=["unknown_gate", "undecomposable_gate", "gadget_with_measurement"],
 )
-def test_convert_from_pyzx_raises(circuit_builder: Callable[[], Circuit], match: str) -> None:
+def test_convert_from_pyzx_raises(
+    circuit_builder: Callable[[], Circuit | BaseGraph],
+    match: str,
+) -> None:
     """Verify convert_from_pyzx raises ValueError for unsupported gates."""
     with pytest.raises(ValueError, match=match):
         QuantumCircuit.from_pyzx(circuit_builder())
