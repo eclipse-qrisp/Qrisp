@@ -221,11 +221,6 @@ Improvements
   Redirected or captured output, such as log files, CI runs and doctests, no
   longer contains progress bar text
   (`PR #991 <https://github.com/eclipse-qrisp/Qrisp/pull/991>`_).
-- Refactored some methods of :ref:`QuantumVariable <QuantumVariable>`, adding type
-  hints and simplifying the bookkeeping of live variables. ``QuantumVariable.live_qvs`` no longer
-  has to be swept for dead weak references on every deletion, and ``QuantumVariable.__del__`` has
-  been removed
-  (`PR #989 <https://github.com/eclipse-qrisp/Qrisp/pull/989>`_).
 
 Other New Features
 ------------------
