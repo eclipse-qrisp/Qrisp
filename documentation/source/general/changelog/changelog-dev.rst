@@ -1147,3 +1147,4 @@ First Time Contributors 🎉
 * `micpap25 <https://github.com/micpap25>`_
 * `JiriGuthJarkovsky <https://github.com/JiriGuthJarkovsky>`_
 * `Joswin-10 <https://github.com/Joswin-10>`_
+* `JohannesWittmann9 <https://github.com/JohannesWittmann9>`_
