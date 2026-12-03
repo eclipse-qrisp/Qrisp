@@ -1391,18 +1391,14 @@ def _bi_modinv_odd_digits(a_digits: jnp.ndarray, m_digits: jnp.ndarray) -> jnp.n
     zero = jnp.zeros_like(a_digits)
     one = zero.at[0].set(jnp.uint32(1))
 
-    def run_egcd(_):
+    def run_egcd():
         def halve_mod_odd(x: jnp.ndarray) -> jnp.ndarray:
             is_odd = (x[0] & jnp.uint32(1)) != jnp.uint32(0)
-
-            def odd_branch(_):
-                s, carry = _add_with_carry(x, m_digits)
-                return _shr1_with_carry(s, carry)
-
-            def even_branch(_):
-                return _shr1_with_carry(x, jnp.uint32(0))
-
-            return lax.cond(is_odd, odd_branch, even_branch, None)
+            return lax.cond(
+                is_odd,
+                lambda: _shr1_with_carry(*_add_with_carry(x, m_digits)),
+                lambda: _shr1_with_carry(x, jnp.uint32(0)),
+            )
 
         def sub_mod(x: jnp.ndarray, y: jnp.ndarray) -> jnp.ndarray:
             diff, borrow = _sub_with_borrow(x, y)
@@ -1422,45 +1418,36 @@ def _bi_modinv_odd_digits(a_digits: jnp.ndarray, m_digits: jnp.ndarray) -> jnp.n
         def body(state):
             u, v, x1, x2 = state
             u_even = (u[0] & jnp.uint32(1)) == jnp.uint32(0)
+            v_even = (v[0] & jnp.uint32(1)) == jnp.uint32(0)
 
-            def step_u_even(st):
-                u, v, x1, x2 = st
-                return _shr1_with_carry(u, jnp.uint32(0)), v, halve_mod_odd(x1), x2
+            def step_both_odd():
+                diff_uv, borrow_uv = _sub_with_borrow(u, v)
+                return lax.cond(
+                    borrow_uv == jnp.uint32(0),
+                    lambda: (_shr1_with_carry(diff_uv, jnp.uint32(0)), v, halve_mod_odd(sub_mod(x1, x2)), x2),
+                    lambda: (
+                        u,
+                        _shr1_with_carry(_sub_with_borrow(v, u)[0], jnp.uint32(0)),
+                        x1,
+                        halve_mod_odd(sub_mod(x2, x1)),
+                    ),
+                )
 
-            def step_u_odd(st):
-                u, v, x1, x2 = st
-                v_even = (v[0] & jnp.uint32(1)) == jnp.uint32(0)
-
-                def step_v_even(st2):
-                    u, v, x1, x2 = st2
-                    return u, _shr1_with_carry(v, jnp.uint32(0)), x1, halve_mod_odd(x2)
-
-                def step_both_odd(st2):
-                    u, v, x1, x2 = st2
-                    diff_uv, borrow_uv = _sub_with_borrow(u, v)
-
-                    def u_ge_v(_):
-                        u_new = _shr1_with_carry(diff_uv, jnp.uint32(0))
-                        x1_new = halve_mod_odd(sub_mod(x1, x2))
-                        return u_new, v, x1_new, x2
-
-                    def u_lt_v(_):
-                        diff_vu, _ = _sub_with_borrow(v, u)
-                        v_new = _shr1_with_carry(diff_vu, jnp.uint32(0))
-                        x2_new = halve_mod_odd(sub_mod(x2, x1))
-                        return u, v_new, x1, x2_new
-
-                    return lax.cond(borrow_uv == jnp.uint32(0), u_ge_v, u_lt_v, None)
-
-                return lax.cond(v_even, step_v_even, step_both_odd, st)
-
-            return lax.cond(u_even, step_u_even, step_u_odd, state)
+            case = jnp.where(u_even, 0, jnp.where(v_even, 1, 2))
+            return lax.switch(
+                case,
+                (
+                    lambda: (_shr1_with_carry(u, jnp.uint32(0)), v, halve_mod_odd(x1), x2),
+                    lambda: (u, _shr1_with_carry(v, jnp.uint32(0)), x1, halve_mod_odd(x2)),
+                    step_both_odd,
+                ),
+            )
 
         u, _, x1, x2 = lax.while_loop(cond, body, (a_digits, m_digits, one, zero))
         return jnp.where(jnp.all(u == one), x1, x2)
 
     is_trivial = jnp.all(m_digits == one) | jnp.all(a_digits == zero)
-    return lax.cond(is_trivial, lambda _: zero, run_egcd, None)
+    return lax.cond(is_trivial, lambda: zero, run_egcd)
 
 
 def _bi_modinv_crt_even(a_digits: jnp.ndarray, m_odd: jnp.ndarray, x1: jnp.ndarray, k: jnp.ndarray) -> jnp.ndarray:
@@ -1471,10 +1458,7 @@ def _bi_modinv_crt_even(a_digits: jnp.ndarray, m_odd: jnp.ndarray, x1: jnp.ndarr
     x2 = bi_modinv_pow2(BigInteger(a_digits))
     mask = (BigInteger.create_static(1, n) << k) - BigInteger.create_static(1, n)
 
-    def pure_pow2(_):
-        return (x2 & mask).digits
-
-    def general_even(_):
+    def general_even():
         # Garner CRT: x = x1 + m_odd * (((x2 - x1) * m_odd**-1) mod 2**k) < m < 2**(32*n)
         x1_bi = BigInteger(x1)
         m_odd_bi = BigInteger(m_odd)
@@ -1482,7 +1466,7 @@ def _bi_modinv_crt_even(a_digits: jnp.ndarray, m_odd: jnp.ndarray, x1: jnp.ndarr
         y = ((x2 - x1_bi) * m_odd_inv) & mask
         return (x1_bi + m_odd_bi * y).digits
 
-    return lax.cond(jnp.all(m_odd == one), pure_pow2, general_even, None)
+    return lax.cond(jnp.all(m_odd == one), lambda: (x2 & mask).digits, general_even)
 
 
 @jax.jit
@@ -1534,10 +1518,10 @@ def bi_modinv(a: BigInteger, m: BigInteger) -> BigInteger:
     m_digits = m.digits
     zero = jnp.zeros_like(m_digits)
 
-    def run_nonzero(_):
+    def run_nonzero():
         is_odd = (m_digits[0] & jnp.uint32(1)) != jnp.uint32(0)
 
-        def split_even(_):
+        def split_even():
             def ctz_cond(i):
                 return jnp.logical_and(i < jnp.int32(n - 1), m_digits[i] == jnp.uint32(0))
 
@@ -1545,11 +1529,11 @@ def bi_modinv(a: BigInteger, m: BigInteger) -> BigInteger:
             k = first_nz * jnp.int32(32) + _ctz32(m_digits[first_nz])
             return k, (BigInteger(m_digits) >> k).digits
 
-        k, m_odd = lax.cond(is_odd, lambda _: (jnp.int32(0), m_digits), split_even, None)
+        k, m_odd = lax.cond(is_odd, lambda: (jnp.int32(0), m_digits), split_even)
         x1 = _bi_modinv_odd_digits(a.digits, m_odd)
-        return lax.cond(is_odd, lambda _: x1, lambda _: _bi_modinv_crt_even(a.digits, m_odd, x1, k), None)
+        return lax.cond(is_odd, lambda: x1, lambda: _bi_modinv_crt_even(a.digits, m_odd, x1, k))
 
-    res = lax.cond(jnp.all(m_digits == zero), lambda _: zero, run_nonzero, None)
+    res = lax.cond(jnp.all(m_digits == zero), lambda: zero, run_nonzero)
     return BigInteger(res)
 
 
