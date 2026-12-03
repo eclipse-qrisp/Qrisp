@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 from collections.abc import Callable
 from fractions import Fraction
+from importlib.metadata import PackageNotFoundError
 from types import SimpleNamespace
 from typing import NamedTuple
 from unittest.mock import MagicMock, patch
@@ -24,7 +25,10 @@ from qrisp.circuit import standard_operations as qrisp_ops
 from qrisp.interface.converter.pyzx_converter import (
     _check_pyzx_compatibility,
     _emit_phase_gate,
+    _has_standard_definition,
     _phase,
+    _standard_definition_signature,
+    _transpile,
     _ungadget,
     _zero_control_indices,
 )
@@ -540,15 +544,31 @@ def test_prx_maps_to_u3_decomposition() -> None:
 
 
 @pytest.mark.parametrize(
-    "pyzx_module, expect_error",
+    "pyzx_module, patch_metadata, expect_error",
     [
-        (pyzx, False),
-        (SimpleNamespace(__version__="0.9.0"), True),
+        (pyzx, False, False),
+        (SimpleNamespace(__version__="0.9.0"), False, True),
+        (SimpleNamespace(), False, False),
+        (SimpleNamespace(), True, False),
+        (SimpleNamespace(__version__="not-a-version"), False, False),
     ],
-    ids=["current_version", "too_old"],
+    ids=["current_version", "too_old", "package_metadata", "missing_metadata", "invalid_version"],
 )
-def test_pyzx_compatibility_check(pyzx_module: object, expect_error: bool) -> None:
-    """The compatibility check accepts supported PyZX and rejects old versions."""
+def test_pyzx_compatibility_check(
+    monkeypatch: pytest.MonkeyPatch,
+    pyzx_module: object,
+    patch_metadata: bool,
+    expect_error: bool,
+) -> None:
+    """The compatibility check handles every supported version source and rejects old versions."""
+    if patch_metadata:
+        module = sys.modules["qrisp.interface.converter.pyzx_converter"]
+
+        def missing(_name: str) -> str:
+            raise PackageNotFoundError
+
+        monkeypatch.setattr(module, "package_version", missing)
+
     if expect_error:
         with pytest.raises(ImportError, match="PyZX >= 0.10.1"):
             _check_pyzx_compatibility(pyzx_module, Circuit)
@@ -565,6 +585,36 @@ def test_pyzx_compatibility_check_rejects_unconstructable_circuit() -> None:
 
     with pytest.raises(ImportError, match="PyZX >= 0.10.1"):
         _check_pyzx_compatibility(pyzx, UnconstructableCircuit)
+
+
+@pytest.mark.parametrize(
+    "name, params",
+    [
+        ("swap", (0,)),
+        ("definitionless_gate", ()),
+    ],
+    ids=["invalid_parameters", "no_definition"],
+)
+def test_standard_definition_signature_returns_none(
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    params: tuple,
+) -> None:
+    """A missing signature is returned for invalid parameters or a definition-less canonical gate."""
+    module = sys.modules["qrisp.interface.converter.pyzx_converter"]
+    monkeypatch.setitem(
+        module._STANDARD_DEFINITIONAL_GATES,
+        "definitionless_gate",
+        lambda *params: SimpleNamespace(definition=None),
+    )
+
+    assert _standard_definition_signature(name, params) is None
+
+
+@pytest.mark.parametrize("name", ["x", "h"])
+def test_has_standard_definition_without_definition(name: str) -> None:
+    """An operation without a definition is not treated as a standard gate definition."""
+    assert _has_standard_definition(Operation(name=name, num_qubits=1)) is False
 
 
 @pytest.mark.parametrize(
@@ -613,6 +663,7 @@ def test_inverted_control_is_converted(gate: Callable[[], Operation], native: st
         ("10", [1]),
         ("01", [0]),
         ("1", []),
+        (-1, []),
     ],
     ids=[
         "integer_all_ones",
@@ -622,6 +673,7 @@ def test_inverted_control_is_converted(gate: Callable[[], Operation], native: st
         "string_high_zero",
         "string_low_zero",
         "string_length_mismatch",
+        "integer_negative",
     ],
 )
 def test_zero_control_indices(ctrl_state: int | str, expected: list[int]) -> None:
@@ -971,6 +1023,30 @@ def test_convert_to_pyzx_raises(circuit_builder: Callable[[], QuantumCircuit], m
 
     with pytest.raises(ValueError, match=match):
         qc.to_pyzx()
+
+
+@pytest.mark.parametrize(
+    "circuit_builder, kwargs, match",
+    [
+        (lambda: qrisp_gate_circuit("h"), {"needs_transpile": lambda op: False}, None),
+        (lambda: qrisp_gate_circuit("h"), {"max_iterations": 0}, None),
+        (real_unknown_circuit, {"max_iterations": 0}, "did not converge after 0 iterations"),
+    ],
+    ids=["custom_predicate", "native_iteration_limit", "non_convergence"],
+)
+def test_transpile(
+    circuit_builder: Callable[[], QuantumCircuit],
+    kwargs: dict,
+    match: str | None,
+) -> None:
+    """Transpilation uses predicates, respects the iteration limit, and reports non-convergence."""
+    qc = circuit_builder()
+
+    if match is None:
+        assert _transpile(qc, **kwargs) is qc
+    else:
+        with pytest.raises(ValueError, match=match):
+            _transpile(qc, **kwargs)
 
 
 @pytest.mark.parametrize(
