@@ -56,7 +56,7 @@ warnings.filterwarnings("ignore", message=r".*os\.fork.*", category=RuntimeWarni
 # -- Project information -----------------------------------------------------
 
 project = ""
-copyright = "2026, Qrisp developers"
+copyright = "2026, Contributors to the Eclipse Foundation"
 
 
 # -- General configuration ---------------------------------------------------
