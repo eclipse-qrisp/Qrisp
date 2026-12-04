@@ -100,6 +100,31 @@ New Features
   * Raises ``ValueError`` for a non-positive shot count — including a
     dynamic one, which only becomes concrete once the backend runs.
 
+- **Dictionary-based block-encoding of sparse matrices**
+  :meth:`BlockEncoding.from_dictionary <qrisp.block_encodings.BlockEncoding.from_dictionary>`
+  implements the dictionary-based block-encoding of sparse matrices
+  (`Yang et al., Quantum 9, 1805 (2025) <https://arxiv.org/abs/2405.18007>`_).
+  The matrix is split into data items of equal-valued entries in distinct rows
+  and columns, giving a subnormalization equal to the sum of the absolute
+  values of the data items. This subnormalization is small for irregular sparse
+  matrices with few distinct values, such as multi-physics finite-difference
+  operators.
+
+  * Accepts dense or sparse (``csr_array``/``csr_matrix``), real or complex
+    input of any size ``N >= 2``; non-power-of-two sizes are zero-padded at no
+    extra gate cost.
+  * Two lookup implementations: ``method="sequential"`` (default), whose traced
+    Jaspr size is independent of the number of nonzero entries, and
+    ``method="low_depth"``, the paper's logarithmic-depth construction that
+    trades depth for ancilla qubits.
+  * ``hermitian=True`` builds a Hermitian block-encoding
+    (:math:`U_A = U_A^\dagger`, Theorem 3.3) for real, non-negative, symmetric
+    matrices, which the polynomial transformations can use directly.
+  * Data items are assigned by an optimal bipartite edge coloring, minimizing
+    the subnormalization for the given set of distinct values.
+
+  (`PR #### <https://github.com/eclipse-qrisp/Qrisp/pull/####>`_)
+
 Improvements
 ------------
 
