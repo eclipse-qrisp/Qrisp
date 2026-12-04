@@ -102,9 +102,9 @@ only at the public entry point, and let the internal steps call private
 functions that do not warn.
 
 Changing behavior
-------------------
+-----------------
 
-A deprecation may also cover a change that is not a plain rename, such as a
+A deprecation can also cover a change to a function's arguments, such as a
 renamed argument or a changed default. In that case:
 
 - Keep the old spelling working for the deprecation cycle.
@@ -112,19 +112,31 @@ renamed argument or a changed default. In that case:
 - Emit the warning only when the old spelling is actually used. For a changed
   default, that means only when the argument is omitted.
 
-For a renamed keyword argument, warn whenever the old name was passed, even
-with a value like ``None``. Use a placeholder default so an omitted argument
-looks different from an explicit one, and reject calls that pass both names:
+Both cases need to know whether the caller passed an argument or left it out.
+A normal default such as ``None`` cannot tell: inside the function, ``run()``
+and ``run(atol=None)`` look the same. Use a placeholder default instead, one
+that no caller can pass by accident:
 
 .. code-block:: python
 
-    _NO_VALUE = object()  # stands for "the caller did not pass this argument"
+    _NO_VALUE = object()  # means "the caller did not pass this argument"
 
+``object()`` creates a new object that is equal only to itself, so
+``atol is _NO_VALUE`` is true only when the caller left ``atol`` out. Any value
+the caller passes, even ``None``, is a different object. Because the signature
+now shows the placeholder instead of the real default, state the real default
+in the docstring.
 
-    def run(precision=_NO_VALUE, *, atol=_NO_VALUE):
-        if precision is not _NO_VALUE and atol is not _NO_VALUE:
-            raise ValueError("Pass only one of precision or atol.")
+**Renamed argument.** Suppose ``precision`` is renamed to ``atol`` and the
+default stays ``0.01``. Warn whenever ``precision`` is passed, and reject calls
+that pass both names:
+
+.. code-block:: python
+
+    def run(precision=_NO_VALUE, atol=_NO_VALUE):
         if precision is not _NO_VALUE:
+            if atol is not _NO_VALUE:
+                raise ValueError("Pass only one of 'precision' or 'atol'.")
             warnings.warn(
                 "'precision' is deprecated and will be removed in v0.12. "
                 "Use 'atol' instead.",
@@ -133,55 +145,30 @@ looks different from an explicit one, and reject calls that pass both names:
             )
             atol = precision
         if atol is _NO_VALUE:
-            atol = None  # the real default
+            atol = 0.01  # the real default
         ...
 
-Changing a default is trickier, so it helps to see the problem first. Suppose
-the function currently looks like this:
+**Changed default.** Suppose the default of ``atol`` changes from ``0.01`` to
+``0.001``. You cannot just write ``def run(atol=0.001)``, because everyone who
+calls ``run()`` would silently get the new value. Keep the old default for now
+and warn when ``atol`` is left out:
 
 .. code-block:: python
-
-    def run(atol=0.01):  # old default
-        ...
-
-You want the default to become ``0.001``. You cannot just write
-``def run(atol=0.001)``: everyone who calls ``run()`` would silently get the new
-value. But keeping ``atol=0.01`` does not help either, because then ``run()``
-and ``run(0.01)`` look exactly the same, and you don't know whether to warn.
-
-The fix is to make the default a value that no user would ever pass. ``object()``
-creates a brand-new object, and nothing else is that same object. Use it as the
-default and check for it:
-
-.. code-block:: python
-
-    _NO_VALUE = object()  # stands for "the caller did not pass atol"
-
 
     def run(atol=_NO_VALUE):
         if atol is _NO_VALUE:
-            # The caller left it out: keep the old default and warn.
             warnings.warn(
-                "The default tolerance will change from 0.01 to 0.001 in v0.12. "
-                "Pass atol explicitly to keep the current behavior.",
+                "The default of 'atol' will change from 0.01 to 0.001 in v0.12. "
+                "Pass atol=0.01 to keep the current behavior.",
                 QrispDeprecationWarning,
                 stacklevel=2,
             )
-            atol = 0.01  # old default
-        # Otherwise the caller passed a value, so use it as it is.
-
-The ``is`` operator asks "is this the exact same object?". Since ``_NO_VALUE`` is unique,
-``atol is _NO_VALUE`` is true only when the caller skipped ``atol``. If they
-pass anything, even ``None`` or ``0.01``, it is not that object, so no warning
-is shown.
-
-After the deprecation cycle, delete the placeholder and the warning, and write
-the new default directly:
-
-.. code-block:: python
-
-    def run(atol=0.001):  # new default
+            atol = 0.01  # old default, kept until v0.12
         ...
+
+**After the cycle**, delete the placeholder and the warning, and write the
+final signature directly: ``def run(atol=0.01)`` for the renamed argument,
+``def run(atol=0.001)`` for the changed default.
 
 Documentation
 -------------
