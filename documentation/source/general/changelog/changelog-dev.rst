@@ -802,6 +802,10 @@ New Tutorials/ Updated Documentation
   pass tables
   (`PR #1070 <https://github.com/eclipse-qrisp/Qrisp/pull/1070>`_).
 
+* Added a light/dark theme switcher to the documentation and fixed
+  light-only colors on the front page for dark mode
+  (`PR #1003 <https://github.com/eclipse-qrisp/Qrisp/pull/1003>`_).
+
 .. Add new tutorials above this line
 
 API Changes
@@ -1156,3 +1160,4 @@ First Time Contributors 🎉
 * `micpap25 <https://github.com/micpap25>`_
 * `JiriGuthJarkovsky <https://github.com/JiriGuthJarkovsky>`_
 * `Joswin-10 <https://github.com/Joswin-10>`_
+* `Mittalnew <https://github.com/Mittalnew>`_
