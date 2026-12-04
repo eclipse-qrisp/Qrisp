@@ -783,9 +783,8 @@ New Tutorials/ Updated Documentation
   ``BigInteger``, and ``Jaspr`` MLIR/QIR export)
   (`PR #805 <https://github.com/eclipse-qrisp/Qrisp/pull/805>`_).
 
-* Added a :ref:`Community Day <community_day>` page announcing the first
-  Eclipse Qrisp Community Day (Berlin, October 29th, 2026) with registration
-  link and agenda.
+* Added a :ref:`Community Day <community_day>` page with a recap of the first
+  Eclipse Qrisp Community Day (Berlin, October 29th, 2026).
 
 * Fixed the installation verification command in the getting started documentation
   (`PR #935 <https://github.com/eclipse-qrisp/Qrisp/pull/935>`_).
