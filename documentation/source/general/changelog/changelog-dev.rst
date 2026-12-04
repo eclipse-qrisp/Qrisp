@@ -100,6 +100,41 @@ New Features
   * Raises ``ValueError`` for a non-positive shot count — including a
     dynamic one, which only becomes concrete once the backend runs.
 
+- **Data loading primitives (QROM)**
+  The new :ref:`Data Loading <data_loading>` module
+  (``qrisp.alg_primitives.data_loading``; ``qrom`` and ``qroam`` are also
+  exported at the top level) loads classical tables into quantum registers in
+  static and Jasp mode, with table entries of any size
+  (`PR #TODO <https://github.com/eclipse-qrisp/Qrisp/pull/TODO>`_):
+
+  * :func:`~qrisp.alg_primitives.data_loading.select`: SELECT by unary iteration with Gidney elbows
+    (:math:`4(L-2)` T, about 2.5 times fewer than a :func:`~qrisp.q_switch`
+    tree) or by a ``q_switch`` tree.
+  * :func:`~qrisp.alg_primitives.data_loading.qrom`: QROM for 1D tables or 2D tables with several
+    targets; its inverse is measurement-based uncomputation with a
+    :func:`~qrisp.alg_primitives.data_loading.phase_lookup` by default.
+  * :func:`~qrisp.alg_primitives.data_loading.qroam` and :func:`~qrisp.alg_primitives.data_loading.select_swap_qrom`: SelectSwap QROM
+    with a clean output or an explicit workspace.
+  * :func:`~qrisp.alg_primitives.data_loading.dense_qrom` and :func:`~qrisp.alg_primitives.data_loading.dirty_select_swap_qrom`: QROMs
+    on borrowed qubits; ``dense_qrom`` implements the dense encoding of
+    `arXiv:2610.02321 <https://arxiv.org/abs/2610.02321>`_, including
+    sequential packets.
+  * Address registers wider than :math:`\lceil \log_2 L \rceil` qubits load 0
+    for out-of-range addresses instead of wrapping around; ``address_width``
+    selects the low qubits of a register (or a window such as ``x[-k:]``) as
+    the address and keeps the Jasp program small.
+  * Every primitive implements :func:`~qrisp.custom_control`: under
+    :func:`~qrisp.control` only the SELECT is controlled (a controlled
+    ``qrom`` costs one extra elbow), and measurement-based inverses stay
+    correct.
+  * Swap networks that are undone later use 4-T relative-phase Toffolis, and
+    ``qroam`` releases its workspace before erasing it, so it peaks at the
+    SelectSwap load plus the target. ``k_adj`` takes ``"auto"`` (the cheaper
+    erase), ``"unswap"`` or an int in both ``qroam`` and ``select_swap_qrom``.
+  * ``qrom`` and ``qroam`` load negative entries in two's complement into
+    signed targets, and ``qroam`` loads 2D tables into several targets with
+    one SelectSwap pass.
+
 Improvements
 ------------
 
