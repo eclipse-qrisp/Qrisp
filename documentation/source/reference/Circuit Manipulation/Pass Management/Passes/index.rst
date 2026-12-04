@@ -43,8 +43,13 @@ Qrisp ships with the following circuit transformation passes. Each pass is a
      - Resolve SWAP gates by physically permuting qubits
    * - :doc:`reverse_parallelize <reverse_parallelize>`
      - Reverse-parallelize the circuit for reuse in conjugate
-   * - :doc:`visualize <visualize>`
-     - Print the circuit to stdout for debugging
+
+Debugging
+---------
+
+For inspecting a pipeline, Qrisp also provides the :doc:`visualize <visualize>`
+helper. It is added to a :class:`~qrisp.PassManager` like a pass, but leaves
+the circuit unchanged and only prints it to stdout.
 
 .. toctree::
    :maxdepth: 1
