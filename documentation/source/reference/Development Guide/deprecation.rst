@@ -204,7 +204,9 @@ mentioned:
 
 
     def test_old_api_deprecation_warning():
-        with pytest.warns(QrispDeprecationWarning, match="old_api.*v0.12"):
+        with pytest.warns(
+            QrispDeprecationWarning, match="old_api.*v0.12.*new_api"
+        ):
             old_api(...)
 
 If the old feature is used by other tests, silence the warning there rather
@@ -261,7 +263,7 @@ Before opening a pull request that deprecates something:
   for the removal release (``v0.0.a+2``, e.g. the 0.12 milestone for a feature
   deprecated in 0.10). Link this issue in the deprecation's pull request and
   changelog entry so the removal is not forgotten.
-- The removal is scheduled for one release after the deprecation.
+- The removal is scheduled for two releases after the deprecation.
 
 Useful references
 -----------------
