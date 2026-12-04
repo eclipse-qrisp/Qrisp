@@ -806,6 +806,9 @@ New Tutorials/ Updated Documentation
   Guide, covering the deprecation cycle, warnings, documentation, and tests
   (`PR #1071 <https://github.com/eclipse-qrisp/Qrisp/pull/1071>`_,
   `issue #1066 <https://github.com/eclipse-qrisp/Qrisp/issues/1066>`_).
+* Added a light/dark theme switcher to the documentation and fixed
+  light-only colors on the front page for dark mode
+  (`PR #1003 <https://github.com/eclipse-qrisp/Qrisp/pull/1003>`_).
 
 .. Add new tutorials above this line
 
@@ -1161,3 +1164,4 @@ First Time Contributors 🎉
 * `micpap25 <https://github.com/micpap25>`_
 * `JiriGuthJarkovsky <https://github.com/JiriGuthJarkovsky>`_
 * `Joswin-10 <https://github.com/Joswin-10>`_
+* `Mittalnew <https://github.com/Mittalnew>`_
