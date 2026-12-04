@@ -1089,6 +1089,10 @@ Development
   on pull requests. Further packages are added as their examples are fixed
   (`PR #991 <https://github.com/eclipse-qrisp/Qrisp/pull/991>`_).
 
+* Added a weekly link check workflow that runs Sphinx's ``linkcheck`` builder
+  over the documentation, so broken links are reported regularly instead of
+  only when someone happens to build the docs
+  (`PR #998 <https://github.com/eclipse-qrisp/Qrisp/pull/998>`_).
 * Updated the ``pyproject.toml`` license metadata to the
   `PEP 639 <https://peps.python.org/pep-0639/>`_ SPDX format and removed the
   deprecated license classifier
