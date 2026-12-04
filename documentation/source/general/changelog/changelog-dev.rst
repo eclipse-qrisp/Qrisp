@@ -802,6 +802,11 @@ New Tutorials/ Updated Documentation
   pass tables
   (`PR #1070 <https://github.com/eclipse-qrisp/Qrisp/pull/1070>`_).
 
+* Added a :ref:`deprecation guide <DevGuideDeprecation>` to the Development
+  Guide, covering the deprecation cycle, warnings, documentation, and tests
+  (`PR #1071 <https://github.com/eclipse-qrisp/Qrisp/pull/1071>`_,
+  `issue #1066 <https://github.com/eclipse-qrisp/Qrisp/issues/1066>`_).
+
 .. Add new tutorials above this line
 
 API Changes
