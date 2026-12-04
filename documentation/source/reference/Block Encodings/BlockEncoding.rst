@@ -29,8 +29,10 @@ Constructors
      - Constructs a BlockEncoding of a 2-D array with ones on the diagonal and zeros elsewhere.
    * - :func:`~qrisp.block_encodings.BlockEncoding.from_projector`
      - Constructs a BlockEncoding of a projector.
+   * - :func:`~qrisp.block_encodings.BlockEncoding.from_dictionary`
+     - Constructs a dictionary-based BlockEncoding of a sparse matrix.
 
-.. toctree:: 
+.. toctree::
    :hidden:
 
    methods/from_array
@@ -40,6 +42,7 @@ Constructors
    methods/from_foqcs_lcu_operator
    methods/from_foqcs_lcu_prep
    methods/from_projector
+   methods/from_dictionary
 
 Utilities
 ---------

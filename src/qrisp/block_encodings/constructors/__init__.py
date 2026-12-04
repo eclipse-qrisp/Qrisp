@@ -22,9 +22,11 @@ from .foqcs_lcu import build_from_foqcs_lcu_prep
 from .foqcs_lcu import build_from_foqcs_lcu_operator
 from .from_operator import build_from_operator
 from .from_projector import build_from_projector
+from .from_dictionary import build_from_dictionary
 
 __all__ = [
     "build_from_array",
+    "build_from_dictionary",
     "build_from_eye",
     "build_from_lcu",
     "build_from_foqcs_lcu_prep",
