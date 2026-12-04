@@ -795,6 +795,10 @@ New Tutorials/ Updated Documentation
   by `Motlagh et al. <https://arxiv.org/abs/2404.05810>`_ with BlockEncodings
   (`PR #987 <https://github.com/eclipse-qrisp/Qrisp/pull/987>`_).
 
+* Added a tutorial section on quantum machine learning with Qrisp, 
+  including quantum reservoirs for time series prediction and quantum neural networks for classification.
+  (`PR #914 <https://github.com/eclipse-qrisp/Qrisp/pull/914>`_).
+
 .. Add new tutorials above this line
 
 API Changes
@@ -1149,3 +1153,4 @@ First Time Contributors 🎉
 * `micpap25 <https://github.com/micpap25>`_
 * `JiriGuthJarkovsky <https://github.com/JiriGuthJarkovsky>`_
 * `Joswin-10 <https://github.com/Joswin-10>`_
+* `JohannesWittmann9 <https://github.com/JohannesWittmann9>`_
