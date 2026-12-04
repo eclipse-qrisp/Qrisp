@@ -22,13 +22,19 @@ from .foqcs_lcu import build_from_foqcs_lcu_prep
 from .foqcs_lcu import build_from_foqcs_lcu_operator
 from .from_operator import build_from_operator
 from .from_projector import build_from_projector
+from .from_fable import build_from_fable
+from .from_sfable import build_from_sfable
+from .from_lsfable import build_from_lsfable
 
 __all__ = [
     "build_from_array",
     "build_from_eye",
+    "build_from_fable",
     "build_from_lcu",
+    "build_from_lsfable",
     "build_from_foqcs_lcu_prep",
     "build_from_foqcs_lcu_operator",
     "build_from_operator",
     "build_from_projector",
+    "build_from_sfable",
 ]

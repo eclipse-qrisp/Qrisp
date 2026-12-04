@@ -1,0 +1,227 @@
+# ********************************************************************************
+# * Copyright (c) 2026 the Qrisp authors
+# *
+# * This program and the accompanying materials are made available under the
+# * terms of the Eclipse Public License 2.0 which is available at
+# * http://www.eclipse.org/legal/epl-2.0.
+# *
+# * This Source Code may also be made available under the following Secondary
+# * Licenses when the conditions for such availability set forth in the Eclipse
+# * Public License, v. 2.0 are satisfied: GNU General Public License, version 2
+# * with the GNU Classpath Exception which is
+# * available at https://www.gnu.org/software/classpath/license.html.
+# *
+# * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
+# ********************************************************************************
+
+"""Builds an approximate BlockEncoding of a sparse matrix with LS-FABLE (Kuklinski & Rempfer, 2024)."""
+
+import warnings
+from typing import Optional
+
+import numpy as np
+from scipy.linalg import hadamard
+from scipy.sparse import issparse
+
+from qrisp.block_encodings.block_encoding_base import BlockEncoding
+from qrisp.block_encodings.constructors.from_array import MatrixType
+from qrisp.block_encodings.constructors.from_fable import (
+    _is_real,
+    _make_block_encoding,
+    _ucr_program_sparse,
+    _validate,
+)
+from qrisp.core.gate_application_functions import ry
+
+_MAX_RELATIVE_ERROR = 1e-2
+
+
+def build_from_lsfable(
+    cls: type[BlockEncoding],
+    A: MatrixType,
+    threshold: float = 0.0,
+    scale: Optional[float] = None,
+) -> BlockEncoding:
+    r"""Constructs an approximate BlockEncoding of a sparse real matrix using LS-FABLE (Lazy S-FABLE).
+
+    LS-FABLE (`Kuklinski & Rempfer, 2024 <https://arxiv.org/abs/2401.04234>`_) uses the
+    :meth:`S-FABLE <from_sfable>` circuit, but linearizes the oracle angles,
+    $\arccos(x)\approx\pi/2 - x$, for the (small) entries $x$ of $\hat A/\gamma$,
+    $\hat A = H^{\otimes n}AH^{\otimes n}$. The Walsh-domain rotation angles of the oracle are
+    then given directly by the entries of $A$:
+
+    .. math::
+
+        \hat\theta_{p + Nq} = \pi\,\delta_{p+Nq,0} - \frac{2 a_{pq}}{N\gamma}.
+
+    Hence, the circuit has at most $\mathrm{nnz}(A)+1$ rotations, read directly off $A$. The circuit
+    exactly block-encodes
+
+    .. math::
+
+        \gamma\, H^{\otimes n}\sin\!\left(\hat A/\gamma\right)H^{\otimes n}
+        \approx A,
+
+    (with $\sin$ applied entrywise) with subnormalization $\alpha = N\gamma$. Since
+    $|\sin(x)-x|\leq|x|^3/6$, the approximation is accurate if the entries of $\hat A/\gamma$ are
+    small. By default, $\gamma$ is chosen automatically as the smallest value that guarantees a
+    relative error of at most 1% (in the Frobenius norm).
+
+    Parameters
+    ----------
+    cls : type[BlockEncoding]
+        The class on which this constructor is invoked.
+    A : ndarray | csr_array | csr_matrix
+        Real 2-D array of shape ``(N, N)`` for a power of two ``N >= 2``.
+    threshold : float
+        Compression threshold $\delta\geq 0$ on the Walsh-domain full rotation angles $|\hat\theta|$.
+        The default is 0 (one rotation per nonzero entry of $A$, plus one if $a_{00} = 0$).
+    scale : float, optional
+        Scale $\gamma>0$. Larger values reduce the approximation error and the success probability.
+        By default, $\gamma = \sqrt{\|\hat A^{\circ 3}\|_F / (0.06\,\|\hat A\|_F)}$ (with
+        $\hat A^{\circ 3}$ the entrywise cube), which bounds the relative error
+        $\|\gamma\sin(\hat A/\gamma)-\hat A\|_F/\|A\|_F$ by 1%. A given ``scale`` is used as is;
+        for dense inputs, a warning is emitted if the relative error exceeds 1%. For sparse inputs
+        with an explicit ``scale``, $\hat A$ is not computed, keeping classical preprocessing at
+        $O(\mathrm{nnz}(A)\log\mathrm{nnz}(A))$. The paper uses $\gamma = 1$.
+
+    Returns
+    -------
+    BlockEncoding
+        An approximate BlockEncoding of $A$ with subnormalization $\alpha = N\gamma$.
+
+    Raises
+    ------
+    ValueError
+        If ``A`` is not square, its size is not a power of two, it is zero, complex, or contains
+        non-finite entries, ``threshold`` is negative, or ``scale`` is not finite and positive.
+
+    Notes
+    -----
+    - **Classical cost**: $O(\mathrm{nnz}(A)\log\mathrm{nnz}(A))$ time and $O(\mathrm{nnz}(A))$
+      memory when ``A`` is sparse and ``scale`` is provided; otherwise $\hat A$ is computed
+      classically to choose or verify ``scale``.
+    - **Ancillas**: $n+1$ qubits. **Gates**: at most $\mathrm{nnz}(A) + 1$ $R_y$ rotations.
+
+    Examples
+    --------
+    **One rotation per nonzero entry.** Block-encode a sparse $8\times 8$ matrix with 5 nonzero
+    entries. The circuit has 6 rotations, and the scale is chosen automatically.
+
+    ::
+
+        import numpy as np
+        from qrisp import *
+        from qrisp.block_encodings import BlockEncoding
+
+        N = 8
+        A = np.zeros((N, N))
+        A[0, 3], A[2, 5], A[4, 1], A[6, 6], A[7, 2] = 0.5, -0.8, 0.3, 0.9, -0.4
+
+        BE = BlockEncoding.from_lsfable(A)
+        print(BE.resources(QuantumFloat(3))["gate counts"]["ry"])
+        # 6
+
+    The encoded matrix is $\gamma H\sin(HAH/\gamma)H$ with $\gamma=\alpha/N$, which agrees with $A$
+    up to a relative error of 1%:
+
+    ::
+
+        from scipy.linalg import hadamard
+
+        gamma = BE.alpha / N
+        print(gamma)
+        # 1.182789804729906
+
+        H = hadamard(N) / np.sqrt(N)
+        A_enc = gamma * H @ np.sin(H @ A @ H / gamma) @ H
+        print(np.linalg.norm(A_enc - A) / np.linalg.norm(A))
+        # 0.009960517873363557
+
+    **Large sparse matrices.** For a SciPy sparse matrix and an explicit ``scale``, $\hat A$ is
+    never computed: the classical preprocessing takes $O(\mathrm{nnz}\log\mathrm{nnz})$ time and
+    the circuit has $\mathrm{nnz}(A)+1$ rotations. In this mode, the approximation error is not
+    checked.
+
+    ::
+
+        from scipy.sparse import random as sparse_random
+
+        A_sp = sparse_random(256, 256, density=2 / 256, format="csr", random_state=0)
+        BE_sp = BlockEncoding.from_lsfable(A_sp, scale=1.0)
+
+        print(A_sp.nnz, BE_sp.resources(QuantumFloat(8))["gate counts"]["ry"], BE_sp.alpha)
+        # 512 513 256.0
+
+    **Automatic scale.** For structured matrices, the entries of $\hat A$ are large. With the
+    paper's choice $\gamma = 1$, LS-FABLE is then inaccurate and a warning is emitted. The
+    automatic scale keeps the error at 1%, at the cost of a larger subnormalization:
+
+    ::
+
+        L = 2 * np.eye(N) - np.eye(N, k=1) - np.eye(N, k=-1)
+
+        BE_1 = BlockEncoding.from_lsfable(L, scale=1.0)
+        # UserWarning: LS-FABLE encodes A with a relative error of 91.4% at scale=1.0.
+        # scale=12.88 (the default) guarantees at most 1%, at the cost of a larger subnormalization.
+
+        print(BlockEncoding.from_lsfable(L).alpha)
+        # 103.02617062759971
+
+    """
+    A, N, n = _validate(A, threshold)
+    rows, cols, data = _real_entries(A)
+
+    if scale is None:
+        H = hadamard(N, dtype=float)
+        A_hat = (H @ np.real(A.toarray() if issparse(A) else A) @ H) / N
+        scale = _auto_scale(A_hat)
+    else:
+        scale = float(scale)
+        if not np.isfinite(scale) or scale <= 0:
+            raise ValueError(f"scale must be finite and positive, but got {scale}.")
+        if not issparse(A):
+            H = hadamard(N, dtype=float)
+            A_hat = (H @ np.real(A) @ H) / N
+            error = float(np.linalg.norm(scale * np.sin(A_hat / scale) - A_hat) / np.linalg.norm(A_hat))
+            if error > _MAX_RELATIVE_ERROR:
+                warnings.warn(
+                    f"LS-FABLE encodes A with a relative error of {error:.1%} at scale={scale}. "
+                    f"scale={_auto_scale(A_hat):.4g} (the default) guarantees at most 1%, "
+                    "at the cost of a larger subnormalization.",
+                    stacklevel=2,
+                )
+
+    # Walsh-domain angles: -2 a_pq / (N gamma) at mask p + N*q, plus the constant pi at mask 0
+    masks = rows + N * cols
+    angles = -2.0 * data / (N * scale)
+    zero_idx = np.flatnonzero(masks == 0)
+    if zero_idx.size:
+        angles[zero_idx[0]] += np.pi
+    else:
+        masks, angles = np.append(masks, 0), np.append(angles, np.pi)
+
+    oracle = [(ry, _ucr_program_sparse(masks, angles, threshold))]
+    return _make_block_encoding(cls, N * scale, n, oracle, hadamard_system=True)
+
+
+def _real_entries(A):
+    """Return ``(rows, cols, values)`` of the nonzero entries of the real matrix ``A`` (dense or sparse)."""
+    if issparse(A):
+        A = A.tocoo()
+        A.sum_duplicates()
+        A.eliminate_zeros()
+        rows, cols, data = A.row, A.col, A.data
+    else:
+        rows, cols = np.nonzero(A)
+        data = A[rows, cols]
+    if len(data) == 0:
+        raise ValueError("The matrix to be block-encoded is zero.")
+    if not _is_real(data):
+        raise ValueError("LS-FABLE is only defined for real matrices.")
+    return rows.astype(np.int64), cols.astype(np.int64), np.real(data).astype(np.float64)
+
+
+def _auto_scale(A_hat: np.ndarray) -> float:
+    r"""Smallest scale with relative error at most 1%: $\sqrt{\|\hat A^{\circ 3}\|_F / (6\varepsilon\|\hat A\|_F)}$."""
+    return float(np.sqrt(np.linalg.norm(A_hat**3) / (6 * _MAX_RELATIVE_ERROR * np.linalg.norm(A_hat))))
