@@ -31,3 +31,6 @@ from qrisp.alg_primitives.state_preparation import *
 from qrisp.alg_primitives.iterative_qpe import *
 from qrisp.alg_primitives.reflection import *
 from qrisp.alg_primitives.unbalanced_w_state import *
+# The data loading primitives live in qrisp.alg_primitives.data_loading; only the two workhorses
+# are re-exported at the top level.
+from qrisp.alg_primitives.data_loading import qrom, qroam
