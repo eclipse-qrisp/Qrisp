@@ -215,6 +215,12 @@ Improvements
   longer contains progress bar text
   (`PR #991 <https://github.com/eclipse-qrisp/Qrisp/pull/991>`_).
 
+* **Faster modular inversion for** ``BigInteger`` **and Jasp Montgomery arithmetic:**
+  ``bi_modinv`` and Montgomery multiplication setup are now significantly faster
+  for large integers, speeding up Jasp resource estimation such as Shor's order
+  finding
+  (`PR #1055 <https://github.com/eclipse-qrisp/Qrisp/pull/1055>`_).
+
 Other New Features
 ------------------
 
@@ -788,6 +794,13 @@ New Tutorials/ Updated Documentation
   on using Qrisp to implement the ground state preparation algorithm
   by `Motlagh et al. <https://arxiv.org/abs/2404.05810>`_ with BlockEncodings
   (`PR #987 <https://github.com/eclipse-qrisp/Qrisp/pull/987>`_).
+
+* Added the missing ``convert_to_prx`` pass to the pass table on the
+  :doc:`Pass Management </reference/Circuit Manipulation/Pass Management/index>`
+  page. The ``visualize`` debugging helper, which does not transform the
+  circuit, is now described in a separate "Debugging" section instead of the
+  pass tables
+  (`PR #1070 <https://github.com/eclipse-qrisp/Qrisp/pull/1070>`_).
 
 * Added a light/dark theme switcher to the documentation and fixed
   light-only colors on the front page for dark mode
