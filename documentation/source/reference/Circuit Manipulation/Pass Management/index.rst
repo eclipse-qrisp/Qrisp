@@ -229,6 +229,8 @@ Qrisp ships with the following circuit transformation passes:
      - Convert two-qubit gates (CZ, CY, SWAP) to CX-based form
    * - :doc:`convert_to_cz <Passes/convert_to_cz>`
      - Convert two-qubit gates (CX, CY, SWAP) to CZ-based form
+   * - :doc:`convert_to_prx <Passes/convert_to_prx>`
+     - Convert single-qubit gates to native PRX (Phased-RX) gates
    * - :doc:`decompose <Passes/decompose>`
      - Recursively dissolve synthesized gates into elementary gates
    * - :doc:`gray_synth_toffoli <Passes/gray_synth_toffoli>`
@@ -241,6 +243,8 @@ Qrisp ships with the following circuit transformation passes:
      - Resolve SWAP gates by physically permuting qubits
    * - :doc:`reverse_parallelize <Passes/reverse_parallelize>`
      - Reverse-parallelize the circuit for reuse in conjugate
+   * - :doc:`visualize <Passes/visualize>`
+     - Print the circuit to stdout for debugging
 
 .. toctree::
    :maxdepth: 3
