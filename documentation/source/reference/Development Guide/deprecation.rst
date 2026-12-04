@@ -112,12 +112,19 @@ renamed argument or a changed default. In that case:
 - Emit the warning only when the old spelling is actually used. For a changed
   default, that means only when the argument is omitted.
 
-For a renamed keyword argument, warn only if the old name was passed:
+For a renamed keyword argument, warn whenever the old name was passed, even
+with a value like ``None``. Use a placeholder default so an omitted argument
+looks different from an explicit one, and reject calls that pass both names:
 
 .. code-block:: python
 
-    def run(precision=None, *, atol=None):
-        if precision is not None:
+    _NO_VALUE = object()  # stands for "the caller did not pass this argument"
+
+
+    def run(precision=_NO_VALUE, *, atol=_NO_VALUE):
+        if precision is not _NO_VALUE and atol is not _NO_VALUE:
+            raise ValueError("Pass only one of precision or atol.")
+        if precision is not _NO_VALUE:
             warnings.warn(
                 "'precision' is deprecated and will be removed in v0.12. "
                 "Use 'atol' instead.",
@@ -125,6 +132,8 @@ For a renamed keyword argument, warn only if the old name was passed:
                 stacklevel=2,
             )
             atol = precision
+        if atol is _NO_VALUE:
+            atol = None  # the real default
         ...
 
 Changing a default is trickier, so it helps to see the problem first. Suppose
@@ -153,7 +162,7 @@ default and check for it:
         if atol is _NO_VALUE:
             # The caller left it out: keep the old default and warn.
             warnings.warn(
-                "The default tolerance will change in v0.12. "
+                "The default tolerance will change from 0.01 to 0.001 in v0.12. "
                 "Pass atol explicitly to keep the current behavior.",
                 QrispDeprecationWarning,
                 stacklevel=2,
