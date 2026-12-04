@@ -33,7 +33,7 @@ For example, a feature deprecated in Qrisp 0.10 keeps working in 0.11 and is
 removed in 0.12. This gives users at least one release in which their code
 runs with a warning before it stops working.
 
-Deprecating a feature is preferable to changing its behaviour silently. If a
+Deprecating a feature is preferable to changing its behavior silently. If a
 change is unavoidable and cannot go through this cycle, it is a breaking
 change and must be agreed with the maintainers first (see
 :ref:`DevGuideCodeQuality`).
@@ -84,13 +84,13 @@ docstring instead of trying to fit it into the warning.
     :class:`DeprecationWarning`. Use the Qrisp class so that users and tests can
     filter Qrisp deprecations specifically.
 
-The example above uses ``stacklevel=2`` because the warning is raised in the
-same function the user called. If you raise the warning inside a helper, the
-number is counted from the helper, so the user ends up pointed at a line deep
-in Qrisp instead of their own code. Add one for each extra function between the
-user's call and the ``warnings.warn`` call; a helper called by a public
-function usually needs ``stacklevel=3``. The simplest fix is often to raise the
-warning in the public function itself.
+The example uses ``stacklevel=2`` because the warning is raised in the function
+the user called, so Python points the warning at the caller's line. If you raise
+the warning inside a **helper**, the count starts at the **helper**, and the user
+sees a Qrisp line instead of their own. Add one for each extra function between
+the user and ``warnings.warn``. **A helper called by a public function usually
+needs** ``stacklevel=3``. The easiest fix is to raise the warning in the public
+function itself.
 
 Warn once per call
 ------------------
@@ -100,7 +100,7 @@ warnings for a single call. That is noisy and makes tests harder to write. Warn
 only at the public entry point, and let the internal steps call private
 functions that do not warn.
 
-Changing behaviour
+Changing behavior
 ------------------
 
 A deprecation may also cover a change that is not a plain rename, such as a
@@ -126,12 +126,15 @@ For a renamed keyword argument, warn only if the old name was passed:
             atol = precision
         ...
 
-A changed default needs a little more care. Once a default sits in the
-signature, you cannot tell whether the caller left the argument out or passed
-the old default on purpose. Use a small sentinel value to tell the two apart.
-During the cycle, keep the old default and warn only when the argument is
-omitted; if the caller passes a value, respect it and stay quiet. After the
-cycle, remove the sentinel and make the new default the real default.
+Changing a default takes a bit more work. If the default is written in the
+signature, you can't tell if the caller skipped the argument or passed the old
+default on purpose. The usual fix is a special placeholder value that stands
+for "no value was given". Pick something the caller would never pass by
+accident, make it the default, and compare against it with ``is``. During the
+deprecation cycle, keep the old default and warn only when the argument is still
+that placeholder (in other words, when the caller skipped it). If they pass a
+value, use it and don't warn. After the cycle, remove the placeholder and make
+the new default the real default.
 
 .. code-block:: python
 
@@ -142,15 +145,17 @@ cycle, remove the sentinel and make the new default the real default.
         if atol is _UNSET:
             warnings.warn(
                 "The default tolerance will change in v0.12. "
-                "Pass atol explicitly to keep the current behaviour.",
+                "Pass atol explicitly to keep the current behavior.",
                 QrispDeprecationWarning,
                 stacklevel=2,
             )
             atol = OLD_DEFAULT
         ...
 
-In v0.12 the signature becomes ``def run(atol=NEW_DEFAULT):`` and the warning
-goes away.
+``object()`` creates a brand-new object that is not equal to anything else, so
+``atol is _UNSET`` is true only when the caller left the argument out. After the
+deprecation cycle, the signature becomes ``def run(atol=NEW_DEFAULT):`` and the
+warning goes away.
 
 Documentation
 -------------
