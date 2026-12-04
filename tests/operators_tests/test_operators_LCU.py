@@ -17,9 +17,11 @@
 """Tests the LCU function with Pauli Hamiltonian unitaries and coefficients."""
 
 import numpy as np
+import pytest
 
 from qrisp import LCU, QuantumVariable, prepare, terminal_sampling
-from qrisp.operators import X, Z
+from qrisp.misc.exceptions import QrispDeprecationWarning
+from qrisp.operators import A, C, X, Y, Z
 
 
 def test_operators_LCU():
@@ -29,7 +31,8 @@ def test_operators_LCU():
 
         H = 2 * X(0) * X(1) - Z(0) * Z(1)
 
-        unitaries, coeffs = H.unitaries()
+        coeffs, unitaries, is_hermitian = H.lcu_decomposition()
+        assert is_hermitian is True
 
         def operand_prep():
             return QuantumVariable(2)
@@ -52,3 +55,48 @@ def test_operators_LCU():
 
     assert (np.abs(res_dict[0] - 1)) < 1e-4
     assert (np.abs(res_dict[3] - 2)) < 1e-4
+
+
+def test_operators_lcu_decomposition():
+    """Verify QubitOperator.lcu_decomposition() for Hermitian and non-Hermitian operators."""
+    op = (1 + 2j) * X(0) * X(1) - 1j * Z(0) * Z(1)
+    decomp = op.lcu_decomposition()
+    assert decomp.is_hermitian is False
+    assert (A(0) + C(0)).lcu_decomposition().is_hermitian is True
+    assert (A(0) - 0.5j * Y(0)).lcu_decomposition().is_hermitian is True
+    assert A(0).lcu_decomposition().is_hermitian is False
+
+    @terminal_sampling
+    def main():
+        coeffs, unitaries, _ = op.lcu_decomposition()
+
+        def operand_prep():
+            return QuantumVariable(2)
+
+        def state_prep(case):
+            prepare(case, np.sqrt(coeffs))
+
+        return LCU(operand_prep, state_prep, unitaries)
+
+    res_dict = main()
+    # op |00> = (1 + 2j)|11> - 1j|00>; probabilities proportional to |1+2j|^2 = 5 and |-1j|^2 = 1
+    assert np.isclose(res_dict[3], 5 / 6, atol=1e-4)
+    assert np.isclose(res_dict[0], 1 / 6, atol=1e-4)
+
+
+def test_operators_unitaries_deprecated():
+    """Verify QubitOperator.unitaries() emits QrispDeprecationWarning and preserves hermitization."""
+    H = 2 * X(0) * X(1) - Z(0) * Z(1)
+    with pytest.warns(QrispDeprecationWarning, match="lcu_decomposition"):
+        unitaries, coeffs = H.unitaries()
+
+    assert len(unitaries) == 2
+    assert np.allclose(sorted(coeffs), [1.0, 2.0])
+
+    # Non-Hermitian operator is still hermitized by the deprecated unitaries() method
+    with pytest.warns(QrispDeprecationWarning, match="lcu_decomposition"):
+        unitaries_nh, coeffs_nh = A(0).unitaries()
+
+    # (A(0) + C(0)) / 2 = 0.5 * X(0)
+    assert len(unitaries_nh) == 1
+    assert np.allclose(coeffs_nh, [0.5])
