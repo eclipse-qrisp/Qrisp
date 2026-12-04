@@ -20,8 +20,10 @@ Unless a breaking change has been explicitly agreed on with the maintainers,
 every contribution must preserve all existing user-facing behaviour.
 
 A practical rule of thumb: if a user's existing code would stop working after
-your change, it is a breaking change. If you believe a breaking change is
-necessary, clearly document it in the pull request description so maintainers
+your change, it is a breaking change. In most cases you do not need to break
+anything: deprecate the old feature and give users time to migrate. See
+:ref:`DevGuideDeprecation` for how to do that. If you believe a breaking change
+is necessary, clearly document it in the pull request description so maintainers
 can make an informed decision.
 
 Static analysis

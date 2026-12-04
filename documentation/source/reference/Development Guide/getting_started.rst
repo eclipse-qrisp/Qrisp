@@ -116,6 +116,7 @@ rest of this guide:
 - :ref:`DevGuideCodeQuality` — static analysis, style, and type annotations
 - :ref:`WritingTests` — how to write and structure tests
 - :ref:`DevGuideDocumentation` — building and checking the documentation
+- :ref:`DevGuideDeprecation` — deprecating features without breaking user code
 - :ref:`DevGuideIssuesPullRequests` — opening issues and pull requests, asking for help, and common mistakes to avoid
 
 Further reading 

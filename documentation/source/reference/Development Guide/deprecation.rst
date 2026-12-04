@@ -75,7 +75,8 @@ The message should be a single, standard sentence that names:
 Write the removal version explicitly (``v0.12``), not vaguely (``a future
 release``), so users and maintainers both know when the removal is due. If the
 replacement is not a one-to-one rename, briefly explain the migration in the
-docstring instead of trying to fit it into the warning.
+docstring instead of trying to fit it into the warning (see
+:ref:`the docstring guidance <DevGuideDeprecationDocstring>`).
 
 .. note::
 
@@ -126,41 +127,59 @@ For a renamed keyword argument, warn only if the old name was passed:
             atol = precision
         ...
 
-Changing a default takes a bit more work. If the default is written in the
-signature, you can't tell if the caller skipped the argument or passed the old
-default on purpose. The usual fix is a special placeholder value that stands
-for "no value was given". Pick something the caller would never pass by
-accident, make it the default, and compare against it with ``is``. During the
-deprecation cycle, keep the old default and warn only when the argument is still
-that placeholder (in other words, when the caller skipped it). If they pass a
-value, use it and don't warn. After the cycle, remove the placeholder and make
-the new default the real default.
+Changing a default is trickier, so it helps to see the problem first. Suppose
+the function currently looks like this:
 
 .. code-block:: python
 
-    _UNSET = object()  # unique placeholder; lets us detect an omitted argument
+    def run(atol=0.01):  # old default
+        ...
+
+You want the default to become ``0.001``. You cannot just write
+``def run(atol=0.001)``: everyone who calls ``run()`` would silently get the new
+value. But keeping ``atol=0.01`` does not help either, because then ``run()``
+and ``run(0.01)`` look exactly the same, and you don't know whether to warn.
+
+The fix is to make the default a value that no user would ever pass. ``object()``
+creates a brand-new object, and nothing else is that same object. Use it as the
+default and check for it:
+
+.. code-block:: python
+
+    _NO_VALUE = object()  # stands for "the caller did not pass atol"
 
 
-    def run(atol=_UNSET):
-        if atol is _UNSET:
+    def run(atol=_NO_VALUE):
+        if atol is _NO_VALUE:
+            # The caller left it out: keep the old default and warn.
             warnings.warn(
                 "The default tolerance will change in v0.12. "
                 "Pass atol explicitly to keep the current behavior.",
                 QrispDeprecationWarning,
                 stacklevel=2,
             )
-            atol = OLD_DEFAULT
-        ...
+            atol = 0.01  # old default
+        # Otherwise the caller passed a value, so use it as it is.
 
-``object()`` creates a brand-new object that is not equal to anything else, so
-``atol is _UNSET`` is true only when the caller left the argument out. After the
-deprecation cycle, the signature becomes ``def run(atol=NEW_DEFAULT):`` and the
-warning goes away.
+The ``is`` operator asks "is this the exact same object?". Since ``_NO_VALUE`` is unique,
+``atol is _NO_VALUE`` is true only when the caller skipped ``atol``. If they
+pass anything, even ``None`` or ``0.01``, it is not that object, so no warning
+is shown.
+
+After the deprecation cycle, delete the placeholder and the warning, and write
+the new default directly:
+
+.. code-block:: python
+
+    def run(atol=0.001):  # new default
+        ...
 
 Documentation
 -------------
 
 Every deprecation needs to be visible in three places.
+
+.. _DevGuideDeprecationDocstring:
 
 **Docstring.** Add a ``.. deprecated::`` directive at the top of the docstring.
 State the replacement and the removal version, and link to the new API where
