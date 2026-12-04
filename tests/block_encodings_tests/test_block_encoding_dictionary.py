@@ -18,9 +18,9 @@
 
 import numpy as np
 import pytest
-from scipy.sparse import csr_array
+from scipy.sparse import csr_array, csr_matrix
 
-from qrisp import QuantumFloat, h, prepare, terminal_sampling
+from qrisp import QuantumFloat, h, multi_measurement, prepare, terminal_sampling
 from qrisp.block_encodings import BlockEncoding
 from qrisp.block_encodings.constructors.from_dictionary import (
     _dictionary_items,
@@ -67,7 +67,15 @@ MATRICES = {
     "4x4_repeated": np.array([[1.0, 1.0, 0, 0], [1.0, 0, 0, -1.0], [0, 0, 1.0, 0], [0, -1.0, 0, 0]]),
     # Few entries, so that the wide low-depth circuit stays small.
     "4x4_two_entries": np.array([[0, 0, 0, 0], [0, 0, 0, 0], [-1.0, 0, 0, 0], [0, 0.5j, 0, 0]]),
+    # Entries only in row 0 / col 0 exercise empty lookup tables in O_c2 / O_c3.
+    "2x2_row0": np.array([[1.0, -0.5], [0.0, 0.0]]),
+    "2x2_col0": np.array([[1.0, 0.0], [-0.5, 0.0]]),
+    # Single data item (s0 = 1).
+    "2x2_single_item": -0.5 * np.eye(2),
 }
+
+_HERMITIAN_2X2 = np.array([[2.0, 1.0], [1.0, 2.0]])
+_HERMITIAN_4X4 = np.array([[2.0, 1.0, 0, 1.0], [1.0, 2.0, 1.0, 0], [0, 1.0, 2.0, 1.0], [1.0, 0, 1.0, 2.0]])
 
 
 # ---------------------------------------------------------------------------
@@ -90,6 +98,15 @@ def test_dictionary_items(seed):
         mask = items == item
         assert len(set(rows[mask])) == np.sum(mask)  # c_l is injective
         assert len(set(cols[mask])) == np.sum(mask)
+
+
+def test_dictionary_items_optimal_coloring():
+    # Greedy first-fit in row-major order uses 3 items (alpha=3); optimal coloring uses 2 (alpha=2).
+    A = np.zeros((4, 4))
+    for r, c in [(0, 0), (0, 2), (1, 1), (1, 2)]:
+        A[r, c] = 1.0
+    BE = BlockEncoding.from_dictionary(A)
+    assert np.isclose(BE.alpha, 2.0)
 
 
 @pytest.mark.parametrize("lookup", [_lookup_sequential, _lookup_low_depth])
@@ -129,8 +146,14 @@ def _random_state(N, seed=0):
         ("sequential", "2x2_complex"),
         ("sequential", "4x4_mixed"),
         ("sequential", "4x4_repeated"),
+        ("sequential", "2x2_row0"),
+        ("sequential", "2x2_col0"),
+        ("sequential", "2x2_single_item"),
         ("low_depth", "2x2_complex"),
         ("low_depth", "4x4_two_entries"),
+        ("low_depth", "2x2_row0"),
+        ("low_depth", "2x2_col0"),
+        ("low_depth", "2x2_single_item"),
     ],
 )
 def test_dictionary_block(method, name):
@@ -143,20 +166,147 @@ def test_dictionary_block(method, name):
     _check_rus(BE, A, _random_state(A.shape[0]))
 
 
-def test_dictionary_many_items():
+@pytest.mark.parametrize("sparse_cls", [csr_array, csr_matrix])
+def test_dictionary_many_items(sparse_cls):
     # 10 distinct values -> 4-qubit data index register.
     rng = np.random.default_rng(5)
     N = 4
     A = np.zeros((N, N))
     A.flat[rng.choice(N * N, 10, replace=False)] = np.arange(1, 11) * rng.choice([-1, 1], 10) / 10
-    BE = BlockEncoding.from_dictionary(csr_array(A))  # sparse input
+    BE = BlockEncoding.from_dictionary(sparse_cls(A))  # sparse input
     assert np.isclose(BE.alpha, np.sum(np.abs(A)))
     _check_rus(BE, A, _random_state(N))
+
+
+def test_dictionary_decimals():
+    A = np.array([[1.0, 1e-13], [-1e-13, 1.0 + 1e-13]])
+    BE = BlockEncoding.from_dictionary(A, decimals=12)
+    assert np.isclose(BE.alpha, 1.0)
+    _check_rus(BE, np.eye(2), _random_state(2))
+
+
+def test_dictionary_list_input():
+    A = [[2.0, 1.0], [1.0, 2.0]]
+    BE = BlockEncoding.from_dictionary(A, hermitian=True)
+    assert BE.is_hermitian
+    assert np.isclose(BE.alpha, 3.0)
+    _check_rus(BE, np.asarray(A))
 
 
 def test_dictionary_laplacian_subnormalization():
     BE = BlockEncoding.from_dictionary(_laplacian(8))
     assert np.isclose(BE.alpha, 4.0)
+
+
+def test_dictionary_wider_operand():
+    # A 2x2 block-encoding on a 2-qubit (4-dim) register applies kron(I_2, A).
+    A = MATRICES["2x2_complex"]
+    BE = BlockEncoding.from_dictionary(A)
+    _check_rus(BE, np.kron(np.eye(2), A), _random_state(4, seed=1))
+
+
+@pytest.mark.parametrize("hermitian", [False, True])
+def test_dictionary_non_power_of_two(hermitian):
+    # Non-power-of-two 3x3 matrix is zero-padded to 4x4 at no extra gate or alpha cost.
+    A = np.array([[2.0, 1.0, 0.0], [1.0, 2.0, 1.0], [0.0, 1.0, 2.0]])
+    A_pad = np.pad(A, ((0, 1), (0, 1)))
+    BE = BlockEncoding.from_dictionary(A, hermitian=hermitian)
+    assert np.isclose(BE.alpha, 4.0)
+    assert BE.is_hermitian is hermitian
+    _check_rus(BE, A_pad, _random_state(4, seed=2))
+
+
+@pytest.mark.parametrize("method", ["sequential", "low_depth"])
+@pytest.mark.parametrize("name", ["2x2_complex", "2x2_row0", "2x2_single_item"])
+def test_dictionary_static_mode(method, name):
+    A = MATRICES[name]
+    N = A.shape[0]
+    n = int(np.log2(N))
+    BE = BlockEncoding.from_dictionary(A, method=method)
+
+    operand = QuantumFloat(n)
+    h(operand)
+    ancillas = BE.apply(operand)
+
+    counts = multi_measurement(ancillas + [operand])
+    zero_anc = tuple(anc.decoder(0) for anc in ancillas)
+    postselected = {int(k[-1]): p for k, p in counts.items() if k[:-1] == zero_anc}
+    total = sum(postselected.values())
+    probs = np.array([postselected.get(k, 0.0) / total for k in range(N)])
+
+    v = np.ones(N) / np.sqrt(N)
+    w = A @ v
+    expected = np.abs(w) ** 2 / np.sum(np.abs(w) ** 2)
+    # multi_measurement rounds probabilities to 5 decimals, which post-selection amplifies.
+    assert np.allclose(probs, expected, atol=1e-4)
+
+
+# ---------------------------------------------------------------------------
+# Hermitian block-encodings
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("method", "A"),
+    [
+        ("sequential", _HERMITIAN_2X2),  # m == n (no idx_hi padding)
+        ("sequential", _HERMITIAN_4X4),  # m < n
+        ("low_depth", _HERMITIAN_2X2),
+    ],
+)
+def test_dictionary_hermitian(method, A):
+    BE = BlockEncoding.from_dictionary(A, method=method, hermitian=True)
+    assert BE.is_hermitian
+    _check_rus(BE, A)
+    _check_rus(BE, A, _random_state(A.shape[0]))
+    _check_rus(BE.dagger(), A)
+
+
+@pytest.mark.parametrize("method", ["sequential", "low_depth"])
+def test_dictionary_hermitian_involutory_and_poly(method):
+    A = _HERMITIAN_2X2
+    BE = BlockEncoding.from_dictionary(A, method=method, hermitian=True)
+
+    # U_A is Hermitian iff U_A^2 = I; check on |0>_anc |+>_sys.
+    @terminal_sampling
+    def apply_twice():
+        operand = QuantumFloat(1)
+        h(operand)
+        ancillas = BE.create_ancillas()
+        BE.unitary(*ancillas, operand)
+        BE.unitary(*ancillas, operand)
+        return (*ancillas, operand)
+
+    res = apply_twice()
+    assert len(res) == 2
+    assert {k[-1] for k in res} == {0.0, 1.0}
+    assert all(a in (0, 0.0, False) or set(str(a)) == {"0"} for k in res for a in k[:-1])
+    assert np.allclose(list(res.values()), [0.5, 0.5], atol=1e-6)
+
+    # Also verify poly() using the is_hermitian=True fast path.
+    coeffs = np.array([0.1, 0.3, 0.5])
+    P = coeffs[0] * np.eye(2) + coeffs[1] * A + coeffs[2] * A @ A
+    _check_rus(BE.poly(coeffs), P)
+
+
+def test_dictionary_hermitian_low_depth_resources():
+    # Wide 4x4 low-depth Hermitian circuit is verified via resource estimation rather than simulation.
+    be_seq = BlockEncoding.from_dictionary(_HERMITIAN_4X4, method="sequential", hermitian=True)
+    be_ld = BlockEncoding.from_dictionary(_HERMITIAN_4X4, method="low_depth", hermitian=True)
+    assert be_ld.is_hermitian
+    res_seq = be_seq.resources(QuantumFloat(2))
+    res_ld = be_ld.resources(QuantumFloat(2), max_qubits=4096)
+    assert res_ld["depth"] < res_seq["depth"]
+    assert res_ld["qubits"] > res_seq["qubits"]
+
+
+def test_dictionary_hermitian_invalid():
+    with pytest.raises(ValueError, match="non-negative"):
+        BlockEncoding.from_dictionary(np.array([[1.0, -1.0], [-1.0, 1.0]]), hermitian=True)
+    with pytest.raises(ValueError, match="symmetric"):
+        BlockEncoding.from_dictionary(np.array([[1.0, 2.0], [0.0, 1.0]]), hermitian=True)
+    with pytest.raises(ValueError, match=r"s0 <= 2\*\*n"):
+        BlockEncoding.from_dictionary(np.array([[1.0, 2.0], [2.0, 3.0]]), hermitian=True)
 
 
 # ---------------------------------------------------------------------------
@@ -206,8 +356,14 @@ def test_dictionary_apply_rus_and_dagger(method, name):
 
 
 @pytest.mark.parametrize("method", ["sequential", "low_depth"])
-def test_dictionary_poly(method):
-    A = np.array([[0.4, -0.2], [-0.2, -0.3]])
+@pytest.mark.parametrize(
+    "A",
+    [
+        np.array([[0.4, -0.2], [-0.2, -0.3]]),
+        np.array([[-0.4, 0.2], [0.2, 0.3]]),  # negative leading data value
+    ],
+)
+def test_dictionary_poly(method, A):
     coeffs = np.array([0.1, 0.3, 0.5])
     P = coeffs[0] * np.eye(2) + coeffs[1] * A + coeffs[2] * A @ A
     BE = BlockEncoding.from_dictionary(A, method=method).poly(coeffs)
@@ -222,9 +378,15 @@ def test_dictionary_poly(method):
 def test_invalid_inputs():
     with pytest.raises(ValueError, match="square"):
         BlockEncoding.from_dictionary(np.ones((2, 4)))
-    with pytest.raises(ValueError, match="power of two"):
-        BlockEncoding.from_dictionary(np.ones((3, 3)))
+    with pytest.raises(ValueError, match="square"):
+        BlockEncoding.from_dictionary(np.ones(4))
+    with pytest.raises(ValueError, match="at least 2"):
+        BlockEncoding.from_dictionary(np.ones((1, 1)))
     with pytest.raises(ValueError, match="zero"):
         BlockEncoding.from_dictionary(np.zeros((4, 4)))
+    with pytest.raises(ValueError, match="non-finite"):
+        BlockEncoding.from_dictionary(np.array([[1.0, np.nan], [0.0, 1.0]]))
+    with pytest.raises(ValueError, match="non-finite"):
+        BlockEncoding.from_dictionary(np.array([[1.0, np.inf], [0.0, 1.0]]))
     with pytest.raises(ValueError, match="method"):
         BlockEncoding.from_dictionary(np.eye(2), method="fast")
