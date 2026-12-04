@@ -123,7 +123,7 @@ New Features
   * Data items are assigned by an optimal bipartite edge coloring, minimizing
     the subnormalization for the given set of distinct values.
 
-  (`PR #### <https://github.com/eclipse-qrisp/Qrisp/pull/####>`_)
+  (`PR 1069 <https://github.com/eclipse-qrisp/Qrisp/pull/1069>`_)
 
 Improvements
 ------------
