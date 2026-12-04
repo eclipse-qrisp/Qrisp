@@ -200,8 +200,7 @@ Before opening a pull request that deprecates something:
 Useful references
 -----------------
 
-- NumPy NEP 23 — Backwards compatibility: https://numpy.org/neps/nep-0023-backwards-compatibility.html
-- pandas version policy: https://pandas.pydata.org/docs/development/policies.html
-- Python PEP 387 — Backwards Compatibility Policy: https://peps.python.org/pep-0387/
+These are the tooling docs for the steps above:
+
 - Sphinx ``deprecated`` directive: https://www.sphinx-doc.org/en/master/usage/domains/python.html#directive-deprecated
 - Python ``warnings`` module: https://docs.python.org/3/library/warnings.html
