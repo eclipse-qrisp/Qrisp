@@ -30,7 +30,7 @@ Qrisp ships with the following circuit transformation passes. Each pass is a
    * - :doc:`convert_to_cz <convert_to_cz>`
      - Convert two-qubit gates (CX, CY, SWAP) to CZ-based form
    * - :doc:`convert_to_prx <convert_to_prx>`
-     - Convert single-qubit gates to native PRX (Phased-RX) gates
+     - Decompose single-qubit gates into one or two PRX (Phased-RX) gates
    * - :doc:`decompose <decompose>`
      - Recursively dissolve synthesized gates into elementary gates
    * - :doc:`gray_synth_toffoli <gray_synth_toffoli>`
