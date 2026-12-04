@@ -108,7 +108,8 @@ renamed argument or a changed default. In that case:
 
 - Keep the old spelling working for the deprecation cycle.
 - Translate the old spelling into the new one internally.
-- Emit the warning only when the old spelling is actually used.
+- Emit the warning only when the old spelling is actually used. For a changed
+  default, that means only when the argument is omitted.
 
 For a renamed keyword argument, warn only if the old name was passed:
 
@@ -124,6 +125,32 @@ For a renamed keyword argument, warn only if the old name was passed:
             )
             atol = precision
         ...
+
+A changed default needs a little more care. Once a default sits in the
+signature, you cannot tell whether the caller left the argument out or passed
+the old default on purpose. Use a small sentinel value to tell the two apart.
+During the cycle, keep the old default and warn only when the argument is
+omitted; if the caller passes a value, respect it and stay quiet. After the
+cycle, remove the sentinel and make the new default the real default.
+
+.. code-block:: python
+
+    _UNSET = object()  # unique placeholder; lets us detect an omitted argument
+
+
+    def run(atol=_UNSET):
+        if atol is _UNSET:
+            warnings.warn(
+                "The default tolerance will change in v0.12. "
+                "Pass atol explicitly to keep the current behaviour.",
+                QrispDeprecationWarning,
+                stacklevel=2,
+            )
+            atol = OLD_DEFAULT
+        ...
+
+In v0.12 the signature becomes ``def run(atol=NEW_DEFAULT):`` and the warning
+goes away.
 
 Documentation
 -------------
