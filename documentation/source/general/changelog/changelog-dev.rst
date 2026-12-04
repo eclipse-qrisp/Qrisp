@@ -795,6 +795,13 @@ New Tutorials/ Updated Documentation
   by `Motlagh et al. <https://arxiv.org/abs/2404.05810>`_ with BlockEncodings
   (`PR #987 <https://github.com/eclipse-qrisp/Qrisp/pull/987>`_).
 
+* Added the missing ``convert_to_prx`` pass to the pass table on the
+  :doc:`Pass Management </reference/Circuit Manipulation/Pass Management/index>`
+  page. The ``visualize`` debugging helper, which does not transform the
+  circuit, is now described in a separate "Debugging" section instead of the
+  pass tables
+  (`PR #1070 <https://github.com/eclipse-qrisp/Qrisp/pull/1070>`_).
+
 .. Add new tutorials above this line
 
 API Changes
