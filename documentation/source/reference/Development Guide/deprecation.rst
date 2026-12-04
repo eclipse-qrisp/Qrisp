@@ -84,6 +84,22 @@ docstring instead of trying to fit it into the warning.
     :class:`DeprecationWarning`. Use the Qrisp class so that users and tests can
     filter Qrisp deprecations specifically.
 
+The example above uses ``stacklevel=2`` because the warning is raised in the
+same function the user called. If you raise the warning inside a helper, the
+number is counted from the helper, so the user ends up pointed at a line deep
+in Qrisp instead of their own code. Add one for each extra function between the
+user's call and the ``warnings.warn`` call; a helper called by a public
+function usually needs ``stacklevel=3``. The simplest fix is often to raise the
+warning in the public function itself.
+
+Warn once per call
+------------------
+
+If a deprecated function calls another deprecated function, the user gets two
+warnings for a single call. That is noisy and makes tests harder to write. Warn
+only at the public entry point, and let the internal steps call private
+functions that do not warn.
+
 Changing behaviour
 ------------------
 
@@ -164,8 +180,27 @@ mentioned:
         with pytest.warns(QrispDeprecationWarning, match="old_api.*v0.12"):
             old_api(...)
 
-If the old feature is used by other tests, filter the warning there rather
-than letting it leak into unrelated output:
+If the old feature is used by other tests, silence the warning there rather
+than letting it leak into unrelated output. The easiest way is to mark just
+those tests:
+
+.. code-block:: python
+
+    import pytest
+
+
+    @pytest.mark.filterwarnings(
+        "ignore::qrisp.misc.exceptions.QrispDeprecationWarning"
+    )
+    def test_something_that_uses_old_api():
+        ...
+
+Avoid a module-level ``warnings.simplefilter("ignore", ...)``. It turns the
+warning off for the whole file, so a real unhandled deprecation can sneak by.
+
+Finally, make sure the replacement's tests still pass without any deprecation
+warning. Turn the warning into an error for that check so a stray warning fails
+the test:
 
 .. code-block:: python
 
@@ -173,12 +208,15 @@ than letting it leak into unrelated output:
 
     from qrisp.misc.exceptions import QrispDeprecationWarning
 
-    warnings.simplefilter("ignore", QrispDeprecationWarning)
 
-Finally, make sure the replacement's tests still pass without any deprecation
-warning. This keeps the new API clean and confirms that the old code path is
-only reached when the deprecated feature is used. See :ref:`WritingTests` for
-the general testing conventions.
+    def test_new_api_has_no_deprecation_warning():
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", QrispDeprecationWarning)
+            new_api(...)
+
+This keeps the new API clean and confirms that the old code path is only
+reached when the deprecated feature is used. See :ref:`WritingTests` for the
+general testing conventions.
 
 Checklist
 ---------
@@ -186,7 +224,8 @@ Checklist
 Before opening a pull request that deprecates something:
 
 - The old feature still works and the new one is documented.
-- ``QrispDeprecationWarning`` is emitted with ``stacklevel=2``.
+- ``QrispDeprecationWarning`` is emitted once, with a ``stacklevel`` that
+  points at the user's code.
 - The message names the replacement and the removal version.
 - A ``.. deprecated::`` directive is in the docstring.
 - The deprecation is in the development changelog.
