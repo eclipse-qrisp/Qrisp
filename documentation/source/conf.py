@@ -175,6 +175,7 @@ html_sidebars = {
     "**": ["sidebar-nav-bs"],
     "index": [],
     "install": [],
+    "general/community_day": [],
     # "tutorial": [],
     "tutorial/*": ["sidebar-nav-bs"],
     "auto_examples/index": [],

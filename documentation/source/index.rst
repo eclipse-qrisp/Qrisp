@@ -500,5 +500,6 @@ Qrisp is an open-source project developed across organizations. We are open to a
    reference/Development Guide/index
    general/setup
    general/papers/index
+   general/community_day
    general/changelog/index
    general/imprint
