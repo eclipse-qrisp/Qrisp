@@ -61,6 +61,7 @@ from qrisp.alg_primitives.arithmetic.jasp_arithmetic.jasp_montgomery import (
     _aux_inverses,
     _inverse_mod_2_64,
     _partial_product_table,
+    _windowed_partial_product_table,
     cq_montgomery_multiply,
     cq_montgomery_multiply_inplace,
     qq_montgomery_multiply,
@@ -511,3 +512,133 @@ def test_jax_mulmod_unsigned_factors(N):
     for a, b in [(2**63, 1), (2**63 + 5, 3), (2**64 - 1, 2**64 - 1)]:
         assert int(_jax_mulmod(jnp.uint64(a), jnp.uint64(b), N)) == a * b % N
         assert int(_jax_mulmod(jnp.uint64(a), b % 2**62, jnp.int64(N))) == a * (b % 2**62) % N
+
+
+@pytest.mark.parametrize("window_size", [2, 3, 4])
+def test_windowed_partial_product_table(window_size):
+    """``_windowed_partial_product_table`` matches ``(u * X * 2**(k * w)) % N`` for int and full-width BigInteger."""
+    X, N, n = 43, 97, 7
+    num_windows = (n + window_size - 1) // window_size
+    tbl = _windowed_partial_product_table(jnp.int64(X), jnp.int64(N), jnp.int64(n), window_size)
+    for k in range(num_windows):
+        for u in range(1 << window_size):
+            assert int(tbl[k, u]) == (u * (X << (k * window_size))) % N
+
+    # Full-width BigInteger modulus (MSB set) exercises carry handling in _mod_add
+    limbs = 2
+    bits = 32 * limbs
+    N_bi_int, X_bi_int = 2**bits - 1, 2**bits - 2
+    num_windows_bi = (bits + window_size - 1) // window_size
+    tbl_bi = _windowed_partial_product_table(
+        BigInteger.create_static(X_bi_int, limbs),
+        BigInteger.create_static(N_bi_int, limbs),
+        jnp.int64(bits),
+        window_size,
+    )
+    for k in range(num_windows_bi):
+        for u in range(1 << window_size):
+            assert BigInteger(tbl_bi[k, u])() == (u * (X_bi_int << (k * window_size))) % N_bi_int
+
+
+@pytest.mark.parametrize("window_size", [2, 3, 4])
+def test_cq_montgomery_windowed_int(window_size):
+    """1D windowed out-of-place and controlled in-place Montgomery multiplication match exact modular product."""
+
+    @boolean_simulation
+    def mult_oop(X, y_val, n, N):
+        qy = QuantumFloat(n)
+        qy[:] = y_val
+        m = best_montgomery_shift(n, N, window_size=window_size)
+        res = cq_montgomery_multiply(X, qy, N, m, gidney_adder, window_size=window_size)
+        return measure(res)
+
+    @boolean_simulation
+    def mult_inpl(X, y_val, N, ctrl_val):
+        qy = QuantumModulus(N)
+        qy[:] = y_val
+        ctrl = QuantumBool()
+        ctrl[:] = ctrl_val
+        m = best_montgomery_shift(qy.size, N, window_size=window_size)
+        with control(ctrl):
+            cq_montgomery_multiply_inplace(X, qy, N, m, gidney_adder, window_size=window_size)
+        res = measure(qy)
+        measure(ctrl)
+        return res
+
+    # Includes n not divisible by window_size and jlen(y) < jlen(res) (plus window_size == n for n=4, w=4)
+    for N, X, y_val in [(97, 5, 11), (97, 43, 96), (1021, 777, 513)]:
+        n = (N - 1).bit_length()
+        assert int(mult_oop(X, y_val, n, N)) == (X * y_val) % N
+        assert int(mult_inpl(X, y_val, N, True)) == (X * y_val) % N
+        assert int(mult_inpl(X, y_val, N, False)) == y_val
+
+    assert int(mult_oop(5, 11, 4, 97)) == 55
+
+
+def test_cq_montgomery_windowed_biginteger():
+    """1D windowed in-place Montgomery multiplication works with 64-bit BigInteger operands."""
+    rng = random.Random(42)
+    bits, limbs = 64, 2
+    N_int = rng.getrandbits(bits) | (1 << (bits - 1)) | 1
+    X_int = rng.randrange(2, N_int - 1)
+    while math.gcd(X_int, N_int) != 1:
+        X_int += 1
+    y_int = rng.randrange(1, N_int - 1)
+
+    N_qm = BigInteger.create_static(N_int, limbs)
+    N_bi = BigInteger.create_static(N_int, 2 * limbs)
+    X_bi = BigInteger.create_static(X_int, 2 * limbs)
+    y_bi = BigInteger.create_static(y_int, limbs)
+
+    @boolean_simulation
+    def mult_bi(X_d, y_d):
+        qm = QuantumModulus(N_qm)
+        qm[:] = BigInteger(y_d)
+        m = best_montgomery_shift(bits, N_bi, window_size=3)
+        cq_montgomery_multiply_inplace(BigInteger(X_d), qm, N_bi, m, gidney_adder, window_size=3)
+        return qm.measure().digits
+
+    assert BigInteger(mult_bi(X_bi.digits, y_bi.digits))() == (X_int * y_int) % N_int
+
+
+def test_cq_montgomery_windowed_static_and_validation():
+    """Windowed Montgomery works outside tracing mode and rejects invalid window_size."""
+    qy = QuantumFloat(4)
+    qy[:] = 11
+    m = best_montgomery_shift(4, 97, window_size=2)
+    assert m == 1
+    assert best_montgomery_shift(4, 97, window_size=4) == 1
+    assert best_montgomery_shift(10, 97, window_size=3) == 2
+    res = cq_montgomery_multiply(5, qy, 97, m, gidney_adder, window_size=2)
+    assert res.get_measurement() == {55: 1.0}
+
+    with pytest.raises(ValueError, match="window_size"):
+        best_montgomery_shift(10, 97, window_size=0)
+    with pytest.raises(ValueError, match="window_size"):
+        cq_montgomery_multiply(5, qy, 97, m, gidney_adder, window_size=0)
+    with pytest.raises(ValueError, match="window_size"):
+        cq_montgomery_multiply_inplace(5, qy, 97, m, gidney_adder, window_size=0)
+
+
+def test_cq_montgomery_windowed_reduces_t_count():
+    """Windowing with window_size=3 strictly reduces T + T_dg gate count compared to window_size=1."""
+    from qrisp.jasp import count_ops
+
+    N = 2**61 - 1
+    X = 123456789012345
+    X_inv = pow(X, -1, N)
+
+    def make_fn(w):
+        def fn():
+            qm = QuantumModulus(N)
+            m = best_montgomery_shift(qm.size, N, window_size=w)
+            cq_montgomery_multiply_inplace(X, qm, N, m, gidney_adder, X_inverse=X_inv, window_size=w)
+            qm.delete()
+
+        return fn
+
+    ops_1 = count_ops(meas_behavior="1")(make_fn(1))()
+    ops_3 = count_ops(meas_behavior="1")(make_fn(3))()
+    t1 = ops_1.get("t", 0) + ops_1.get("t_dg", 0)
+    t3 = ops_3.get("t", 0) + ops_3.get("t_dg", 0)
+    assert t3 < t1

@@ -252,28 +252,24 @@ def custom_control(*func, **cusc_kwargs):
             if not jit_eqn.params["jaxpr"].ctrl_jaspr:
                 # Trace the controlled version
 
-                # Make sure the inv keyword argument is treated as a static argument
-                # (this is important for the interaction with custom_inverse)
-                if "inv" in kwargs:
-                    custom_inversion = True
-                    custom_inv_value = kwargs["inv"]
-                    del kwargs["inv"]
-                else:
-                    custom_inversion = False
+                # Extract all static_argnames (including "inv") from kwargs before
+                # calling make_jaspr, which only forwards static_argnums to JAX.
+                dynamic_kwargs = dict(kwargs)
+                static_kwargs = {
+                    name: dynamic_kwargs.pop(name) for name in new_static_argnames if name in dynamic_kwargs
+                }
 
                 def ammended_func(*ammended_args, **kwargs):
                     new_kwargs = dict(kwargs)
+                    new_kwargs.update(static_kwargs)
                     new_kwargs["ctrl"] = ammended_args[0]
                     args = ammended_args[1:]
-                    if custom_inversion:
-                        return qashed_func(*args, inv=custom_inv_value, **new_kwargs)
-                    else:
-                        return qashed_func(*args, **new_kwargs)
+                    return qashed_func(*args, **new_kwargs)
 
                 ctrl_aval = AbstractQubit()
                 ammended_args = [ctrl_aval] + list(args)
 
-                controlled_jaspr = make_jaspr(ammended_func, **cusc_kwargs)(*ammended_args, **kwargs)
+                controlled_jaspr = make_jaspr(ammended_func, **cusc_kwargs)(*ammended_args, **dynamic_kwargs)
 
                 # Store controlled version
                 jit_eqn.params["jaxpr"].ctrl_jaspr = controlled_jaspr

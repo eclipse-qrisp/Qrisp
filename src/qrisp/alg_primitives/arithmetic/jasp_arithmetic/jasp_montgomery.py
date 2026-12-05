@@ -18,6 +18,8 @@
 
 from collections.abc import Callable
 
+from functools import partial
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -25,11 +27,11 @@ from jax import Array, lax
 
 from qrisp.alg_primitives.arithmetic.adders import gidney_adder
 from qrisp.core import QuantumArray, cx, swap, x
-from qrisp.environments import control, custom_control, invert
-from qrisp.jasp import DynamicQubitArray, check_for_tracing_mode, jlen, jrange, q_cond
+from qrisp.environments import conjugate, control, custom_control, invert
+from qrisp.jasp import DynamicQubitArray, check_for_tracing_mode, jlen, jrange, q_cond, q_switch
 from qrisp.qtypes import QuantumBool, QuantumFloat, QuantumModulus
 
-from .jasp_bigintiger import BigInteger, _bi_modinv_pow2
+from .jasp_bigintiger import BigInteger, _add_with_carry, _bi_modinv_pow2, _sub_with_borrow
 from .jasp_mod_tools import (
     _ALL_ONES_64,
     _LIMB_BITS,
@@ -272,6 +274,100 @@ def _partial_product_table(X: BigInteger | Array, N: BigInteger | Array, n: Arra
     return table
 
 
+def _mod_add(a: BigInteger | Array, b: BigInteger | Array, modulus: BigInteger | Array) -> BigInteger | Array:
+    """Return ``(a + b) mod modulus`` for reduced operands ``a, b < modulus``."""
+    if isinstance(a, BigInteger):
+        s_digits, carry = _add_with_carry(a.digits, b.digits)
+        diff_digits, borrow = _sub_with_borrow(s_digits, modulus.digits)
+        need_sub = (carry != jnp.uint32(0)) | (borrow == jnp.uint32(0))
+        return BigInteger(jnp.where(need_sub, diff_digits, s_digits))
+    s = a + b
+    return jnp.where(s >= modulus, s - modulus, s)
+
+
+@partial(jax.jit, static_argnums=(3,))
+def _windowed_partial_product_table(X: BigInteger | Array, N: BigInteger | Array, n: Array, window_size: int) -> Array:
+    """Return the table ``(u * X * 2**(k * w)) mod N`` for windows ``k`` and entries ``u in [0, 2**w)``.
+
+    Built using modular additions only (no multiplications or divisions after the
+    initial reduction ``X % N``).
+
+    Parameters
+    ----------
+    X : BigInteger or Array
+        The classical factor (already Montgomery-encoded).
+    N : BigInteger or Array
+        The odd modulus.
+    n : Array
+        The number of qubits of the quantum multiplicand.
+    window_size : int
+        Static window width ``w >= 2``.
+
+    Returns
+    -------
+    Array
+        Shape ``(max_windows, 2**w, width)`` for a BigInteger ``X``, or
+        ``(max_windows, 2**w)`` otherwise.
+
+    """
+    num_entries = 1 << window_size
+    half_entry = num_entries >> 1
+    num_windows = (n + window_size - 1) // window_size
+
+    if isinstance(X, BigInteger):
+        modulus = N
+        width = X.digits.shape[0]
+        max_windows = -(-(_LIMB_BITS * width) // window_size)
+        table = jnp.zeros((max_windows, num_entries, width), dtype=X.digits.dtype)
+        first = X % N
+        zero_acc: BigInteger | Array = BigInteger(jnp.zeros_like(X.digits))
+    else:
+        modulus = _low_64_bits(N)
+        max_windows = -(-64 // window_size)
+        table = jnp.zeros((max_windows, num_entries), dtype=jnp.int64)
+        first = _jax_mod(X, modulus)
+        zero_acc = jnp.uint64(0)
+
+    def fill_window(k: Array, carry: tuple) -> tuple:
+        table, base = carry
+
+        def fill_entry(u: Array, entry_carry: tuple) -> tuple:
+            tbl, acc = entry_carry
+            acc = _mod_add(acc, base, modulus)
+            if isinstance(acc, BigInteger):
+                tbl = tbl.at[k, u].set(acc.digits)
+            else:
+                tbl = tbl.at[k, u].set(acc.astype(jnp.int64))
+            return tbl, acc
+
+        table, _ = lax.fori_loop(1, num_entries, fill_entry, (table, zero_acc))
+        # Entry 2**(w-1) holds (2**(w-1) * base) mod N, so doubling it gives (2**w * base) mod N.
+        half_val: BigInteger | Array = (
+            BigInteger(table[k, half_entry])
+            if isinstance(base, BigInteger)
+            else table[k, half_entry].astype(jnp.uint64)
+        )
+        next_base = _mod_add(half_val, half_val, modulus)
+        return table, next_base
+
+    table, _ = lax.fori_loop(0, num_windows, fill_window, (table, first))
+    return table
+
+
+def _load_classical_constant(val: int | BigInteger | Array, target: QuantumFloat | DynamicQubitArray) -> None:
+    """XOR the low ``len(target)`` bits of classical ``val`` into ``target``."""
+    if check_for_tracing_mode():
+        for b in jrange(jlen(target)):
+            bit = jnp.bool_(val.get_bit(b)) if isinstance(val, BigInteger) else jnp.bool_((val >> b) & 1)
+            with control(bit):
+                x(target[b])
+    else:
+        int_val = val() if isinstance(val, BigInteger) else int(val)
+        for b in range(len(target)):
+            if (int_val >> b) & 1:
+                x(target[b])
+
+
 def _montgomery_radix(X: int | BigInteger, m: int) -> int | BigInteger:
     """Build the Montgomery radix R = 2^m, matching X's limb width if X is a BigInteger."""
     if isinstance(X, BigInteger):
@@ -287,6 +383,7 @@ def cq_montgomery_multiply(
     inpl_adder: Callable = gidney_adder,
     x_is_montgomery: bool = False,
     res: QuantumFloat | None = None,
+    window_size: int = 1,
 ) -> QuantumFloat:
     """Montgomery product of a classical X and a QuantumFloat y: X*y*R^{-1} mod N.
 
@@ -294,9 +391,12 @@ def cq_montgomery_multiply(
     -------
     - If needed, Montgomery-encode X using R = 2^m.
     - Accumulate reduced partial products (X*2^j mod N) into wqf = aux || res.
+      When ``window_size > 1``, groups ``window_size`` qubits of ``y`` at a time
+      and loads the windowed partial product via ``q_switch(..., method="tree")``
+      into a temporary register before performing a single uncontrolled addition.
     - Apply q_montgomery_reduction(wqf, N, m).
-    - Uncompute aux (size m+1) by adding ((X*2^j mod N) * N^{-1} mod 2^{m+1})
-      controlled by y_j, with invert().
+    - Uncompute aux (size m+1) by subtracting the corresponding Montgomery
+      quotient contributions modulo 2^{m+1}.
 
     Important
     ---------
@@ -322,6 +422,9 @@ def cq_montgomery_multiply(
         If the classical X is already in Montgomery form. Defaults to False.
     res : QuantumFloat or None
         Optional target result register (n qubits). Allocated if None.
+    window_size : int
+        Number of qubits of ``y`` grouped per QROM table lookup (1D windowing).
+        Defaults to 1 (standard single-qubit controlled additions).
 
     Returns
     -------
@@ -345,6 +448,9 @@ def cq_montgomery_multiply(
     55
 
     """
+    if window_size < 1:
+        raise ValueError(f"window_size must be at least 1, got {window_size}.")
+
     # Build R = 2^m with width matching X if BigInteger
     R = _montgomery_radix(X, m)
 
@@ -367,6 +473,54 @@ def cq_montgomery_multiply(
         res = QuantumModulus(N)
     aux = QuantumFloat(m + 1)
     wqf = aux[:] + res[:]
+
+    if window_size > 1:
+        num_windows = (n + window_size - 1) // window_size
+        w_table = _windowed_partial_product_table(X, N, n, window_size) if tracing else None
+
+        def window_partial_product(k: int | Array, u: int | Array) -> int | BigInteger | Array:
+            if w_table is None:
+                return ((u * X) << (k * window_size)) % N
+            return BigInteger(w_table[k, u]) if isinstance(X, BigInteger) else w_table[k, u]
+
+        def window_aux_constant(k: int | Array, u: int | Array) -> int | BigInteger | Array:
+            inverse_64, inverse = aux_inverses
+            if not tracing:
+                return window_partial_product(k, u) * inverse
+            return _aux_constant(window_partial_product(k, u), inverse_64, inverse, m + 1)
+
+        # Multiplication: accumulate reduced windowed partial products via QROM lookup
+        buf = QuantumFloat(jlen(res))
+        for k in xrange(num_windows):
+            s = k * window_size
+            e = jnp.minimum(s + window_size, n) if tracing else min(s + window_size, n)
+
+            def load_prod(u: int | Array, target: QuantumFloat, k: int | Array = k) -> None:
+                _load_classical_constant(window_partial_product(k, u), target)
+
+            with conjugate(q_switch)(y[s:e], load_prod, buf, method="tree"):
+                inpl_adder(buf, wqf)
+        buf.delete()
+
+        # Reduction
+        q_montgomery_reduction(wqf, N, m, inpl_adder=inpl_adder)
+
+        # Uncompute aux via windowed QROM lookup
+        buf_aux = QuantumFloat(m + 1)
+        for k in xrange(num_windows):
+            s = k * window_size
+            e = jnp.minimum(s + window_size, n) if tracing else min(s + window_size, n)
+
+            def load_aux(u: int | Array, target: QuantumFloat, k: int | Array = k) -> None:
+                _load_classical_constant(window_aux_constant(k, u), target)
+
+            with conjugate(q_switch)(y[s:e], load_aux, buf_aux, method="tree"):
+                with invert():
+                    inpl_adder(buf_aux, aux[:])
+        buf_aux.delete()
+
+        aux.delete()
+        return res
 
     # The reduced partial products X*2^j mod N. Under tracing they are computed
     # once, by doubling, into a table indexed by j: the loops below run backwards
@@ -431,7 +585,7 @@ def cq_montgomery_multiply(
     return res
 
 
-@custom_control
+@custom_control(static_argnames=("window_size",))
 def cq_montgomery_multiply_inplace(
     X: int | BigInteger,
     y: QuantumFloat,
@@ -441,6 +595,8 @@ def cq_montgomery_multiply_inplace(
     x_is_montgomery: bool = False,
     ctrl: QuantumBool | None = None,
     X_inverse: int | BigInteger | Array | None = None,
+    *,
+    window_size: int = 1,
 ) -> None:
     """Montgomery product of a classical X and a QuantumFloat y, in-place on y.
 
@@ -468,8 +624,14 @@ def cq_montgomery_multiply_inplace(
         The inverse of X modulo N, in standard representation. The uncomputation
         multiplies by it, and computes it with ``modinv`` if it is not given, which
         is the most expensive classical step of the multiplication.
+    window_size : int
+        Number of qubits of ``y`` grouped per QROM table lookup (1D windowing).
+        Defaults to 1.
 
     """
+    if window_size < 1:
+        raise ValueError(f"window_size must be at least 1, got {window_size}.")
+
     with control(X != 1):
         tmp = QuantumFloat(y.size)
 
@@ -480,7 +642,7 @@ def cq_montgomery_multiply_inplace(
                     swap(tmp[i], y[i])
             x(ctrl)
 
-        cq_montgomery_multiply(X, y, N, m, inpl_adder, x_is_montgomery, tmp)
+        cq_montgomery_multiply(X, y, N, m, inpl_adder, x_is_montgomery, tmp, window_size=window_size)
 
         inverse = X_inverse
         if inverse is None:
@@ -496,7 +658,7 @@ def cq_montgomery_multiply_inplace(
             x(ctrl)
 
         with invert():
-            cq_montgomery_multiply(inverse, tmp, N, m, inpl_adder, False, y)
+            cq_montgomery_multiply(inverse, tmp, N, m, inpl_adder, False, y, window_size=window_size)
 
         if ctrl is not None:
             with control(ctrl, invert=False):
