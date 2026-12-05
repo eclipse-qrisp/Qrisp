@@ -612,24 +612,31 @@ def smallest_power_of_two(n: int | BigInteger | Array) -> int | Array:
     raise TypeError(f"smallest_power_of_two expects int, BigInteger, or traced JAX scalar, got {type(n).__name__}")
 
 
-def best_montgomery_shift(n: int | BigInteger | Array, N: int | BigInteger | Array | None = None) -> int | Array:
+def best_montgomery_shift(
+    n: int | BigInteger | Array, N: int | BigInteger | Array | None = None, window_size: int = 1
+) -> int | Array:
     """Minimal auxiliary exponent m for Montgomery reduction.
 
+    When ``window_size > 1``, ``n`` qubits are grouped into
+    ``k = ceil(n / window_size)`` windows (one reduced partial product per
+    window), so ``k`` replaces ``n`` in the bound below.
+
     If N is provided (classical integer, possibly JAX-traced), use the tighter bound
-    derived from t < n·(N-1):
-        m = ceil( log2( ceil( n·(N-1)/N ) ) )
+    derived from t < k·(N-1):
+        m = ceil( log2( ceil( k·(N-1)/N ) ) )
     Otherwise, fall back to the paper's simpler choice:
-        m = ceil(log2(n))
+        m = ceil(log2(k))
 
     Parameters
     ----------
     n : int, BigInteger or Array
-        Number of partial products summed by the reduction. For the multiplication
-        of a quantum register by a classical factor, this is the number of qubits
-        of the register, not the value of the factor. May be a traced JAX scalar.
+        Number of qubits of the quantum multiplicand (or number of partial
+        products when ``window_size=1``). May be a traced JAX scalar.
     N : int, BigInteger or Array, optional
         Odd modulus, possibly a traced JAX scalar. If None or a BigInteger,
-        falls back to ceil(log2(n)).
+        falls back to ceil(log2(k)).
+    window_size : int, optional
+        Number of qubits grouped per window (1D windowing). Defaults to 1.
 
     Returns
     -------
@@ -642,16 +649,30 @@ def best_montgomery_shift(n: int | BigInteger | Array, N: int | BigInteger | Arr
     4
     >>> best_montgomery_shift(10)
     4
+    >>> best_montgomery_shift(10, 97, window_size=3)
+    2
 
     """
-    # Fallback (no modulus or unsupported BigInteger modulus): ceil(log2 n)
+    if window_size < 1:
+        raise ValueError(f"window_size must be at least 1, got {window_size}.")
+
+    num_terms = (n + window_size - 1) // window_size if window_size > 1 else n
+
+    # Fallback (no modulus or unsupported BigInteger modulus): ceil(log2 num_terms)
     if (N is None) or isinstance(N, BigInteger):
-        return smallest_power_of_two(n)
+        shift = smallest_power_of_two(num_terms)
+    elif check_for_tracing_mode():
+        # ceil(k·(N-1)/N) equals k - floor(k/N). Computing k·(N-1) instead would
+        # overflow int64 for traced moduli larger than about 2^63 / k.
+        kj = jnp.asarray(num_terms)
+        shift = smallest_power_of_two(kj - kj // jnp.asarray(N))
+    else:
+        shift = smallest_power_of_two(num_terms - num_terms // N)
 
-    # ceil(n·(N-1)/N) equals n - floor(n/N). Computing n·(N-1) instead would
-    # overflow int64 for traced moduli larger than about 2^63 / n.
-    if check_for_tracing_mode():
-        nj = jnp.asarray(n)
-        return smallest_power_of_two(nj - nj // jnp.asarray(N))
+    if window_size > 1:
+        # q_montgomery_reduction requires m >= 1 even when window_size >= n (num_terms == 1)
+        if check_for_tracing_mode() or isinstance(shift, Array):
+            return jnp.maximum(shift, jnp.int64(1))
+        return max(shift, 1)
 
-    return smallest_power_of_two(n - n // N)
+    return shift
