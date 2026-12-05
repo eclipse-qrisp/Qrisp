@@ -1102,6 +1102,25 @@ Development
 * Added ``AGENTS.md`` to ``.gitignore`` so that developers can keep their own
   agent conventions locally without committing them.
 
+* Prepared the documentation for hosting one build per released version plus
+  the development version. Every page now states the Qrisp version it was
+  built from, in its title, its footer and its metadata; the version is read
+  from ``pyproject.toml``. A build with ``QRISP_DOCS_VERSION`` set adds a
+  version switcher and a banner on every version other than the stable
+  release, and uses ``https://qrisp.eu/en/<version>/`` as its base URL. The
+  notebook download link is now relative, and the links to tutorials in the
+  ``.rst`` pages and docstrings are internal references, so they stay within
+  the version they belong to. The sitemap no longer lists malformed URLs.
+  The new ``documentation/build_versions.py`` (``make versions``) builds every
+  version listed in ``documentation/versions/versions.toml``, each release from
+  its git tag with the dependencies pinned as of its release, and assembles
+  the website, including redirects from the former locations of the pages.
+  The workflow ``docs_site.yml`` builds the website on every push to ``main``
+  and uploads it as an artifact, and the Development Guide describes how to
+  add a release to it. Every documented function, class and method added after
+  0.3 is now labeled with the release that added it, determined from the source
+  code of the releases (`Issue #818 <https://github.com/eclipse-qrisp/Qrisp/issues/818>`_).
+
 Dependency Upgrades
 -------------------
 
