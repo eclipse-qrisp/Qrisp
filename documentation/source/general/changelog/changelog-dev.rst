@@ -225,7 +225,8 @@ Improvements
   ``cq_montgomery_multiply``, ``cq_montgomery_multiply_inplace``, and
   ``best_montgomery_shift`` now accept an optional ``window_size`` parameter
   (default ``1``) that groups qubits via :func:`q_switch <qrisp.q_switch>`
-  table lookups, reducing T-gate counts for large modular multiplications.
+  table lookups, reducing T-gate counts for large modular multiplications
+  (`PR #1075 <https://github.com/eclipse-qrisp/Qrisp/pull/1075>`_).
 
 Other New Features
 ------------------
