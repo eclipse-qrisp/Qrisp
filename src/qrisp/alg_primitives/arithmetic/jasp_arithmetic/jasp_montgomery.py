@@ -17,7 +17,6 @@
 """Implements Jasp-traceable Montgomery reduction and multiplication (Rines & Chuang, 2018)."""
 
 from collections.abc import Callable
-
 from functools import partial
 
 import jax
