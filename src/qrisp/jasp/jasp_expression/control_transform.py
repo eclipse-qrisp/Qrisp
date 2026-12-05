@@ -43,7 +43,7 @@ class ControlledJaspr(Jaspr):
     __slots__ = ("base_jaspr", "ctrl_state")
 
     def __init__(self, base_jaspr: Jaspr, ctrl_state: str, stop_recursion: bool = False) -> None:
-
+        """Initialize a controlled Jaspr for *base_jaspr* with control state *ctrl_state*."""
         if base_jaspr._ctrl_error is not None:
             raise VariantBindingError(*base_jaspr._ctrl_error)
 
@@ -66,7 +66,7 @@ class ControlledJaspr(Jaspr):
                 self._inv_error = exc.args
 
     def control(self, num_ctrl: int, ctrl_state: int | str = -1) -> "ControlledJaspr":
-
+        """Return a ControlledJaspr with *num_ctrl* additional controls in state *ctrl_state*."""
         if isinstance(ctrl_state, int):
             if ctrl_state < 0:
                 ctrl_state += 2**num_ctrl
@@ -78,6 +78,7 @@ class ControlledJaspr(Jaspr):
         return ControlledJaspr.from_cache(self.base_jaspr, ctrl_state + self.ctrl_state)
 
     def inverse(self) -> "ControlledJaspr":
+        """Return the inverted ControlledJaspr."""
         if self._inv_error is not None:
             raise VariantBindingError(*self._inv_error)
         return ControlledJaspr.from_cache(self.base_jaspr.inverse(), self.ctrl_state)
@@ -86,6 +87,7 @@ class ControlledJaspr(Jaspr):
     @classmethod
     @qrisp_lru_compilation_cache
     def from_cache(cls, base_jaspr: Jaspr, ctrl_state: str) -> "ControlledJaspr":
+        """Return a cached ControlledJaspr for *base_jaspr* and *ctrl_state*."""
         return ControlledJaspr(base_jaspr, ctrl_state)
 
 
@@ -93,18 +95,19 @@ control_var_count = np.zeros(1)
 
 
 def control_eqn(eqn: JaxprEqn, ctrl_qubit_var: Var) -> JaxprEqn:
-    """Receives and equation that describes either an operation or a pjit primitive
-    and returns an equation that describes the inverse.
+    """Return a controlled version of a quantum gate or sub-jaxpr equation.
 
     Parameters
     ----------
-    eqn : jax.core.JaxprEqn
-        The equation to be inverted.
+    eqn : jax.extend.core.JaxprEqn
+        The equation to control.
+    ctrl_qubit_var : jax.extend.core.Var
+        The control qubit variable to prepend.
 
     Returns
     -------
-    inverted_eqn
-        The equation with inverted operation.
+    jax.extend.core.JaxprEqn
+        The controlled equation.
 
     """
     from qrisp.jasp import AbstractQuantumState, Jaspr
@@ -223,9 +226,7 @@ def control_eqn(eqn: JaxprEqn, ctrl_qubit_var: Var) -> JaxprEqn:
 # LRU cache controlled by QRISP_COMPILATION_CACHE_SIZE env var
 @qrisp_lru_compilation_cache
 def control_jaspr(jaspr: Jaspr, uncontrolled_indices: tuple[int, ...] = ()) -> Jaspr:
-    """Takes a Jaspr and returns a Jaspr that has an additional Qubit argument
-    (located behind the QuantumState argument). The returned Jaspr is
-    controlled on that Qubit argument.
+    """Return a Jaspr controlled on an additional leading Qubit argument.
 
     Parameters
     ----------
@@ -315,6 +316,7 @@ def multi_control_jaspr(jaspr: Jaspr, num_ctrl: int, ctrl_state: str) -> Jaspr:
 
 
 def exec_multi_controlled_jaspr(jaspr: Jaspr, num_ctrls: int, ctrl_state: str) -> Callable:
+    """Return an executor callable that applies *jaspr* controlled on *num_ctrls* qubits."""
 
     def multi_controlled_jaspr_executor(*args):
 

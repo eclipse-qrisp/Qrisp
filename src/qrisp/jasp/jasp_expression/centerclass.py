@@ -1545,9 +1545,7 @@ def make_jaspr(
 
 
 def check_aval_equivalence(invars_1: list[Var], invars_2: list[Var]) -> bool:
-    """Return True if both signatures have the same length and every paired
-    invar has the same abstract value.
-    """
+    """Return True if both signatures have the same length and matching abstract values."""
     if len(invars_1) != len(invars_2):
         return False
     return all(v1.aval == v2.aval for v1, v2 in zip(invars_1, invars_2))

@@ -104,7 +104,7 @@ def invert_eqn(eqn: JaxprEqn) -> JaxprEqn:
 
 # LRU cache controlled by QRISP_COMPILATION_CACHE_SIZE env var
 @qrisp_lru_compilation_cache
-def invert_jaspr(jaspr: "Jaspr") -> "Jaspr":
+def invert_jaspr(jaspr: "Jaspr") -> "Jaspr":  # noqa: PLR0915
     """Takes a Jaspr and returns a Jaspr, which performs the inverted quantum operation
 
     Parameters
@@ -232,8 +232,7 @@ def invert_jaspr(jaspr: "Jaspr") -> "Jaspr":
 
 
 def invert_loop_body(jaxpr: ClosedJaxpr) -> "Jaspr":
-    # This function treats the loop body
-
+    """Invert a jrange while-loop body by reversing its index update and quantum gates."""
     # This list will contain the equations with the loop index decrementation
     new_eqn_list = list(jaxpr.eqns)
 
@@ -306,7 +305,7 @@ def invert_loop_body(jaxpr: ClosedJaxpr) -> "Jaspr":
 
 # This function performs the above mentioned step 2 to treat the loop primitive.
 def invert_loop_eqn(eqn: JaxprEqn) -> JaxprEqn:
-
+    """Invert a jrange while-loop equation by reversing its bounds, condition, and body."""
     # Process the loop body
     body_jaxpr = eqn.params["body_jaxpr"]
     inv_loop_body = invert_loop_body(body_jaxpr)
