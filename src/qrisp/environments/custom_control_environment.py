@@ -155,8 +155,10 @@ def custom_control(*func, **cusc_kwargs):
     # Qache the function (in non-traced mode, this has no effect)
 
     # Make sure the inv keyword argument is treated as a static argument
-    new_static_argnames = list(cusc_kwargs.get("static_argnames", []))
-    new_static_argnames.append("inv")
+    raw_static = cusc_kwargs.get("static_argnames", ())
+    new_static_argnames = [raw_static] if isinstance(raw_static, str) else list(raw_static)
+    if "inv" not in new_static_argnames:
+        new_static_argnames.append("inv")
 
     qache_kwargs = dict(cusc_kwargs)
     qache_kwargs["static_argnames"] = new_static_argnames

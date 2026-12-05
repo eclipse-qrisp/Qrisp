@@ -57,3 +57,42 @@ def test_custom_control():
     jaspr = make_jaspr(test_f)()
 
     assert jaspr() == 2
+
+
+def test_custom_control_static_argnames():
+    """Verify static_argnames stay concrete when tracing the controlled jaspr."""
+
+    @custom_control(static_argnames=("n_flips",))
+    def toggle_bits(qv, ctrl=None, *, n_flips=1):
+        # Python control flow requires n_flips to remain concrete (non-traced)
+        if n_flips < 1:
+            raise ValueError("n_flips must be positive")
+        for i in range(n_flips):
+            if ctrl is not None:
+                cx(ctrl, qv[i])
+            else:
+                x(qv[i])
+
+    @custom_control(static_argnames="n_flips")
+    def toggle_bits_str(qv, ctrl=None, *, n_flips=1):
+        for i in range(n_flips):
+            if ctrl is not None:
+                cx(ctrl, qv[i])
+            else:
+                x(qv[i])
+
+    @boolean_simulation
+    def run(ctrl_val):
+        ctrl = QuantumBool()
+        ctrl[:] = ctrl_val
+        qv1 = QuantumFloat(3)
+        qv2 = QuantumFloat(3)
+        with control(ctrl):
+            toggle_bits(qv1, n_flips=2)
+            toggle_bits_str(qv2, n_flips=3)
+        r1, r2 = measure(qv1), measure(qv2)
+        measure(ctrl)
+        return r1, r2
+
+    assert tuple(int(v) for v in run(True)) == (0b011, 0b111)
+    assert tuple(int(v) for v in run(False)) == (0, 0)
