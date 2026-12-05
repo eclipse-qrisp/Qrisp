@@ -16,13 +16,32 @@
 
 """Tests q_switch branch selection under Jasp tracing, including tree/sequential methods and control."""
 
+import jax.numpy as jnp
+import numpy as np
+import pytest
+from jax import jit
+
+from qrisp import (
+    QuantumBool,
+    QuantumFloat,
+    boolean_simulation,
+    control,
+    h,
+    jaspify,
+    make_jaspr,
+    measure,
+    q_switch,
+    terminal_sampling,
+    x,
+)
+from qrisp.jasp import count_ops
+from qrisp.operators import Y, Z
+
 
 # classical indexed switch tests
 
 
 def test_jasp_q_switch_classical_index():
-    from qrisp import QuantumFloat, jaspify, measure, q_switch
-
     @jaspify
     def main(index_val):
 
@@ -53,8 +72,6 @@ def test_jasp_q_switch_classical_index():
 
 
 def test_jasp_q_switch_quantum_index():
-    from qrisp import QuantumFloat, jaspify, measure, q_switch
-
     @jaspify
     def main(index_val):
 
@@ -84,8 +101,6 @@ def test_jasp_q_switch_quantum_index():
 
 
 def test_jasp_q_switch_multiple_operands():
-    from qrisp import QuantumFloat, jaspify, measure, q_switch
-
     @jaspify
     def main(index_val):
 
@@ -119,11 +134,6 @@ def test_jasp_q_switch_multiple_operands():
 
 
 def test_jasp_q_switch_hamiltonian_simulation():
-    import numpy as np
-
-    from qrisp import QuantumFloat, h, q_switch, terminal_sampling
-    from qrisp.operators import Y, Z
-
     H1 = Z(0) * Z(1)
     H2 = Y(0) + Y(1)
 
@@ -156,12 +166,6 @@ def test_jasp_q_switch_hamiltonian_simulation():
 
 
 def test_jasp_q_switch_inversion():
-
-    import jax.numpy as jnp
-    from jax import jit
-
-    from qrisp import QuantumFloat, jaspify, measure, q_switch
-
     @jit
     def extract_boolean_digit(integer, digit):
         return (integer >> digit) & 1
@@ -189,8 +193,6 @@ def test_jasp_q_switch_inversion():
 
 
 def test_jasp_q_switch_function():
-    from qrisp import QuantumFloat, boolean_simulation, measure, q_switch
-
     # tree
     @boolean_simulation
     def main(num, index_size, index_val):
@@ -239,8 +241,6 @@ def test_jasp_q_switch_function():
 
 
 def test_jasp_q_switch_function_control():
-    from qrisp import QuantumFloat, boolean_simulation, control, measure, q_switch
-
     # tree
     @boolean_simulation
     def main(num, index_size, index_val, c):
@@ -297,8 +297,6 @@ def test_jasp_q_switch_function_control():
 
 
 def test_jasp_q_switch_tree_list():
-    from qrisp import QuantumFloat, boolean_simulation, measure, q_switch
-
     def branches(i, operand):
         operand += i
 
@@ -344,8 +342,6 @@ def test_jasp_q_switch_tree_list():
 
 
 def test_jasp_q_switch_tree_list_control():
-    from qrisp import QuantumFloat, boolean_simulation, control, measure, q_switch
-
     def branches(i, operand):
         operand += i
 
@@ -407,7 +403,6 @@ def test_jasp_q_switch_odd_branch_count_with_multiple_operands():
     The tree pads an odd list with an identity branch, and that branch is invoked
     with every operand, so it has to accept them.
     """
-    from qrisp import QuantumFloat, jaspify, measure, q_switch, x
 
     @jaspify
     def main(index_value):
@@ -437,7 +432,6 @@ def test_jasp_q_switch_odd_branch_count_with_multiple_operands():
 
 def test_jasp_q_switch_does_not_mutate_the_branch_list():
     """The odd-length padding branch must not be appended to the caller's list."""
-    from qrisp import QuantumFloat, jaspify, measure, q_switch
 
     def f0(x):
         x += 1
@@ -471,7 +465,6 @@ def test_jasp_q_switch_traced_branch_amount_matches_static():
     predicates. This pins that behaviour down, since resolving those predicates
     eagerly would silently change the result.
     """
-    from qrisp import QuantumFloat, jaspify, measure, q_switch
 
     def run(method, num_branches, index_value, traced):
 
@@ -512,7 +505,6 @@ def test_jasp_q_switch_tree_traces_each_branch_a_bounded_number_of_times():
     bound rather than an exact count, and that the bound does not grow with the
     number of branches.
     """
-    from qrisp import QuantumFloat, make_jaspr, q_switch, x
 
     def traces_per_branch(num_branches):
         executions = []
@@ -531,3 +523,27 @@ def test_jasp_q_switch_tree_traces_each_branch_a_bounded_number_of_times():
 
     assert all(count <= 8 for count in counts), f"branch bodies traced too often: {counts}"
     assert counts[-1] <= counts[0], f"tracing cost per branch grows with branch count: {counts}"
+
+
+@pytest.mark.parametrize("n", [2, 3, 4, 5])
+@pytest.mark.parametrize("is_controlled", [False, True], ids=["uncontrolled", "controlled"])
+def test_jasp_q_switch_tree_t_count_scaling(n, is_controlled):
+    """Verify tree q_switch matches optimal unary-iteration T-count: 4(L-2) uncontrolled, 4(L-1) controlled."""
+    L = 1 << n
+
+    def circuit():
+        idx = QuantumFloat(n)
+        tgt = QuantumFloat(1)
+        if is_controlled:
+            c = QuantumBool()
+            with control(c):
+                q_switch(idx, lambda i, t: x(t[0]), tgt, method="tree")
+            c.delete()
+        else:
+            q_switch(idx, lambda i, t: x(t[0]), tgt, method="tree")
+        idx.delete()
+        tgt.delete()
+
+    ops = count_ops(meas_behavior="1")(circuit)()
+    expected = 4 * (L - 1) if is_controlled else 4 * (L - 2)
+    assert ops.get("t", 0) + ops.get("t_dg", 0) == expected
