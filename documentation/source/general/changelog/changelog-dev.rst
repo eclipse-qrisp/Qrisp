@@ -221,6 +221,11 @@ Improvements
   finding
   (`PR #1055 <https://github.com/eclipse-qrisp/Qrisp/pull/1055>`_).
 
+* **Lower T-count for** :func:`q_switch <qrisp.q_switch>`:
+  The ``"tree"`` method now uses Gidney logical AND compute/uncompute gates,
+  reducing its T-count by ~3.5x to the optimal unary-iteration bound
+  (`PR #1072 <https://github.com/eclipse-qrisp/Qrisp/pull/1072>`_).
+
 Other New Features
 ------------------
 
