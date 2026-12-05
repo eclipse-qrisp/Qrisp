@@ -136,8 +136,10 @@ def custom_inversion(*func, **cusi_kwargs):
     # Qache the function (in non-traced mode, this has no effect)
 
     # Make sure the inv keyword argument is treated as a static argument
-    new_static_argnames = list(cusi_kwargs.get("static_argnames", []))
-    new_static_argnames.append("inv")
+    raw_static = cusi_kwargs.get("static_argnames", ())
+    new_static_argnames = [raw_static] if isinstance(raw_static, str) else list(raw_static)
+    if "inv" not in new_static_argnames:
+        new_static_argnames.append("inv")
     cusi_kwargs["static_argnames"] = new_static_argnames
 
     qached_func = qache(func, **cusi_kwargs)
@@ -169,13 +171,21 @@ def custom_inversion(*func, **cusi_kwargs):
             if not jit_eqn.params["jaxpr"].inv_jaspr:
                 # Trace the inverted version
 
+                # Extract all static_argnames from kwargs before calling
+                # make_jaspr, which only forwards static_argnums to JAX.
+                dynamic_kwargs = dict(kwargs)
+                static_kwargs = {
+                    name: dynamic_kwargs.pop(name) for name in new_static_argnames if name in dynamic_kwargs
+                }
+
                 def ammended_func(*args, **kwargs):
                     new_kwargs = dict(kwargs)
+                    new_kwargs.update(static_kwargs)
                     return func(*args, inv=True, **new_kwargs)
 
-                inverted_jaspr = make_jaspr(ammended_func)(*args, **kwargs)
+                inverted_jaspr = make_jaspr(ammended_func)(*args, **dynamic_kwargs)
 
-                # Store controlled version
+                # Store inverted version
                 jit_eqn.params["jaxpr"].inv_jaspr = inverted_jaspr
                 inverted_jaspr.inv_jaspr = jit_eqn.params["jaxpr"]
 

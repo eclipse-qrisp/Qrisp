@@ -303,3 +303,71 @@ def test_double_inversion_of_gidney_mcx_round_trips():
     assert "measure" in gate_names(1), "a single inversion must uncompute via measurement"
     assert "measure" not in forward
     assert gate_names(2) == forward
+
+
+def test_custom_inversion_static_argnames():
+    """Verify static_argnames stay concrete when tracing the inverted jaspr (and stacked with custom_control)."""
+
+    @custom_inversion(static_argnames=("step",))
+    def add_step(qv, *, step=1, inv=False):
+        # Python control flow requires step to remain concrete (non-traced)
+        if step < 1:
+            raise ValueError("step must be positive")
+        for _ in range(step):
+            if inv:
+                qv -= 1
+            else:
+                qv += 1
+
+    @custom_inversion(static_argnames="step")
+    def add_step_str(qv, *, step=1, inv=False):
+        for _ in range(step):
+            if inv:
+                qv -= 1
+            else:
+                qv += 1
+
+    @custom_control(static_argnames=("step",))
+    @custom_inversion(static_argnames=("step",))
+    def ctrl_add_step(qv, ctrl=None, *, step=1, inv=False):
+        for _ in range(step):
+            if ctrl is not None:
+                with control(ctrl):
+                    if inv:
+                        qv -= 1
+                    else:
+                        qv += 1
+            elif inv:
+                qv -= 1
+            else:
+                qv += 1
+
+    @boolean_simulation
+    def run_inv():
+        qv1 = QuantumFloat(4)
+        qv2 = QuantumFloat(4)
+        add_step(qv1, step=5)
+        with invert():
+            add_step(qv1, step=2)
+        add_step_str(qv2, step=4)
+        with invert():
+            add_step_str(qv2, step=1)
+        return measure(qv1), measure(qv2)
+
+    assert tuple(int(v) for v in run_inv()) == (3, 3)
+
+    @boolean_simulation
+    def run_stacked(ctrl_val):
+        ctrl = QuantumBool()
+        ctrl[:] = ctrl_val
+        qv = QuantumFloat(4)
+        qv[:] = 5
+        with control(ctrl):
+            with invert():
+                ctrl_add_step(qv, step=2)
+        res = measure(qv)
+        measure(ctrl)
+        return res
+
+    assert int(run_stacked(True)) == 3
+    assert int(run_stacked(False)) == 5
