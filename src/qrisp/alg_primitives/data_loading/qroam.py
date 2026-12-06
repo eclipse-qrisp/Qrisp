@@ -219,10 +219,13 @@ def select_swap_qrom(  # noqa: PLR0913
     when the workspace has to stay alive, e.g. across a compute/uncompute block; :func:`~.qroam`
     manages it internally.
 
-    **Adjoint.** In Jasp mode the inverse is measurement-based uncomputation of all registers,
-    valid when they held $|0\rangle$ before the load
-    (`Berry et al. <https://arxiv.org/abs/1902.02134>`_, App. C). In static mode it is the unitary
-    inverse.
+    **Adjoint.** In Jasp mode the inverse is measurement-based uncomputation of all registers
+    (`Berry et al. <https://arxiv.org/abs/1902.02134>`_, App. C). It computes its phase correction
+    from the table, so it is only valid if the registers held $|0\rangle$ before the load *and*
+    still hold the loaded values when they are erased: in between, use them only as controls (for
+    example to copy ``regs[0]`` out). Any operation that changes their computational-basis contents
+    makes the correction wrong; use the unitary inverse (static mode) or undo that operation first.
+    In static mode the inverse is always the unitary inverse.
 
     * ``k_adj="unswap"``: undo the swap network, measure all registers in the X basis, and fix the
       phase with a :func:`~.phase_lookup` over the high address bits.
@@ -230,8 +233,8 @@ def select_swap_qrom(  # noqa: PLR0913
       known classically for every address, so one :func:`~.phase_lookup` over the full address,
       split at its own $k'$, fixes the phase.
     * ``k_adj="auto"`` (default): the direct variant with $k' = k$. The load's swap network uses
-      exact 7-T Toffolis (the workspace may be used for anything before it is erased), so skipping
-      the un-swap is the cheaper choice here.
+      exact 7-T Toffolis, because the caller decides what happens between load and erase, so
+      un-swapping would cost a full 7-T network and skipping it is the cheaper choice here.
 
     **Controlled use.** The function supports :func:`custom_control <qrisp.custom_control>`:
     inside a :func:`control <qrisp.control>` environment only the SELECT (and, for the
