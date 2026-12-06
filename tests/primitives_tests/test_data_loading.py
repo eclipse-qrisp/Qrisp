@@ -332,6 +332,54 @@ def test_select_traced_qubit_list_address(engine, width, n_branches):
     assert {(as_int(k[0]), as_int(k[1])) for k in run_qrom()} == set(enumerate(EXPECTED))
 
 
+class _Incrementer:
+    """A callable object; its bound method and the object itself serve as ``branch``."""
+
+    def __init__(self, offset):
+        self.offset = offset
+
+    def add(self, i, op):
+        op += i + self.offset
+
+    def __call__(self, i, op):
+        op += i + self.offset
+
+
+@pytest.mark.parametrize("kind", ["bound_method", "callable_object", "partial"])
+def test_select_accepts_any_callable(kind):
+    # Not only plain functions: bound methods, callable objects and functools.partial, in both modes.
+    inc = _Incrementer(1)
+    branch = {
+        "bound_method": inc.add,
+        "callable_object": inc,
+        "partial": functools.partial(_Incrementer.add, inc),
+    }[kind]
+
+    def program():
+        a = QuantumFloat(2)
+        h(a)
+        t = QuantumFloat(3)
+        select(a, branch, 4, t)
+        return a, t
+
+    want = {(i, i + 1) for i in range(4)}
+    assert set(multi_measurement(list(program()))) == want
+    assert {(as_int(k[0]), as_int(k[1])) for k in terminal_sampling(program)()} == want
+
+    def controlled():
+        c = QuantumBool()
+        h(c)
+        a = QuantumFloat(2)
+        h(a)
+        t = QuantumFloat(3)
+        with control(c):
+            select(a, branch, 4, t)
+        return c, a, t
+
+    want = {(False, i, 0) for i in range(4)} | {(True, i, i + 1) for i in range(4)}
+    assert {(bool(k[0]), as_int(k[1]), as_int(k[2])) for k in terminal_sampling(controlled)()} == want
+
+
 def test_select_validation():
     with pytest.raises(ValueError, match="at least 2 qubits"):
         select(QuantumFloat(1), _increment, 3, QuantumFloat(3))

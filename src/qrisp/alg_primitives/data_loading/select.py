@@ -18,6 +18,7 @@
 
 import functools
 import operator
+import types
 from collections.abc import Callable
 
 from qrisp.alg_primitives.data_loading._utils import (
@@ -301,4 +302,12 @@ def select(
     if n_branches < 1:
         raise ValueError("Argument 'n_branches' must be positive")
     _check_size("address", _with_width(address, address_width), _index_bits(n_branches))
+    if not isinstance(branch, types.FunctionType):
+        # Qrisp passes plain functions to JAX as static data, but bound methods, functools.partial
+        # objects and other callables would become (invalid) array arguments of the cached trace.
+        callback = branch
+
+        def branch(i, *ops):
+            return callback(i, *ops)
+
     _select_operation(n_branches, engine, address_width)(address, branch, *operands)
