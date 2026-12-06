@@ -292,7 +292,7 @@ def _convert_operation_to_qiskit(  # noqa: PLR0911, PLR0912, PLR0915
             qiskit_op.name = "gphase"
             return qiskit_op
         case _:
-            if isinstance(op, ControlledOperation) and "gphase" not in op.name:
+            if isinstance(op, ControlledOperation) and op.base_operation.name != "gphase":
                 return _convert_controlled_operation_to_qiskit(op, params, param_by_symbol)
 
             if not op.definition:
@@ -526,8 +526,10 @@ def _convert_operation_from_qiskit(qiskit_op: QiskitOperation) -> Operation:
     if qiskit_op.name == "barrier":
         return Barrier(qiskit_op.num_qubits)
 
-    # Params are only converted for gates built from them, since others (e.g. UnitaryGate)
-    # can have array or complex params and are converted from their definition instead.
+    # The Qiskit gate's params are extracted in one of two ways:
+    # - If Qrisp has a constructor for the gate, they are converted and passed to it.
+    # - Otherwise the gate is converted from its definition, which already carries the params'
+    #   values; those params themselves can be arrays or complex numbers (e.g. UnitaryGate's matrix).
     if qiskit_op.name == "r":
         theta, phi = _convert_params_from_qiskit(qiskit_op.params)
         return PRXGate(theta, phi)

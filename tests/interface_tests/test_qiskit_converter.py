@@ -601,6 +601,16 @@ class TestQrispToQiskitUnitary:
 
         _assert_qrisp_qiskit_unitary_equal(qc, convert_to_qiskit(qc))
 
+    def test_renamed_controlled_gphase(self):
+        from qrisp.circuit.standard_operations import GPhaseGate
+
+        op = GPhaseGate(0.3).control(1)
+        op.name = "ctrl_phase"
+        qc = QuantumCircuit(2)
+        qc.append(op, [0, 1])
+
+        _assert_qrisp_qiskit_unitary_equal(qc, convert_to_qiskit(qc))
+
     @pytest.mark.parametrize("controlled", [False, True])
     def test_symbol_shared_with_definition(self, controlled):
         import sympy
