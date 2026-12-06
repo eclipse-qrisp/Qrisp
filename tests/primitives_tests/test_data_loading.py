@@ -621,17 +621,27 @@ def test_phase_lookup_controlled(engine):
     runner = jaspify(run)
     assert {tuple(as_int(v) for v in runner()) for _ in range(SHOTS)} == {(0, 0)}
 
-    # Once: the sign appears only in the control's |1> branch.
-    c = QuantumBool()
-    h(c)
-    a = QuantumFloat(3)
-    h(a)
-    with control(c):
-        phase_lookup(a, F, k=1, engine=engine)
-    sv = np.asarray(c.qs.statevector("array")).ravel()
-    amps = sv[np.abs(sv) > 1e-6] * 4  # 16 amplitudes of 1/4 (the simulator works in single precision)
-    assert len(amps) == 16
-    assert sorted(np.round(np.real(amps)).astype(int).tolist()) == sorted([1] * 8 + [int(v) for v in SIGNS])
+    # Once, checked per branch of the control: H on the address interferes the signs. Without the
+    # signs (control |0>) the address returns to 0; with them (control |1>) it shows the
+    # Walsh-Hadamard spectrum of (-1)^F, i.e. 1, 2, 4, 7 with probability 1/4 each. A regression that
+    # put the signs into the wrong branch, or into both, gives a different joint distribution.
+    def once():
+        c = QuantumBool()
+        h(c)
+        a = QuantumFloat(3)
+        h(a)
+        with control(c):
+            phase_lookup(a, F, k=1, engine=engine)
+        h(a)
+        return c, a
+
+    want = {(False, 0): 0.5} | {(True, i): 0.125 for i in (1, 2, 4, 7)}
+    static = multi_measurement(list(once()))
+    assert static.keys() == want.keys()
+    assert all(abs(static[k] - p) < 1e-6 for k, p in want.items())
+    jasp = {(bool(k[0]), as_int(k[1])): p for k, p in terminal_sampling(once)().items()}
+    assert jasp.keys() == want.keys()
+    assert all(abs(jasp[k] - p) < 1e-6 for k, p in want.items())
 
 
 def test_phase_lookup_validation():
