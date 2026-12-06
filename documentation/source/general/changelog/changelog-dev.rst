@@ -109,7 +109,7 @@ New Features
   (`PR #1078 <https://github.com/eclipse-qrisp/Qrisp/pull/1078>`_):
 
   * :func:`~qrisp.alg_primitives.data_loading.select`: SELECT by unary iteration with Gidney elbows
-    (:math:`4(L-2)` T, about 2.5 times fewer than a :func:`~qrisp.q_switch`
+    (:math:`4(L-2)` T for a power-of-two :math:`L`, about 2.5 times fewer than a :func:`~qrisp.q_switch`
     tree) or by a ``q_switch`` tree.
   * :func:`~qrisp.alg_primitives.data_loading.qrom`: QROM for 1D tables or 2D tables with several
     targets; its inverse is measurement-based uncomputation with a

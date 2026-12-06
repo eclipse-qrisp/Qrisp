@@ -194,7 +194,8 @@ def select(
       (`Babbush et al. <https://arxiv.org/abs/1805.03662>`_, Fig. 7). The index is walked as a
       binary tree whose inner nodes are elbows computed from $|0\rangle$
       (`Gidney <https://arxiv.org/abs/1709.06648>`_); moving between siblings costs one CNOT. For
-      a power-of-two $L$ this needs $L-2$ elbows, i.e. $4(L-2)$ T gates. In Jasp mode the elbow
+      a power-of-two $L$ this needs $L-2$ elbows, i.e. $4(L-2)$ T gates (for other $L$ at most
+      $4(2^{\lceil \log_2 L \rceil} - 2)$, the cost of the full tree). In Jasp mode the elbow
       uncomputations are measurement based (0 T); in static mode they are unitary. The recursion
       runs in Python, so ``branch`` receives a plain ``int`` and the program grows linearly in $L$.
     * ``engine="tree"``: :func:`q_switch <qrisp.q_switch>` with ``method="tree"``
@@ -210,7 +211,8 @@ def select(
 
     **Controlled use.** The function supports :func:`custom_control <qrisp.custom_control>`.
     Inside a :func:`control <qrisp.control>` environment the control qubit becomes the root of the
-    unary iteration, which costs a single extra elbow ($4(L-1)$ instead of $4(L-2)$ T gates),
+    unary iteration, which costs a single extra elbow (4 T; $4(L-1)$ instead of $4(L-2)$ T gates
+    for a power-of-two $L$),
     instead of controlling every gate.
 
     Parameters

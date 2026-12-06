@@ -424,6 +424,26 @@ def test_qrom_t_count(L):
         assert tree > 2 * t_count(ops)
 
 
+@pytest.mark.parametrize("L", [3, 5, 6, 9])
+def test_qrom_t_count_other_table_sizes(L):
+    # For a table length that is not a power of two, unary iteration costs more than 4(L - 2) but never
+    # more than the full tree of the next power of two; a control adds exactly one elbow (4 T).
+    n = (L - 1).bit_length()
+
+    def uncontrolled():
+        qrom(QuantumFloat(n), QuantumFloat(4), [1] * L)
+
+    def controlled():
+        c = QuantumBool()
+        a, t = QuantumFloat(n), QuantumFloat(4)
+        with control(c):
+            qrom(a, t, [1] * L)
+
+    t_unc = t_of(uncontrolled)
+    assert 4 * (L - 2) <= t_unc <= 4 * (2**n - 2)
+    assert t_of(controlled) == t_unc + 4
+
+
 def test_qrom_mbu_adjoint_is_cheaper_than_reload():
     L = 32
     data = tuple(int(v) for v in np.random.default_rng(3).integers(1, 16, L))

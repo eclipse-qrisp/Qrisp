@@ -296,8 +296,9 @@ def qrom(  # noqa: PLR0913
 
     The SELECT is :func:`~.select`: with ``engine="elbow"`` (default) this is unary iteration with
     Gidney elbows (`Babbush et al. <https://arxiv.org/abs/1805.03662>`_), $4(L-2)$ T gates for a
-    power-of-two $L$; with ``engine="tree"`` it is a :func:`q_switch <qrisp.q_switch>` tree, about
-    2.5 times the T count but with a compact Jasp program. For fewer T gates at the price of
+    power-of-two $L$ (at most $4(2^{\lceil \log_2 L \rceil} - 2)$ otherwise); with ``engine="tree"``
+    it is a :func:`q_switch <qrisp.q_switch>` tree, about 2.5 times the T count but with a compact
+    Jasp program. For fewer T gates at the price of
     $2^k$ temporary registers, see :func:`~.qroam`.
 
     **Adjoint.** With ``uncompute="mbu"`` (default), the inverse (e.g. inside

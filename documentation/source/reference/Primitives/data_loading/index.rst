@@ -63,8 +63,8 @@ Conventions
   accept ``uncompute="unitary"`` for the other cases.
 * **Controlled use.** Every primitive implements :func:`~qrisp.custom_control`. Inside a
   :func:`~qrisp.control` environment only the parts that matter are controlled: the SELECT of a QROM
-  starts its unary iteration at the control qubit (one extra elbow, so a controlled
-  :func:`qrom` costs $4(L-1)$ instead of $4(L-2)$ T gates), and measurement-based inverses keep
+  starts its unary iteration at the control qubit (one extra elbow, 4 T: for a power-of-two $L$ a
+  controlled :func:`qrom` costs $4(L-1)$ instead of $4(L-2)$ T gates), and measurement-based inverses keep
   their measurements uncontrolled. Inside a block-encoding walk or a phase estimation, where
   everything is controlled, this is far cheaper than controlling every gate. Controlling every
   gate would also be wrong in Jasp mode: measurement-based uncomputation must not be controlled.
@@ -79,6 +79,12 @@ as a relative-phase Toffoli. Controlled swaps use relative-phase Toffolis wherev
 network is undone later (the phase cancels exactly), and exact ones where it is not: the load of
 :func:`select_swap_qrom`, which the caller may follow with anything.
 
+The exact counts assume power-of-two table sizes ($L$, and $\lceil L/2^k \rceil$ for the
+SelectSwap rows), an address of exactly $\lceil \log_2 L \rceil$ qubits, and no control. For other
+sizes the unary iteration costs more, but never more than the full tree of the next power of two,
+$4(2^{\lceil \log_2 L \rceil} - 2)$ T. A control adds one elbow (4 T); surplus address bits add one
+elbow plus a multi-controlled X over the surplus bits, computed and uncomputed.
+
 .. list-table::
    :header-rows: 1
    :widths: 30 34 36
@@ -87,7 +93,7 @@ network is undone later (the phase cancels exactly), and exact ones where it is 
      - T count of a load
      - Qubits
    * - :func:`qrom`, ``engine="elbow"``
-     - $4(L-2)$ ($L - 2$ elbows)
+     - $4(L-2)$ ($L - 2$ elbows) for a power-of-two $L$
      - about $\log_2 L$ clean ancillas
    * - :func:`qrom`, ``engine="tree"``
      - about 2.5 times the T count of ``"elbow"``
