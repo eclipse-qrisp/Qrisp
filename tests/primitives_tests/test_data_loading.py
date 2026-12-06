@@ -306,6 +306,32 @@ def test_select_controlled_by_its_own_address_qubit(engine):
     assert {(as_int(k[0]), as_int(k[1])) for k in terminal_sampling(qrom_program)()} == want
 
 
+@pytest.mark.parametrize(("engine", "width", "n_branches"), grid([(2, 4), (1, 2), (3, 4)], [(2, 4), (1, 2), (3, 4)]))
+def test_select_traced_qubit_list_address(engine, width, n_branches):
+    # A list of traced qubits as the address. On the tree engine it is joined into a qubit array for
+    # q_switch (a single qubit takes the elbow path); (3, 4) also exercises the surplus-bit guard.
+    @terminal_sampling
+    def run():
+        a = QuantumFloat(width)
+        h(a)
+        t = QuantumFloat(3)
+        select([a[j] for j in range(width)], _increment, n_branches, t, engine=engine)
+        return a, t
+
+    want = {(i, i + 1 if i < n_branches else 0) for i in range(2**width)}
+    assert {(as_int(k[0]), as_int(k[1])) for k in run()} == want
+
+    @terminal_sampling
+    def run_qrom():
+        a = QuantumFloat(3)
+        h(a)
+        t = QuantumFloat(B)
+        qrom([a[0], a[1], a[2]], t, DATA, engine=engine)
+        return a, t
+
+    assert {(as_int(k[0]), as_int(k[1])) for k in run_qrom()} == set(enumerate(EXPECTED))
+
+
 def test_select_validation():
     with pytest.raises(ValueError, match="at least 2 qubits"):
         select(QuantumFloat(1), _increment, 3, QuantumFloat(3))

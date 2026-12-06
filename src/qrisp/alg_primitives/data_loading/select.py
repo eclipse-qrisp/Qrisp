@@ -29,6 +29,7 @@ from qrisp.alg_primitives.data_loading._utils import (
     _index_bits,
     _index_slice,
     _static_size,
+    _tracing,
     _with_width,
 )
 from qrisp.circuit import Qubit
@@ -74,8 +75,27 @@ def _unary_iterate(ctrl, index_bits, level: int, offset: int, length: int, leaf:
     anc.delete()
 
 
+def _fuse_qubits(qubits: list):
+    """Join a list of (traced) qubits into one DynamicQubitArray, as :func:`q_switch <qrisp.q_switch>` expects."""
+    from qrisp.jasp import DynamicQubitArray
+    from qrisp.jasp.primitives.abstract_quantum_register import fuse_qb_array
+
+    array = DynamicQubitArray(fuse_qb_array(qubits[0], qubits[1]))
+    for qubit in qubits[2:]:
+        array = array + qubit
+    return array
+
+
 def _select_exact(index_bits, n: int, branch: Callable, n_branches: int, operands, engine: str, ctrl) -> None:  # noqa: PLR0913, PLR0917
     """SELECT over exactly ``n`` index bits, optionally conditioned on ``ctrl``."""
+    if engine == "tree" and isinstance(index_bits, list) and _tracing():
+        # q_switch only treats a list as a quantum index if it holds static Qubits; a list of traced
+        # qubits has to become a qubit array. A single index qubit cannot be fused; for it the elbow
+        # engine is the same SELECT (no elbows, no T gates) anyway.
+        if n >= 2:  # noqa: PLR2004
+            index_bits = _fuse_qubits(index_bits)
+        else:
+            engine = "elbow"
     if n == 0:
         if ctrl is None:
             branch(0, *operands)
