@@ -45,8 +45,12 @@ Conventions
 * ``address`` is a little-endian register with at least $\lceil \log_2 L \rceil$ qubits. Wider
   registers are allowed: every address $x \geq L$ loads 0 instead of wrapping around.
 * ``address_width`` (all primitives) uses only the low ``address_width`` qubits of ``address``.
-  In Jasp mode a register's size is a tracer, so without it the width check is traced and decided
-  at run time; with it the check happens at trace time and the program is several times smaller.
+  In Jasp mode a register's size is a tracer. Without ``address_width``, whether the address has
+  surplus high bits (which must load 0) is decided at run time, so both circuit variants are
+  traced; with it, that is fixed at trace time and the program is several times smaller.
+  ``address_width`` is not validated against the register in Jasp mode: an address with fewer
+  qubits than that fails only later, with an ``IndexError`` during simulation or ``to_qc()``.
+  Static mode raises a ``ValueError`` instead.
   It also lets a window of a register act as the address, e.g. the top $k$ bits of $x$ in
   piecewise polynomial evaluation:
   ``qroam(x[-k:], [c0, c1, c2], coefficients, address_width=k)``.
