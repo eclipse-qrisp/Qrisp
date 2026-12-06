@@ -448,6 +448,12 @@ class TestQiskitToQrispRoundtrip:
         qc.append(GlobalPhaseGate(0.3), [])
         _assert_unitary_equal(qc, convert_from_qiskit(qc))
 
+    def test_global_phase_comes_first(self):
+        qc = QiskitQC(1, 1, global_phase=0.4)
+        qc.h(0)
+        qc.measure(0, 0)
+        assert [instr.op.name for instr in convert_from_qiskit(qc).data] == ["gphase", "h", "measure"]
+
     def test_global_phase_without_qubits_raises(self):
         with pytest.raises(NotImplementedError, match="no qubits"):
             convert_from_qiskit(QiskitQC(0, global_phase=0.3))

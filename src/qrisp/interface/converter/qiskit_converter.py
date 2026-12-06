@@ -63,8 +63,9 @@ except ImportError:  # Qiskit < 0.45, where such operations cannot occur
 
 GLOBAL_PHASE_TOLERANCE = 1e-10
 
-ParamBySymbol: TypeAlias = dict[Basic, Parameter]
-QiskitParam: TypeAlias = ParameterExpression | float
+# Qiskit >= 2.5 binds Parameter and ParameterExpression to Rust classes without type stubs
+ParamBySymbol: TypeAlias = dict[Basic, Parameter]  # pyright: ignore[reportInvalidTypeForm]
+QiskitParam: TypeAlias = ParameterExpression | float  # pyright: ignore[reportInvalidTypeForm]
 
 
 def convert_to_qiskit(qc: QuantumCircuit, transpile: bool = False) -> QiskitQuantumCircuit:
@@ -332,13 +333,25 @@ def convert_from_qiskit(qiskit_qc: QiskitQuantumCircuit) -> QuantumCircuit:
     to_qrisp_qubit = {qiskit_qc.qubits[i]: qc.qubits[i] for i in range(qiskit_qc.num_qubits)}
     to_qrisp_clbit = {qiskit_qc.clbits[i]: qc.clbits[i] for i in range(qiskit_qc.num_clbits)}
 
-    global_phase = _convert_param_from_qiskit(qiskit_qc.global_phase)
+    # Propagate Qiskit's global phase (stored as a circuit attribute,
+    # not an instruction).  Dropping it changes the unitary — critical
+    # for controlled operations built from gate definitions with phase.
+    # It goes first, since a global phase commutes with everything, so final measurements stay last.
+    qiskit_global_phase = qiskit_qc.global_phase
+    for instruction in qiskit_qc.data:
+        if instruction.operation.name == "global_phase":
+            qiskit_global_phase += instruction.operation.params[0]
+
+    global_phase = _convert_param_from_qiskit(qiskit_global_phase)
+    if isinstance(global_phase, Expr) or abs(global_phase) > GLOBAL_PHASE_TOLERANCE:
+        if not qc.qubits:
+            raise NotImplementedError("Converting a Qiskit circuit with a global phase but no qubits is not supported")
+        qc.gphase(global_phase, qc.qubits[0])
 
     for instruction in qiskit_qc.data:
         qiskit_op = instruction.operation
         if qiskit_op.name == "global_phase":
-            global_phase += _convert_param_from_qiskit(qiskit_op.params[0])
-            # Skip appending a Qrisp gphase, since GlobalPhaseGate acts on no qubits and gphase needs one
+            # Skip appending a Qrisp gphase, since GlobalPhaseGate acts on no qubits and its phase was added above
             continue
 
         qubits = [to_qrisp_qubit[qb] for qb in instruction.qubits]
@@ -366,16 +379,6 @@ def convert_from_qiskit(qiskit_qc: QiskitQuantumCircuit) -> QuantumCircuit:
             qrisp_op = qrisp_op.c_if(len(condition_bits), condition_value)
 
         qc.append(qrisp_op, qubits, clbits)
-
-    # Propagate Qiskit's global phase (stored as a circuit attribute,
-    # not an instruction).  Dropping it changes the unitary — critical
-    # for controlled operations built from gate definitions with phase.
-    # QUESTION: should this be inversely at the start of the circuit to respect expectation of
-    # functionalities like Qiskit's ``QuantumCircuit.remove_final_measurements``?
-    if isinstance(global_phase, Expr) or abs(global_phase) > GLOBAL_PHASE_TOLERANCE:
-        if not qc.qubits:
-            raise NotImplementedError("Converting a Qiskit circuit with a global phase but no qubits is not supported")
-        qc.gphase(global_phase, qc.qubits[0])
 
     return qc
 
