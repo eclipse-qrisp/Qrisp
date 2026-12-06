@@ -104,7 +104,8 @@ New Features
   The new :ref:`Data Loading <data_loading>` module
   (``qrisp.alg_primitives.data_loading``; ``qrom`` and ``qroam`` are also
   exported at the top level) loads classical tables into quantum registers in
-  static and Jasp mode, with table entries of any size
+  static and Jasp mode, with table entries of any size on the default
+  ``engine="elbow"`` (``engine="tree"`` stores tables as ``int64``)
   (`PR #1078 <https://github.com/eclipse-qrisp/Qrisp/pull/1078>`_):
 
   * :func:`~qrisp.alg_primitives.data_loading.select`: SELECT by unary iteration with Gidney elbows
