@@ -40,8 +40,10 @@ Conventions
   :func:`qrom` and :func:`qroam`. $b$ denotes the bit length of the largest entry. Negative
   entries are loaded in two's complement into signed targets such as
   ``QuantumFloat(n, signed=True)``; the sign bit is extended into the remaining target qubits,
-  which also works in Jasp mode, where the target width is a tracer. The other primitives take
-  non-negative 1D tables.
+  which also works in Jasp mode, where the target width is a tracer. Because of that, Jasp mode
+  cannot check that the entries fit: a positive entry that reaches the sign qubit of a signed
+  target that is too narrow is read back as negative (static mode raises a ``ValueError``). The
+  other primitives take non-negative 1D tables.
 * ``address`` is a little-endian register with at least $\lceil \log_2 L \rceil$ qubits. Wider
   registers are allowed: every address $x \geq L$ loads 0 instead of wrapping around.
 * ``address_width`` (all primitives) uses only the low ``address_width`` qubits of ``address``.

@@ -325,7 +325,10 @@ def qrom(  # noqa: PLR0913
     target : QuantumVariable or list[Qubit], or a sequence of them
         For 1D data, the register ``data[x]`` is XORed into, with at least as many qubits as the
         bit length of the largest entry. For 2D data, a sequence of $m$ such registers, one per
-        column. A column with negative entries needs a signed target.
+        column. A column with negative entries needs a signed target. A signed target of $w$
+        qubits holds $-2^{w-1} \dots 2^{w-1}-1$; static mode checks that every entry fits, but in
+        Jasp mode the width is a tracer and cannot be checked, so a positive entry that reaches the
+        sign qubit is read back as negative.
     data : sequence of int, or sequence of sequences of int
         The table of integers: 1D of length $L$, or 2D of shape $(L, m)$.
     engine : str, optional
