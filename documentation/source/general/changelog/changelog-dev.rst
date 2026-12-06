@@ -105,7 +105,7 @@ New Features
   (``qrisp.alg_primitives.data_loading``; ``qrom`` and ``qroam`` are also
   exported at the top level) loads classical tables into quantum registers in
   static and Jasp mode, with table entries of any size
-  (`PR #TODO <https://github.com/eclipse-qrisp/Qrisp/pull/TODO>`_):
+  (`PR #1078 <https://github.com/eclipse-qrisp/Qrisp/pull/1078>`_):
 
   * :func:`~qrisp.alg_primitives.data_loading.select`: SELECT by unary iteration with Gidney elbows
     (:math:`4(L-2)` T, about 2.5 times fewer than a :func:`~qrisp.q_switch`
