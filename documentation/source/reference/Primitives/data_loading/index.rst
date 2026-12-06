@@ -60,9 +60,12 @@ Conventions
   :func:`select_swap_qrom` register a custom inverse. Inside ``with invert():`` (or as the second
   half of :func:`~qrisp.conjugate`) it measures the target or workspace in the X basis and removes the
   resulting phase with :func:`phase_lookup`. This only takes effect in Jasp mode; static mode uses
-  the unitary inverse. It is only valid when the measured registers held $|0\rangle$ before the
-  load, which is the case whenever the inverse *uncomputes* them. :func:`qrom` and :func:`qroam`
-  accept ``uncompute="unitary"`` for the other cases.
+  the unitary inverse. The phase correction is computed from the table, so it is only valid if
+  the measured registers still hold exactly the loaded values when they are erased: they held
+  $|0\rangle$ before the load, and nothing in between changed their computational-basis contents
+  (using them as controls or applying phases is fine). This is the case whenever the inverse
+  *uncomputes* them. :func:`qrom` and :func:`qroam` accept ``uncompute="unitary"`` for the other
+  cases.
 * **Controlled use.** Every primitive implements :func:`~qrisp.custom_control`. Inside a
   :func:`~qrisp.control` environment only the parts that matter are controlled: the SELECT of a QROM
   starts its unary iteration at the control qubit (one extra elbow, 4 T: for a power-of-two $L$ a

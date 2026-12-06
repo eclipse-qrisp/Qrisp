@@ -405,7 +405,8 @@ def qroam(  # noqa: PLR0913
 
     **Adjoint.** As for :func:`~.qrom`: with ``uncompute="mbu"`` (default) the inverse measures
     ``target`` in the X basis and removes the phase with a :func:`~.phase_lookup` split at ``mbu_k``
-    (Jasp mode only; valid when ``target`` held $|0\rangle$ before the load). With
+    (Jasp mode only; valid if ``target`` still holds exactly the loaded value when it is erased,
+    see :func:`~.qrom`). With
     ``uncompute="unitary"`` the inverse is the load itself, since the operation is an involution.
 
     **Controlled use.** The function supports :func:`custom_control <qrisp.custom_control>`:

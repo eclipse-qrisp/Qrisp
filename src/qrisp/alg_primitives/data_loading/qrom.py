@@ -306,10 +306,16 @@ def qrom(  # noqa: PLR0913
     measurement-based uncomputation (`Berry et al. <https://arxiv.org/abs/1902.02134>`_, App. C):
     the targets are measured in the X basis and reset, and the phase this leaves on the address
     is removed by a :func:`~.phase_lookup` split at ``mbu_k``. That costs far less than a second
-    load, but it is only valid when the targets held $|0\rangle$ before the load, i.e. when the
-    inverse *uncomputes* them. It only takes effect in Jasp mode; static mode cannot branch on
-    measurement outcomes and uses the unitary inverse. With ``uncompute="unitary"`` the inverse is
-    the load itself (the operation is an involution), which is valid for any target state.
+    load, but the correction is computed from the table, so it is only valid if, at erase time,
+    the targets hold exactly ``data[x]`` for the current address (and control): they must have
+    held $|0\rangle$ before the load, and nothing in between may change their computational-basis
+    contents (using them as controls or applying phases is fine). This is the case whenever the
+    inverse *uncomputes* them. If, for example, the body of a ``conjugate(qrom)`` block flips a
+    target, the measurement-based inverse resets it to 0 while the unitary inverse would not; use
+    ``uncompute="unitary"`` then. The measurement-based inverse only takes effect in Jasp mode;
+    static mode cannot branch on measurement outcomes and uses the unitary inverse. With
+    ``uncompute="unitary"`` the inverse is the load itself (the operation is an involution), which
+    is valid for any target state.
 
     **Controlled use.** The function supports :func:`custom_control <qrisp.custom_control>`.
     Inside a :func:`control <qrisp.control>` environment only the SELECT is controlled, at the
