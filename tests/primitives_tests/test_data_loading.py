@@ -278,6 +278,34 @@ def test_select_controlled(engine):
     assert {(bool(k[0]), as_int(k[1]), as_int(k[2])) for k in terminal_sampling(program)()} == want
 
 
+@pytest.mark.parametrize("engine", ENGINES)
+def test_select_controlled_by_its_own_address_qubit(engine):
+    # The control is the top address qubit itself: only address 1 (control on) applies its branch.
+    def program():
+        a = QuantumFloat(1)
+        h(a)
+        t = QuantumFloat(2)
+        with control(a[0]):
+            select(a, _increment, 2, t, engine=engine)
+        return a, t
+
+    want = {(0, 0), (1, 2)}
+    assert set(multi_measurement(list(program()))) == want
+    assert {(as_int(k[0]), as_int(k[1])) for k in terminal_sampling(program)()} == want
+
+    def qrom_program():
+        a = QuantumFloat(2)
+        h(a)
+        t = QuantumFloat(3)
+        with control(a[1]):
+            qrom(a, t, [3, 5, 0, 7], engine=engine)
+        return a, t
+
+    want = {(0, 0), (1, 0), (2, 0), (3, 7)}
+    assert set(multi_measurement(list(qrom_program()))) == want
+    assert {(as_int(k[0]), as_int(k[1])) for k in terminal_sampling(qrom_program)()} == want
+
+
 def test_select_validation():
     with pytest.raises(ValueError, match="at least 2 qubits"):
         select(QuantumFloat(1), _increment, 3, QuantumFloat(3))

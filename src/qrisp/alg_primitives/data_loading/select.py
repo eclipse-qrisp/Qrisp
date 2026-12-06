@@ -142,6 +142,22 @@ def _select(address, branch: Callable, n_branches: int, *operands, engine: str =
     ``ctrl`` conditions the whole SELECT on one more qubit; with the elbow engine it becomes the
     root of the unary iteration, which costs a single extra elbow.
     """
+    if ctrl is not None:
+        # The control may itself be one of the address qubits, e.g. control(a[top]) around a SELECT
+        # on a. The root elbow would then receive the same qubit twice. A copy of the control (two
+        # CNOTs, no T) keeps control and address independent. It is undone correctly because the
+        # SELECT leaves the address, and hence such a control, unchanged.
+        root = QuantumBool()
+        cx(ctrl, root[0])
+        _select_with_root(address, branch, n_branches, operands, engine, root[0])
+        cx(ctrl, root[0])
+        root.delete()
+        return
+    _select_with_root(address, branch, n_branches, operands, engine, None)
+
+
+def _select_with_root(address, branch: Callable, n_branches: int, operands, engine: str, ctrl) -> None:  # noqa: PLR0913, PLR0917
+    """:func:`_select` once the control (if any) is a qubit of its own."""
     n = _index_bits(n_branches)
     size = _static_size(address)
     if size is not None:
