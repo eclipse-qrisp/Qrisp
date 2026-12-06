@@ -178,6 +178,20 @@ def _resolve_k_adj(k_adj, n: int, auto) -> int | None:
     return int(k_adj)
 
 
+# The direct erase precomputes ceil(L / 2^k) * 2^k * 2^k parity terms classically, as scalar
+# operations in the jaspr. custom_inversion traces the inverse already on the first forward call,
+# so these terms are paid even by code that never inverts. "auto" therefore only picks the direct
+# erase while that precomputation stays small.
+_DIRECT_ERASE_MAX_TERMS = 1024
+
+
+def _auto_select_swap_k_adj(n_entries: int, k: int) -> int | None:
+    """``k_adj="auto"`` for :func:`select_swap_qrom`: direct with ``k' = k`` for small workspaces, else un-swap."""
+    K = 1 << k
+    terms = -(-n_entries // K) * K * K
+    return k if terms <= _DIRECT_ERASE_MAX_TERMS else None
+
+
 # ----------------------------------------------------------------------------------------
 # Explicit workspace
 # ----------------------------------------------------------------------------------------
@@ -232,9 +246,14 @@ def select_swap_qrom(  # noqa: PLR0913
     * ``k_adj=k'`` (an int): measure all registers without un-swapping. What every register holds is
       known classically for every address, so one :func:`~.phase_lookup` over the full address,
       split at its own $k'$, fixes the phase.
-    * ``k_adj="auto"`` (default): the direct variant with $k' = k$. The load's swap network uses
-      exact 7-T Toffolis, because the caller decides what happens between load and erase, so
-      un-swapping would cost a full 7-T network and skipping it is the cheaper choice here.
+    * ``k_adj="auto"`` (default): the direct variant with $k' = k$ while the workspace is small,
+      otherwise ``"unswap"``. The load's swap network uses exact 7-T Toffolis, because the caller
+      decides what happens between load and erase, so un-swapping costs a full 7-T network and
+      the direct variant has the lower T count. But the direct variant precomputes
+      $\lceil L/2^k \rceil \cdot 4^k$ classical parity terms, and Jasp traces the inverse already
+      when the load is traced, even if it is never inverted. Above 1024 such terms, ``"auto"``
+      therefore un-swaps, which keeps tracing fast; pass an int to choose the direct variant
+      anyway.
 
     **Controlled use.** The function supports :func:`custom_control <qrisp.custom_control>`:
     inside a :func:`control <qrisp.control>` environment only the SELECT (and, for the
@@ -285,7 +304,7 @@ def select_swap_qrom(  # noqa: PLR0913
     k = len(regs).bit_length() - 1
     if k > n:
         raise ValueError(f"At most {2**n} registers can be used for a table of length {len(values)}")
-    k_adj = _resolve_k_adj(k_adj, n, auto=k)
+    k_adj = _resolve_k_adj(k_adj, n, auto=_auto_select_swap_k_adj(len(values), k))
     _check_size("address", _with_width(address, address_width), n)
     for reg in regs:
         _check_size("regs", reg, b)

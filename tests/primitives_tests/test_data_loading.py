@@ -592,6 +592,29 @@ def test_select_swap_qrom_mbu_roundtrip(engine, k, k_adj):
     assert {as_int(runner()) for _ in range(SHOTS)} == {0}
 
 
+def test_select_swap_qrom_auto_erase_choice(monkeypatch):
+    # "auto" picks the direct erase (k' = k) only while its classical precomputation is small: Jasp
+    # traces the inverse already on the first forward call, even if it is never inverted.
+    import importlib
+
+    # the package exports a function named qroam, which shadows the submodule as an attribute
+    qroam_module = importlib.import_module("qrisp.alg_primitives.data_loading.qroam")
+
+    chosen = []
+    original = qroam_module._select_swap_operation
+
+    def spy(values, k, k_adj, engine, address_width):
+        chosen.append(k_adj)
+        return original(values, k, k_adj, engine, address_width)
+
+    monkeypatch.setattr(qroam_module, "_select_swap_operation", spy)
+    small, large = [1] * 64, [1] * 256
+    select_swap_qrom(QuantumFloat(6), [QuantumFloat(1) for _ in range(4)], small)  # 16 * 4 * 4 = 256 terms
+    select_swap_qrom(QuantumFloat(8), [QuantumFloat(1) for _ in range(16)], large)  # 16 * 16 * 16 = 4096 terms
+    select_swap_qrom(QuantumFloat(8), [QuantumFloat(1) for _ in range(16)], large, k_adj=4)  # explicit: direct
+    assert chosen == [2, None, 4]
+
+
 def test_select_swap_qrom_static_roundtrip():
     a = QuantumFloat(N)
     h(a)
