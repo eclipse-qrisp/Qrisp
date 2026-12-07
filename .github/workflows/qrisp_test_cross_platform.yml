@@ -1,4 +1,4 @@
-name: Qrisp unit tests via Pytest on Windows and macOS
+name: Cross-platform tests
 
 on:
   push:
