@@ -43,12 +43,6 @@ jobs:
           - test-group-name: algorithms-and-integrations
             test-group-paths: "tests/algorithms_tests tests/operators_tests tests/block_encodings_tests tests/interface_tests tests/stim_integration_tests"
 
-          # Assign pip-extras based on OS type
-          - os: macos-latest
-            pip-extras: "[dev,catalyst,xdsl,iqm]"
-          - os: windows-latest
-            pip-extras: "[dev,xdsl,iqm]"
-
           # Inject specific pytest flags for Windows test groups
           - os: windows-latest
             test-group-name: core
@@ -78,7 +72,8 @@ jobs:
         shell: bash
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".${{ matrix.pip-extras }}"
+          # Environment markers skip packages unsupported on Windows.
+          pip install -e ".[dev,catalyst,xdsl,iqm]"
       - name: Test with pytest (${{ matrix.test-group-name }})
         shell: bash
         run: |
