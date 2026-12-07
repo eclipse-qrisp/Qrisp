@@ -33,7 +33,7 @@ jobs:
       matrix:
         # Actual dimensions that need to be multiplied out
         # macos-latest is Apple Silicon. Intel Macs are omitted because
-        # jaxlib==0.7.1 has no macOS x86_64 wheel.
+        # jaxlib==0.7.1 has no macOS `x86_64` wheel.
         os: [macos-latest, windows-latest]
         python-version: ["3.11.*", "3.12.*", "3.13.*"]
         test_group:

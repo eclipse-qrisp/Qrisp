@@ -17,7 +17,7 @@ Qrisp needs **Python 3.11 or later, up to and including Python 3.13**
 
 Qrisp itself is pure Python and runs on Linux, Windows, and macOS on Apple
 chips (M-series). Intel Macs are not supported because the pinned
-``jaxlib==0.7.1`` has no macOS x86_64 wheel, so the base install fails there.
+``jaxlib==0.7.1`` has no macOS ``x86_64`` wheel, so JAX is unavailable there.
 Other optional dependencies also don't publish builds for every platform, and
 pip skips those automatically where they're unavailable.
 
@@ -45,7 +45,7 @@ Linux, Windows, and Apple-chip Macs:
     pip install -e ".[all]"
 
 On Windows, pip automatically skips ``pyscf`` and ``pennylane-catalyst``.
-Intel Macs are not supported: the pinned ``jaxlib==0.7.1`` has no macOS x86_64
+Intel Macs are not supported: the pinned ``jaxlib==0.7.1`` has no macOS ``x86_64``
 wheel, so the base install fails there.
 
 If you only need the tests and docs, this is enough:
@@ -130,8 +130,8 @@ machine. That gives you a clean baseline to compare against later.
     pytest tests/
 
 If you're on an Intel Mac, you're out of luck: the pinned ``jaxlib==0.7.1``
-has no macOS x86_64 wheel, so Qrisp cannot be installed. Use a Mac with an
-Apple chip (M-series) instead.
+has no macOS ``x86_64`` wheel, so JAX is not installed and Qrisp cannot run.
+Use a Mac with an Apple chip (M-series) instead.
 
 **Windows**
 

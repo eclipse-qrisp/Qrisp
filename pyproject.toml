@@ -42,9 +42,9 @@ dependencies = [
     "tqdm",
     "dill",
     "psutil",
-    # jaxlib 0.7.1 has no macOS x86_64 wheel, so Intel Macs are not supported.
-    "jax==0.7.1",
-    "jaxlib==0.7.1"
+    # macOS requires a non-Intel Mac: jaxlib 0.7.1 has no `x86_64` wheel.
+    "jax==0.7.1; sys_platform != 'darwin' or platform_machine != 'x86_64'",
+    "jaxlib==0.7.1; sys_platform != 'darwin' or platform_machine != 'x86_64'"
 ]
 
 [project.optional-dependencies]
@@ -57,7 +57,7 @@ iqm = [
     "iqm-client[qrisp]>=35.0.0"
 ]
 catalyst = [
-    # pennylane-catalyst ships wheels for Linux (x86_64/aarch64) and macOS on
+    # pennylane-catalyst ships wheels for Linux (`x86_64`/aarch64) and macOS on
     # Macs with Apple chips (M-series) only. The marker keeps `all` installable
     # on Windows, where both packages are simply skipped.
     "pennylane-catalyst==0.15.0; sys_platform == 'linux' or (sys_platform == 'darwin' and platform_machine == 'arm64')",
