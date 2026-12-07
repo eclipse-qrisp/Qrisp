@@ -84,7 +84,7 @@ dev-code-style = [
 dev-testing = [
     "pytest==9.1.1",
     "pytest-cov>=6.0",
-    "pytest-rerunfailures==16.7",
+    "pytest-rerunfailures>=16.0",
     "qiskit-aer",
     "cirq",
     "tqecd",
