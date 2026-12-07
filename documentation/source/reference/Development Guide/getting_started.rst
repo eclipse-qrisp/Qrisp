@@ -24,7 +24,7 @@ skip those automatically where they're unavailable.
     library, but many development dependencies (such as ``pyscf`` and
     ``pennylane-catalyst``) are not supported there. If you do develop on
     Windows, a few packages will be skipped automatically and some tests will
-    need to be skipped too.
+    need to be skipped too; see :ref:`DevGuideRunningTests`.
 
 We recommend installing Qrisp in *editable* mode so that every change you make to the source is
 reflected immediately without reinstalling:
@@ -108,6 +108,8 @@ Confirm that Qrisp can be imported and reports the expected version:
 
     python -c "import qrisp; from importlib.metadata import version; print(version('qrisp'))"
 
+.. _DevGuideRunningTests:
+
 Running the test suite
 ----------------------
 
@@ -138,6 +140,9 @@ and Catalyst won't be available. Skip the modules that import them:
       --ignore=tests/jax_tests/test_catalyst_interface.py \
       --ignore=tests/jax_tests/test_qubit_array_fusion.py
 
+    # Or use the Make target
+    make test-macos-intel
+
 **Windows**
 
 On Windows, ``pyscf`` and ``pennylane-catalyst`` aren't supported. The ``dev``
@@ -150,7 +155,13 @@ checking whether Catalyst is installed, so they need skipping too:
 .. code-block:: bash
 
     # Run the full suite while ignoring unsupported dependency tests
-    pytest tests/ --ignore=tests/interface_tests/test_converter_qrisp_to_qml.py --ignore=tests/jax_tests/test_catalyst_interface.py --ignore=tests/jax_tests/test_qubit_array_fusion.py
+    pytest tests/ \
+      --ignore=tests/interface_tests/test_converter_qrisp_to_qml.py \
+      --ignore=tests/jax_tests/test_catalyst_interface.py \
+      --ignore=tests/jax_tests/test_qubit_array_fusion.py
+
+    # Or use the Make target
+    make test-windows
 
 .. note::
     The ignores are split across test groups in CI: the two JAX modules belong

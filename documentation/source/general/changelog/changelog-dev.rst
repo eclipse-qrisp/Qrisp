@@ -1005,11 +1005,6 @@ Development
 * Added ``AGENTS.md`` to ``.gitignore`` so that developers can keep their own
   agent conventions locally without committing them.
 
-* Simplified the optional dependency groups with PEP 508 environment markers.
-  The separate ``dev-windows``, ``dev-testing-windows``, and ``all-windows``
-  groups are gone; ``dev`` and ``all`` now skip ``pyscf`` on Windows and
-  ``pennylane-catalyst`` on Windows and Intel Macs automatically.
-
 Dependency Upgrades
 -------------------
 
