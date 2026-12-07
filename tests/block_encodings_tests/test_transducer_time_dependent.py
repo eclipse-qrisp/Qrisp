@@ -20,7 +20,7 @@ import numpy as np
 import pytest
 from jax.tree_util import tree_flatten, tree_unflatten
 
-from qrisp import QuantumFloat, control, merge, ry, z
+from qrisp import QuantumFloat, control, make_jaspr, merge, ry, z
 from qrisp.block_encodings import BlockEncoding
 from qrisp.block_encodings._clocks import clock_weights, smoothed_clock, uniform_clock
 from qrisp.block_encodings._time_indexed import TimeIndexedBlockEncoding
@@ -366,3 +366,117 @@ def test_chain_validation():
         _Transducer("chain", [(1.0, rotating_drive(1.0, 1.0, 2))], delays=[2])
     chain = _Transducer.time_ordered(rotating_drive(1.0, 2.0, 4))
     assert (chain.J, chain.p, chain.num_ops, chain.catalyst_weight_bound()) == (4, 2, 1, 2.0)
+
+
+# ---------------------------------------------------------------------------------------------------
+# Jasp: query count, trace size, and the O(J) per-round cost of the naive chain
+# ---------------------------------------------------------------------------------------------------
+
+
+def _chain_counts(J, clock):
+    be = _Transducer.time_ordered(rotating_drive(1.5, 1.0, J)).to_block_encoding(clock=clock)
+
+    def main():
+        be.unitary(*be.create_ancillas(), QuantumFloat(1))
+
+    return be, main, count_ops(meas_behavior="0")(main)()
+
+
+def test_chain_queries_and_ancillas_in_jasp():
+    """N - 1 HAM-T calls (one controlled z each); ancillas are is_port and max(ceil log2 N, log2 J) idx qubits."""
+    clock = smoothed_clock(2, 0, 7, 5, 1)  # the H0 clock for tau = 1, eps = 1e-3
+    N = len(clock[0])
+    be, _, counts = _chain_counts(32, clock)
+    assert counts["cz"] == N - 1  # the oracle z, controlled on is_port
+    assert [t.qv_size for t in be._anc_templates] == [1, max(int(np.ceil(np.log2(N))), 5)]
+    assert np.isclose(be.alpha, clock[2])
+
+
+def test_chain_trace_size_independent_of_N():
+    """The round is qached inside jrange: the trace does not grow with N beyond the log2(N) idx width."""
+    sizes = []
+    for N in (16, 256):
+        be = _Transducer.time_ordered(rotating_drive(1.5, 1.0, 16)).to_block_encoding(N)
+        sizes.append(len(str(make_jaspr(lambda be=be: be.unitary(*be.create_ancillas(), QuantumFloat(1)))())))
+    assert sizes[1] < 1.5 * sizes[0]
+
+
+def test_naive_chain_cost_is_linear_in_J():
+    """Each round applies J taps: the gate count grows about linearly in J (H2 removes this factor)."""
+    clock = smoothed_clock(2, 0, 7, 5, 1)
+    small, large = (sum(_chain_counts(J, clock)[2].values()) for J in (8, 32))
+    J_RATIO = 4  # noqa: N806
+    assert J_RATIO / 1.6 < large / small < J_RATIO * 1.1  # noqa: PLR2004
+
+
+# ---------------------------------------------------------------------------------------------------
+# end to end: smoothed clock -> U_C -> time-ordered propagator (rotating drive, omega T = 1.5)
+# ---------------------------------------------------------------------------------------------------
+
+E2E_OMEGA, E2E_T, E2E_J = 1.5, 1.0, 8
+E2E_CLOCK = (2, 0, 7, 5, 1)  # H0 clock: N = 26, alpha = 1.194, clock error 2.9e-4 at J = 8
+E2E_EPS = 1e-3
+
+
+def _time_ordered_propagator(omega, T):
+    """T exp(-i int_0^T H(t) dt) for the rotating drive, from solve_ivp."""
+    from scipy.integrate import solve_ivp  # noqa: PLC0415
+
+    sol = solve_ivp(
+        lambda t, y: (-1j * _drive(omega * t) @ y.reshape(2, 2)).ravel(),
+        (0, T),
+        np.eye(2, dtype=complex).ravel(),
+        rtol=1e-12,
+        atol=1e-12,
+    )
+    return sol.y[:, -1].reshape(2, 2)
+
+
+@pytest.fixture(scope="module")
+def e2e_block():
+    """The encoded block of the chain with the H0 smoothed clock (one static simulation, ~25 s)."""
+    clock = smoothed_clock(*E2E_CLOCK)
+    be = _Transducer.time_ordered(rotating_drive(E2E_OMEGA, E2E_T, E2E_J)).to_block_encoding(clock=clock)
+    return _joint_block(be, [1]), clock
+
+
+def test_end_to_end_clock_error_against_cayley_product(e2e_block):
+    """||G~ - U_C|| is the classical clock error and below 1e-3 with N = 26 rounds (uniform: N > 1000)."""
+    B, clock = e2e_block
+    mats = _drive_oracle_matrices(E2E_OMEGA, E2E_T, E2E_J)
+    U_C = _cayley_product(mats, E2E_T / E2E_J)
+    predicted = np.linalg.norm(_chain_lift_reference(mats, 2, E2E_T / E2E_J, clock_weights(*clock)) - U_C, 2)
+    assert np.isclose(np.linalg.norm(B - U_C, 2), predicted, atol=1e-6)
+    assert predicted < E2E_EPS
+
+
+def test_end_to_end_against_time_ordered_propagator(e2e_block):
+    """The circuit tracks the time-ordered propagator within clock + discretization error (Chen et al. eq. 13).
+
+    The naive time-averaged exponential exp(-i int H dt) is much further off.
+    """
+    from scipy.linalg import expm  # noqa: PLC0415
+
+    B, _ = e2e_block
+    U_exact = _time_ordered_propagator(E2E_OMEGA, E2E_T)
+    bound = E2E_OMEGA * E2E_T**2 / (2 * E2E_J) + E2E_T**3 / (12 * E2E_J**2)
+    err = np.linalg.norm(B - U_exact, 2)
+    assert err <= bound + E2E_EPS
+    avg = (np.sin(E2E_OMEGA * E2E_T) * Zm + (1 - np.cos(E2E_OMEGA * E2E_T)) * Xm) / E2E_OMEGA
+    assert np.linalg.norm(expm(-1j * avg) - U_exact, 2) > 2 * err
+
+
+def test_end_to_end_lcu_blocks_with_attenuation():
+    """HAM-T from LCU blocks (workspace, attenuation, alpha = max_j alpha_j > 1) still converges to U_C.
+
+    U_C does not depend on alpha, since w H_j / alpha = T H_j / J.
+    """
+    J, T, omega = 4, 1.0, 1.5
+    thetas = omega * np.arange(J) * T / J
+    blocks = [BlockEncoding.from_operator(np.cos(th) * Z(0) + np.sin(th) * X(0)) for th in thetas[1:]]
+    blocks.insert(0, BlockEncoding.from_operator(Z(0)))
+    HT = TimeIndexedBlockEncoding.from_blocks(blocks, T)
+    assert HT.alpha > 1 and HT.num_ancs == TWO_ANCILLAS
+    B = _joint_block(_Transducer.time_ordered(HT).to_block_encoding(clock=smoothed_clock(*E2E_CLOCK)), [1])
+    U_C = _cayley_product([_drive(th) for th in thetas], T / J)
+    assert np.linalg.norm(B - U_C, 2) < 5 * E2E_EPS
