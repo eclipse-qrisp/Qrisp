@@ -18,8 +18,7 @@
 
 from collections.abc import Sequence
 
-# Private aliases, so that star imports of this module do not export them.
-from itertools import count as _count
+# A private alias, so that star imports of this module do not export it.
 from typing import overload as _overload
 
 import jax
@@ -46,11 +45,6 @@ from qrisp.jasp import (
 )
 from qrisp.misc import bin_rep, perm_lock, perm_unlock, retarget_instructions
 from qrisp.qtypes.quantum_bool import QuantumBool
-
-# Numbers the helper QuantumBools of inverted environments. In Jasp mode, a QuantumBool
-# created on an assignment line is named after its Python variable, and the tracing
-# session deletes variables by name, so the helpers need names no other variable has.
-_CONDITION_NUMBERS = _count()
 
 
 class ControlEnvironment(QuantumEnvironment):
@@ -110,17 +104,8 @@ class ControlEnvironment(QuantumEnvironment):
             if not isinstance(ctrl_qubits, list):
                 ctrl_qubits = [ctrl_qubits]
 
+            # Applied when the environment is flattened, see jcompile.
             self.invert = invert
-            # Controls and state of an inverted environment with several controls,
-            # whose condition is computed into the helper QuantumBool _condition.
-            self._negated_ctrl_qubits = None
-            self._negated_ctrl_state = self.ctrl_state
-            self._condition = None
-            if invert and len(self.env_args) == 1:
-                # Inverting a single control means controlling on its other state.
-                self.ctrl_state = "0" if self.ctrl_state == "1" else "1"
-            elif invert:
-                self._negated_ctrl_qubits = list(self.env_args)
 
         else:
             self.arg_qs = merge(ctrl_qubits)
@@ -144,16 +129,6 @@ class ControlEnvironment(QuantumEnvironment):
     def __enter__(self):
 
         if check_for_tracing_mode():
-            negated_ctrl_qubits = getattr(self, "_negated_ctrl_qubits", None)
-            if negated_ctrl_qubits is not None:
-                # Negating the condition of several controls is not the same as
-                # negating each control: compute the condition into a helper qubit
-                # and control the body on it being 0.
-                condition = QuantumBool(name=f"ctrl_env_condition_{next(_CONDITION_NUMBERS)}")
-                self._flip_if_matching(negated_ctrl_qubits, self._negated_ctrl_state, condition)
-                self._condition = condition
-                self.env_args = [condition[0]]
-                self.ctrl_state = "0"
             QuantumEnvironment.__enter__(self)
             return
 
@@ -172,14 +147,6 @@ class ControlEnvironment(QuantumEnvironment):
     def __exit__(self, exception_type, exception_value, traceback):
         if check_for_tracing_mode():
             QuantumEnvironment.__exit__(self, exception_type, exception_value, traceback)
-            negated_ctrl_qubits = getattr(self, "_negated_ctrl_qubits", None)
-            condition = getattr(self, "_condition", None)
-            if negated_ctrl_qubits is not None and condition is not None:
-                # Uncompute and release the helper qubit.
-                # TODO: This checks the controls again, which is wrong if the body changes
-                # them. Static mode has the same limitation.
-                self._flip_if_matching(negated_ctrl_qubits, self._negated_ctrl_state, condition)
-                condition.delete()
             return
         self.parent_cond_env = None
 
@@ -403,12 +370,6 @@ class ControlEnvironment(QuantumEnvironment):
         if self.parent_cond_env is not None:
             self.parent_cond_env.sub_condition_envs.extend(self.sub_condition_envs + [self])
 
-    @staticmethod
-    def _flip_if_matching(ctrl_qubits, ctrl_state, target):
-        """Flip ``target`` if ``ctrl_qubits`` are in ``ctrl_state``, in Jasp mode."""
-        with ControlEnvironment(ctrl_qubits, ctrl_state=ctrl_state):
-            x(target)
-
     def jcompile(self, eqn, context_dic):
         """Compile the environment into a call of the controlled body."""
         args = extract_invalues(eqn, context_dic)
@@ -416,7 +377,9 @@ class ControlEnvironment(QuantumEnvironment):
 
         num_ctrl = len(args) - len(body_jaspr.invars)
         flattened_jaspr = body_jaspr.flatten_environments()
-        controlled_jaspr = flattened_jaspr.control(num_ctrl, ctrl_state=self.ctrl_state)
+        # The controlled Jaspr computes the negated condition of several controls into a
+        # helper qubit, together with the controls of any enclosing environment.
+        controlled_jaspr = flattened_jaspr.control(num_ctrl, self.ctrl_state, self.invert)
 
         res = jax.jit(controlled_jaspr.eval)(*args)
 
@@ -571,9 +534,8 @@ def control(
     last character is the state of the first boolean.
 
     The block must not change its control qubits. With several controls, the
-    condition can be computed into a helper qubit, which is uncomputed by
-    evaluating the condition again at the end of the block: in static mode, and
-    in Jasp mode with ``invert=True``.
+    condition is computed into a helper qubit, which is uncomputed by evaluating
+    the condition again at the end of the block.
 
     See Also
     --------
