@@ -507,3 +507,85 @@ def test_end_to_end_lcu_blocks_with_attenuation():
     B = _joint_block(_Transducer.time_ordered(HT).to_block_encoding(clock=smoothed_clock(*E2E_CLOCK)), [1])
     U_C = _cayley_product([_drive(th) for th in thetas], T / J)
     assert np.linalg.norm(B - U_C, 2) < 5 * E2E_EPS
+
+
+# ---------------------------------------------------------------------------------------------------
+# tier 2 (H3): separable H(t) = sum_k f_k(t) H_k
+# ---------------------------------------------------------------------------------------------------
+
+
+def _separable_drive(omega, T, J):
+    """H(t) = cos(wt) Z + sin(wt) X as a separable HAM-T (envelopes change sign when wT > pi/2)."""
+    terms = [(lambda t: np.cos(omega * t), BZ), (lambda t: np.sin(omega * t), BX)]
+    return TimeIndexedBlockEncoding.from_separable(terms, T, J)
+
+
+BZ = BlockEncoding.from_operator(Z(0))
+BX = BlockEncoding.from_operator(X(0))
+
+
+def test_separable_matches_drive_with_sign_changes():
+    """Both envelopes change sign on the grid; the block is H(t_j)/alpha with alpha = max_j |cos| + |sin|."""
+    omega, T, J = 2.0, 3.0, 4  # omega t_j = 0, 1.5, 3, 4.5
+    HT = _separable_drive(omega, T, J)
+    th = omega * HT.times
+    assert (np.cos(th) < 0).any() and (np.sin(th) < 0).any()
+    assert np.isclose(HT.alpha, (np.abs(np.cos(th)) + np.abs(np.sin(th))).max())
+    assert np.allclose(_joint_block(HT, [2, 1]), _time_block_diagonal([_drive(x) for x in th]), atol=ATOL)
+
+
+def test_separable_is_self_inverse():
+    """PREP(t)^dagger SELECT PREP(t) with a Hermitian SELECT is a Hermitian unitary."""
+    HT = _separable_drive(2.0, 3.0, 2)
+    assert np.allclose(_amplitudes_after(HT, 2), _amplitudes_after(HT, 0), atol=ATOL)
+    assert not np.allclose(_amplitudes_after(HT, 1), _amplitudes_after(HT, 0), atol=1e-2)
+
+
+def test_separable_without_empty_branch_and_constant_sign():
+    """sum_k |f_k| lambda_k constant: no empty branch; a negative constant envelope is one global phase."""
+    omega, T, J = 1.0, 1.0, 4
+    terms = [(lambda t: -(np.cos(omega * t) ** 2), BZ), (lambda t: np.sin(omega * t) ** 2, BX)]
+    HT = TimeIndexedBlockEncoding.from_separable(terms, T, J)
+    assert HT.alpha == pytest.approx(1.0) and HT.num_ancs == 1  # selector only
+    th = omega * HT.times
+    ref = _time_block_diagonal([-(np.cos(x) ** 2) * Zm + np.sin(x) ** 2 * Xm for x in th])
+    assert np.allclose(_joint_block(HT, [2, 1]), ref, atol=ATOL)
+
+
+def test_separable_chain_converges_to_cayley_product():
+    """The time-ordered chain on a separable HAM-T approaches U_C (independent of alpha)."""
+    omega, T, J = 1.5, 1.0, 4
+    HT = _separable_drive(omega, T, J)
+    B = _joint_block(_Transducer.time_ordered(HT).to_block_encoding(clock=smoothed_clock(*E2E_CLOCK)), [1])
+    U_C = _cayley_product([_drive(omega * t) for t in HT.times], T / J)
+    assert np.linalg.norm(B - U_C, 2) < 5 * E2E_EPS
+
+
+def test_separable_validation():
+    """Terms must be (callable, BlockEncoding) pairs on a valid grid, with H(t) not identically zero."""
+    with pytest.raises(TypeError, match="pairs"):
+        TimeIndexedBlockEncoding.from_separable([(1.0, BZ)], 1.0, 4)
+    with pytest.raises(ValueError, match="vanishes"):
+        TimeIndexedBlockEncoding.from_separable([(lambda t: 0.0, BZ)], 1.0, 4)
+    with pytest.raises(ValueError, match="power of two"):
+        TimeIndexedBlockEncoding.from_separable([(np.cos, BZ)], 1.0, 3)
+    with pytest.raises(ValueError, match="finite"):
+        TimeIndexedBlockEncoding.from_separable([(lambda t: np.inf, BZ)], 1.0, 4)
+
+
+def test_separable_traces_in_jasp_with_linear_prep_cost():
+    """Nested quantum switches trace; PREP(t) is a switch over J labels, so the call costs O(J) gates.
+
+    Prototype: a QROM/QROAM loader from #1078 is the intended replacement.
+    """
+
+    def gates(J):
+        HT = _separable_drive(2.0, 3.0, J)
+
+        def main():
+            HT.unitary(*HT.create_ancillas(), QuantumFloat(HT.time_qubits), QuantumFloat(1))
+
+        return sum(count_ops(meas_behavior="0")(main)().values())
+
+    small, large = gates(4), gates(16)
+    assert 2 < large / small < 6  # noqa: PLR2004  (J grew 4x)

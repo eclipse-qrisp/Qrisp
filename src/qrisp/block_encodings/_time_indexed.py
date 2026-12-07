@@ -37,6 +37,16 @@ Two adapters keep every :math:`O_j` a Hermitian unitary with a common :math:`\al
   one-qubit Hermitian unitary :math:`R_j = R_y(\varphi_j) Z`, :math:`\cos(\varphi_j/2) = \alpha_j/\alpha`.
   A tensor product of Hermitian unitaries is a Hermitian unitary, and its block is
   :math:`(\alpha_j/\alpha) \cdot H_j/\alpha_j = H_j/\alpha`.
+
+Tier 2 (milestone H3), :meth:`TimeIndexedBlockEncoding.from_separable`: for
+:math:`H(t) = \sum_k f_k(t) H_k` with static block encodings :math:`B_k` of :math:`H_k/\lambda_k`, HAM-T is
+:math:`\mathrm{PREP}(t)^\dagger \cdot \mathrm{SELECT} \cdot \mathrm{PREP}(t)` with
+:math:`\mathrm{PREP}(t_j)|0\rangle = \sum_k \sqrt{|f_k(t_j)|\lambda_k/\alpha}\,|k\rangle
++ \sqrt{1 - \sum_k |f_k(t_j)|\lambda_k/\alpha}\,|\varnothing\rangle` and
+:math:`\alpha = \max_j \sum_k |f_k(t_j)|\lambda_k`. SELECT applies :math:`\operatorname{sign}(f_k(t_j)) B_k`
+on branch :math:`k` and :math:`X` on a flag qubit on the empty branch :math:`\varnothing` (a Hermitian unitary with
+zero block). SELECT is Hermitian and diagonal in :math:`t`, so HAM-T is a Hermitian unitary with block
+:math:`H(t_j)/\alpha` for one constant :math:`\alpha`.
 """
 
 from __future__ import annotations
@@ -48,15 +58,103 @@ import jax
 import numpy as np
 from jax.tree_util import register_pytree_node_class
 
+from qrisp.alg_primitives.state_preparation import prepare
 from qrisp.block_encodings.ancilla_layout import _AncillaLayout, _maximum_layout_size, _qf_template
 from qrisp.block_encodings.block_encoding_base import BlockEncoding
 from qrisp.block_encodings.block_encoding_linear_combination import _make_lcu_branch
 from qrisp.block_encodings.predicates import _is_real
-from qrisp.core.gate_application_functions import h, ry, x, z
+from qrisp.core.gate_application_functions import gphase, h, ry, x, z
 from qrisp.environments import control, invert
 from qrisp.jasp import q_switch
 
 _MIN_TIME_STEPS = 2
+_EMPTY_TOL = 1e-12  # below this the empty (zero-block) branch is dropped
+
+
+def _check_grid(T: float, J: int) -> None:
+    """Raise unless J is a Python int power of two >= 2 and T is static, finite and positive."""
+    if not (isinstance(J, int) and not isinstance(J, bool) and J >= _MIN_TIME_STEPS and J & (J - 1) == 0):
+        raise ValueError(f"J must be a Python int power of two with J >= {_MIN_TIME_STEPS}, but got {J!r}.")
+    if isinstance(T, jax.core.Tracer) or not (math.isfinite(float(T)) and float(T) > 0):
+        raise ValueError(f"T must be a static, finite, positive number, but got {T!r}.")
+
+
+def _identity_branch(first, *args) -> None:
+    """A switch branch that does nothing (a required first argument; see ``from_blocks``)."""
+
+
+def _separable_table(terms: Sequence, T: float, J: int) -> tuple[float, list[np.ndarray], np.ndarray, bool]:
+    """Classical tables of the separable HAM-T: alpha, PREP vectors per time step, signs, empty branch."""
+    times = np.arange(J) * float(T) / J
+    F = np.array([[float(fk(t)) for t in times] for fk, _ in terms])  # K x J envelope table
+    if not np.all(np.isfinite(F)):
+        raise ValueError("The envelopes must be finite on the time grid.")
+    lambdas = np.array([_static_positive_alpha(bk, k) for k, (_, bk) in enumerate(terms)])
+    weights = np.abs(F) * lambdas[:, None]
+    alpha = float(weights.sum(axis=0).max())
+    if not alpha > 0:
+        raise ValueError("H(t) vanishes on the whole time grid.")
+    K = len(terms)
+    amps = np.sqrt(weights / alpha)  # K x J
+    empty_weight = np.clip(1 - (amps**2).sum(axis=0), 0, None)  # probability of the zero-block branch
+    has_empty = bool(np.any(empty_weight > _EMPTY_TOL))  # threshold the weight: sqrt would amplify rounding
+    empty = np.sqrt(empty_weight)
+    n_sel = max(1, math.ceil(math.log2(K + int(has_empty))))
+    vectors = []
+    for j in range(J):
+        vec = np.zeros(2**n_sel)
+        vec[:K] = amps[:, j]
+        if has_empty:
+            vec[K] = empty[j]
+        vectors.append(vec / np.linalg.norm(vec))
+    return alpha, vectors, F < 0, has_empty
+
+
+def _prepare_branch(vector: np.ndarray) -> Callable[..., None]:
+    """A switch branch preparing ``vector`` on the selector."""
+
+    def branch(sel):
+        prepare(sel, vector)
+
+    return branch
+
+
+def _sign_branch(first, *args) -> None:
+    """A switch branch applying the sign -1 (a required first argument; see ``from_blocks``)."""
+    gphase(np.pi, first[0])
+
+
+def _separable_select_branches(  # noqa: PLR0913, PLR0917
+    blocks: list, layouts: list, negative: np.ndarray, has_ws: bool, has_empty: bool, size: int
+) -> list[Callable[..., None]]:
+    """SELECT branches ``branch(*[ws], *[flag], t, *operands)``: signed blocks, the empty branch, padding."""
+
+    def select_branch(k):
+        core = _make_lcu_branch(blocks[k].unitary, layouts[k], has_ws, 0.0, False)
+        mixed = bool(negative[k].any() and not negative[k].all())
+        signs = [_sign_branch if neg else _identity_branch for neg in negative[k]]
+
+        def branch(first, *args):
+            rest = [first, *args]
+            ws = [rest.pop(0)] if has_ws else []
+            if has_empty:
+                rest.pop(0)  # the empty-branch flag is untouched here
+            t, operands = rest[0], rest[1:]
+            core(*ws, *operands)
+            if mixed:  # sign(f_k(t_j)) depends on j
+                q_switch(t, signs, *operands)
+            elif negative[k].all():
+                gphase(np.pi, operands[0][0])
+
+        return branch
+
+    def empty_branch(first, *args):  # X on the flag: a Hermitian unitary with zero block
+        x(args[0] if has_ws else first)
+
+    branches = [select_branch(k) for k in range(len(blocks))]
+    if has_empty:
+        branches.append(empty_branch)
+    return branches + [_identity_branch] * (size - len(branches))  # never populated by PREP
 
 
 def _hermitian_dilation(be: BlockEncoding) -> BlockEncoding:
@@ -138,10 +236,7 @@ class TimeIndexedBlockEncoding(BlockEncoding):
         is_hermitian: bool = True,
     ) -> None:
         """Validate the time grid, dilate a non-self-inverse unitary, and store the HAM-T oracle."""
-        if not (isinstance(J, int) and not isinstance(J, bool) and J >= _MIN_TIME_STEPS and J & (J - 1) == 0):
-            raise ValueError(f"J must be a Python int power of two with J >= {_MIN_TIME_STEPS}, but got {J!r}.")
-        if isinstance(T, jax.core.Tracer) or not (math.isfinite(float(T)) and float(T) > 0):
-            raise ValueError(f"T must be a static, finite, positive number, but got {T!r}.")
+        _check_grid(T, J)
         base = BlockEncoding(alpha, ancillas, unitary, num_ops=num_ops + 1, is_hermitian=is_hermitian)
         base = _hermitian_dilation(base)
         super().__init__(base.alpha, base._anc_templates, base.unitary, num_ops=num_ops + 1, is_hermitian=True)
@@ -232,6 +327,66 @@ class TimeIndexedBlockEncoding(BlockEncoding):
             q_switch(t, branches, *ancs, *operands)
 
         templates = ([_qf_template(ws_size)] if has_ws else []) + ([_qf_template(1)] if attenuate else [])
+        return cls(alpha, templates, unitary, T, J, num_ops=blocks[0].num_ops, is_hermitian=True)
+
+    @classmethod
+    def from_separable(cls, terms: Sequence, T: float, J: int) -> TimeIndexedBlockEncoding:
+        r"""Build HAM-T for a separable :math:`H(t) = \sum_k f_k(t) H_k` (tier 2, see the module docstring).
+
+        Parameters
+        ----------
+        terms : list[tuple[callable, BlockEncoding]]
+            Pairs :math:`(f_k, B_k)`: a real envelope :math:`f_k(t)`, evaluated classically on the grid
+            :math:`t_j = jT/J`, and a static block encoding :math:`B_k` of :math:`H_k/\lambda_k` with
+            :math:`\lambda_k` = ``B_k.alpha``.
+        T : float
+            The total evolution time.
+        J : int
+            The number of time steps, a power of two with :math:`J \ge 2`.
+
+        Returns
+        -------
+        TimeIndexedBlockEncoding
+            With :math:`\alpha = \max_j \sum_k |f_k(t_j)|\lambda_k`.
+
+        Notes
+        -----
+        Prototype costs: PREP(t) is a ``q_switch`` over the :math:`J` time labels (:math:`O(J)` gates per call),
+        the place where a QROM/QROAM loader (#1078) fits. A term whose envelope changes sign adds a
+        :math:`t`-controlled sign (another ``q_switch`` over :math:`J`); constant signs cost one global phase.
+
+        """
+        terms = list(terms)
+        if not terms:
+            raise ValueError("At least one (envelope, block encoding) term is required.")
+        if not all(callable(fk) and isinstance(bk, BlockEncoding) for fk, bk in terms):
+            raise TypeError("Expected (callable envelope, BlockEncoding) pairs.")
+        if len({bk.num_ops for _, bk in terms}) > 1:
+            raise ValueError("All blocks must act on the same number of operands.")
+        _check_grid(T, J)
+        alpha, prep_vectors, negative, has_empty = _separable_table(terms, T, J)
+        blocks = [_hermitian_dilation(bk) for _, bk in terms]
+        layouts = [_AncillaLayout.from_templates(bk._anc_templates) for bk in blocks]
+        if not all(layout.has_static_sizes for layout in layouts):
+            raise NotImplementedError("The prototype requires blocks with static ancilla sizes.")
+        ws_size = int(_maximum_layout_size(layouts))
+        has_ws = ws_size > 0
+        n_sel = int(math.log2(len(prep_vectors[0])))
+        prep_branches = [_prepare_branch(v) for v in prep_vectors]
+        branches = _separable_select_branches(blocks, layouts, negative, has_ws, has_empty, 2**n_sel)
+
+        def unitary(*args):
+            n_anc = 1 + int(has_empty) + int(has_ws)
+            sel, rest = args[0], args[1:n_anc]
+            t, operands = args[n_anc], args[n_anc + 1 :]
+            ws_flag = list(rest[::-1])  # templates are (sel, flag, ws); branches take (ws, flag, t, *operands)
+            q_switch(t, prep_branches, sel)  # PREP(t)
+            q_switch(sel, branches, *ws_flag, t, *operands)  # SELECT
+            with invert():
+                q_switch(t, prep_branches, sel)  # PREP(t)^dagger
+
+        templates = [_qf_template(n_sel)] + ([_qf_template(1)] if has_empty else [])
+        templates += [_qf_template(ws_size)] if has_ws else []
         return cls(alpha, templates, unitary, T, J, num_ops=blocks[0].num_ops, is_hermitian=True)
 
     # -- pytree --------------------------------------------------------------------------------------
