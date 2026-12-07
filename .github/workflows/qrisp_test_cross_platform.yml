@@ -25,36 +25,30 @@ permissions:
 
 jobs:
   build:
-    name: Test Py${{ matrix.python-version }} on ${{ matrix.os }} (${{ matrix.test-group-name }})
+    name: Test Py${{ matrix.python-version }} on ${{ matrix.os }} (${{ matrix.test_group.name }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
         # Actual dimensions that need to be multiplied out
+        # macos-latest is Apple Silicon. Intel Macs are omitted because
+        # jaxlib==0.7.1 has no macOS x86_64 wheel.
         os: [macos-latest, windows-latest]
         python-version: ["3.11.*", "3.12.*", "3.13.*"]
-        test-group-name: [core, algorithms-and-integrations]
-
-        include:
-          # Map paths to test groups globally
-          - test-group-name: core
-            test-group-paths: "tests/circuit_tests tests/core_tests tests/primitives_tests tests/jax_tests tests/test_typing.py tests/simulator_tests"
-          - test-group-name: algorithms-and-integrations
-            test-group-paths: "tests/algorithms_tests tests/operators_tests tests/block_encodings_tests tests/interface_tests tests/stim_integration_tests"
-
-          # Inject specific pytest flags for Windows test groups
-          - os: windows-latest
-            test-group-name: core
-            # pennylane-catalyst ships no Windows wheels, so qjit cannot run here,
-            # and most tests in these two files call qjit without checking that
-            # catalyst is installed.
-            pytest-flags: '--ignore=tests/jax_tests/test_catalyst_interface.py --ignore=tests/jax_tests/test_qubit_array_fusion.py'
-          - os: windows-latest
-            test-group-name: algorithms-and-integrations
+        test_group:
+          - name: core
+            paths: "tests/circuit_tests tests/core_tests tests/primitives_tests tests/jax_tests tests/test_typing.py tests/simulator_tests"
+            # pennylane-catalyst is unavailable on Windows, so qjit cannot run
+            # there and most tests in these two files call it without checking
+            # that catalyst is installed.
+            catalyst_ignore: "--ignore=tests/jax_tests/test_catalyst_interface.py --ignore=tests/jax_tests/test_qubit_array_fusion.py"
+          - name: algorithms-and-integrations
+            paths: "tests/algorithms_tests tests/operators_tests tests/block_encodings_tests tests/interface_tests tests/stim_integration_tests"
             # This module imports pennylane at the top, and pennylane is only
-            # installed through the catalyst extra, which Windows cannot use.
-            pytest-flags: '--ignore=tests/interface_tests/test_converter_qrisp_to_qml.py'
+            # installed through the catalyst extra, which is unavailable on
+            # Windows.
+            catalyst_ignore: "--ignore=tests/interface_tests/test_converter_qrisp_to_qml.py"
 
     steps:
       - name: Harden the runner (Audit all outbound calls)
@@ -74,7 +68,12 @@ jobs:
           python -m pip install --upgrade pip
           # Environment markers skip packages unsupported on Windows.
           pip install -e ".[dev,catalyst,xdsl,iqm]"
-      - name: Test with pytest (${{ matrix.test-group-name }})
+      - name: Test with pytest (${{ matrix.test_group.name }})
         shell: bash
         run: |
-          pytest ${{ matrix.test-group-paths }} ${{ matrix.pytest-flags }}
+          # The pyproject markers decide whether catalyst is installed.
+          if python -c "import importlib.util, sys; sys.exit(importlib.util.find_spec('catalyst') is None)"; then
+            pytest ${{ matrix.test_group.paths }}
+          else
+            pytest ${{ matrix.test_group.paths }} ${{ matrix.test_group.catalyst_ignore }}
+          fi

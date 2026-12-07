@@ -15,9 +15,11 @@ Qrisp needs **Python 3.11 or later, up to and including Python 3.13**
 (``>=3.11, <3.14``), so go ahead and set up a virtual environment with
 ``venv``, ``conda``, or whatever you normally use.
 
-Qrisp itself is pure Python and runs on Linux, macOS, and Windows. That said, a
-few optional dependencies don't publish builds for every platform, so pip will
-skip those automatically where they're unavailable.
+Qrisp itself is pure Python and runs on Linux, Windows, and macOS on Apple
+chips (M-series). Intel Macs are not supported because the pinned
+``jaxlib==0.7.1`` has no macOS x86_64 wheel, so the base install fails there.
+Other optional dependencies also don't publish builds for every platform, and
+pip skips those automatically where they're unavailable.
 
 .. warning::
     We recommend developing on Linux or macOS. Windows is fine for the core
@@ -34,20 +36,17 @@ reflected immediately without reinstalling:
     pip install -e .
 
 For development you will also want the test and documentation dependencies.
-Platform-specific packages use environment markers, so one command works
-everywhere:
+Platform-specific packages use environment markers, so one command works on
+Linux, Windows, and Apple-chip Macs:
 
 .. code-block:: bash
 
     # Complete development environment
     pip install -e ".[all]"
 
-pip skips anything that isn't available on your platform, so you don't need a
-separate Windows or Intel-Mac command:
-
-- On Windows, ``pyscf`` and ``pennylane-catalyst`` are skipped.
-- On Intel Macs, ``pennylane-catalyst`` is skipped. Macs with Apple chips
-  (M-series) get the full set.
+On Windows, pip automatically skips ``pyscf`` and ``pennylane-catalyst``.
+Intel Macs are not supported: the pinned ``jaxlib==0.7.1`` has no macOS x86_64
+wheel, so the base install fails there.
 
 If you only need the tests and docs, this is enough:
 
@@ -130,18 +129,9 @@ machine. That gives you a clean baseline to compare against later.
     # Run the full suite (it currently takes up to ~1 hour)
     pytest tests/
 
-If you're on an Intel Mac, the ``catalyst`` extra is skipped, so PennyLane
-and Catalyst won't be available. Skip the modules that import them:
-
-.. code-block:: bash
-
-    pytest tests/ \
-      --ignore=tests/interface_tests/test_converter_qrisp_to_qml.py \
-      --ignore=tests/jax_tests/test_catalyst_interface.py \
-      --ignore=tests/jax_tests/test_qubit_array_fusion.py
-
-    # Or use the Make target
-    make test-macos-intel
+If you're on an Intel Mac, you're out of luck: the pinned ``jaxlib==0.7.1``
+has no macOS x86_64 wheel, so Qrisp cannot be installed. Use a Mac with an
+Apple chip (M-series) instead.
 
 **Windows**
 

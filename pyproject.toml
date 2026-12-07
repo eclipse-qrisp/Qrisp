@@ -42,6 +42,7 @@ dependencies = [
     "tqdm",
     "dill",
     "psutil",
+    # jaxlib 0.7.1 has no macOS x86_64 wheel, so Intel Macs are not supported.
     "jax==0.7.1",
     "jaxlib==0.7.1"
 ]
@@ -57,8 +58,8 @@ iqm = [
 ]
 catalyst = [
     # pennylane-catalyst ships wheels for Linux (x86_64/aarch64) and macOS on
-    # Macs with Apple chips (M-series) only. The markers keep `all` installable
-    # on Windows and Intel Macs, where both packages are simply skipped.
+    # Macs with Apple chips (M-series) only. The marker keeps `all` installable
+    # on Windows, where both packages are simply skipped.
     "pennylane-catalyst==0.15.0; sys_platform == 'linux' or (sys_platform == 'darwin' and platform_machine == 'arm64')",
     "pennylane; sys_platform == 'linux' or (sys_platform == 'darwin' and platform_machine == 'arm64')",
 ]
@@ -112,8 +113,7 @@ all = [
 ]
 # On Windows, `all` leaves out catalyst because pennylane-catalyst ships no
 # Windows wheels, and `dev` leaves out pyscf because it does not support
-# Windows. On Intel Macs, catalyst is skipped as well. aqt and cudaq stay out
-# for the same reasons as in `all`.
+# Windows. aqt and cudaq stay out for the same reasons as in `all`.
 
 [project.urls]
 Homepage = "https://github.com/eclipse-qrisp/Qrisp"
