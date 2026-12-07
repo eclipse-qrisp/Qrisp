@@ -146,27 +146,34 @@ and Catalyst won't be available. Skip the modules that import them:
 **Windows**
 
 On Windows, ``pyscf`` and ``pennylane-catalyst`` aren't supported. The ``dev``
-extra skips ``pyscf`` on Windows automatically, but you still need to skip the
-modules that need PennyLane or Catalyst. ``test_converter_qrisp_to_qml.py``
-imports PennyLane at the top, and PennyLane only comes in through the
-``catalyst`` extra. The two JAX modules call Catalyst's ``qjit`` without
-checking whether Catalyst is installed, so they need skipping too:
+extra skips ``pyscf`` automatically, so the pyscf-based tests are deselected
+below. The modules that need PennyLane or Catalyst are ignored:
+``test_converter_qrisp_to_qml.py`` imports PennyLane at the top (and PennyLane
+only comes in through the ``catalyst`` extra), while the two JAX modules call
+Catalyst's ``qjit`` without checking whether Catalyst is installed:
 
 .. code-block:: bash
 
-    # Run the full suite while ignoring unsupported dependency tests
+    # --ignore skips a file entirely (import-time failures);
+    # --deselect removes one collected test (lazy imports).
+    # Run the full suite while skipping unsupported dependency tests
     pytest tests/ \
       --ignore=tests/interface_tests/test_converter_qrisp_to_qml.py \
       --ignore=tests/jax_tests/test_catalyst_interface.py \
-      --ignore=tests/jax_tests/test_qubit_array_fusion.py
+      --ignore=tests/jax_tests/test_qubit_array_fusion.py \
+      --deselect=tests/operators_tests/test_pyscf_interface.py::test_pyscf_interface \
+      --deselect=tests/operators_tests/test_fermionic_to_qubit.py::test_hamiltonian_H2 \
+      --deselect=tests/operators_tests/test_VQE_electronic_structure.py::test_vqe_electronic_structure_H2 \
+      --deselect=tests/operators_tests/test_VQE_electronic_structure.py::test_jasp_vqe_electronic_structure_H2 \
+      --deselect=tests/jax_tests/test_jasp_hamiltonian_simulation.py::test_jasp_hamiltonian_simulation_H2
 
     # Or use the Make target
     make test-windows
 
 .. note::
-    The ignores are split across test groups in CI: the two JAX modules belong
-    to the core group, while ``test_converter_qrisp_to_qml.py`` belongs to the
-    algorithms-and-integrations group. See
+    The catalyst ignores are split across test groups in CI: the two JAX
+    modules belong to the core group, while ``test_converter_qrisp_to_qml.py``
+    belongs to the algorithms-and-integrations group. See
     ``.github/workflows/qrisp_test_cross_platform.yml`` for the exact flags.
 
 **Subsystem testing (All Platforms)**
