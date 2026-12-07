@@ -313,38 +313,45 @@ def test_mismatched_blocks_rejected():
 # ---------------------------------------------------------------------------------------------------
 
 
+FACTORIZATIONS = ("dyadic", "naive")
+
+
+@pytest.mark.parametrize("factorization", FACTORIZATIONS)
 @pytest.mark.parametrize(("J", "N"), [(4, 4), (8, 4), (2, 8)])
-def test_chain_matches_classical_lift_uniform_clock(J, N):
+def test_chain_matches_classical_lift_uniform_clock(J, N, factorization):
     """Ancilla-free rotating drive: the circuit block equals sum_n (1 - n/N) G_n of the classical chain.
 
     (J, N) = (8, 4) has a port field wider than the clock field; (2, 8) the reverse.
     """
     omega, T = 1.5, 1.0
     HT = rotating_drive(omega, T, J)
-    chain = _Transducer.time_ordered(HT)
+    chain = _Transducer.time_ordered(HT, factorization)
     B = _joint_block(chain.to_block_encoding(N), [1])
     mats, c = _drive_oracle_matrices(omega, T, J), clock_weights(*uniform_clock(N))
     assert np.allclose(B, _chain_lift_reference(mats, 2, T / J, c), atol=ATOL)
     assert not np.allclose(B, _chain_lift_reference(mats[::-1], 2, T / J, c), atol=1e-2)  # order matters
 
 
-def test_chain_with_workspace_matches_classical_lift():
+@pytest.mark.parametrize("factorization", FACTORIZATIONS)
+def test_chain_with_workspace_matches_classical_lift(factorization):
     """A one-ancilla oracle exercises the zero-workspace rotation and the nonzero-workspace phase i."""
     omega, T, J, N, phi = 1.5, 1.0, 4, 4, 1.1
     HT = rotating_drive(omega, T, J, phi=phi)
-    chain = _Transducer.time_ordered(HT)
+    chain = _Transducer.time_ordered(HT, factorization)
     assert chain.ws_size == 1
     B = _joint_block(chain.to_block_encoding(N), [1])
     ref = _chain_lift_reference(_drive_oracle_matrices(omega, T, J, phi), 2, T / J, clock_weights(*uniform_clock(N)))
     assert np.allclose(B, ref, atol=ATOL)
 
 
-def test_chain_with_rank_one_clock_matches_classical_lift():
+@pytest.mark.parametrize("factorization", FACTORIZATIONS)
+def test_chain_with_rank_one_clock_matches_classical_lift(factorization):
     """A smoothed rank-one clock with a non-power-of-two horizon is exact against the classical lift."""
     omega, T, J = 1.5, 1.0, 4
     clock = smoothed_clock(2, 0, 3, 2, 1)
     assert len(clock[0]) & (len(clock[0]) - 1)  # not a power of two
-    B = _joint_block(_Transducer.time_ordered(rotating_drive(omega, T, J)).to_block_encoding(clock=clock), [1])
+    chain = _Transducer.time_ordered(rotating_drive(omega, T, J), factorization)
+    B = _joint_block(chain.to_block_encoding(clock=clock), [1])
     ref = _chain_lift_reference(_drive_oracle_matrices(omega, T, J), 2, T / J, clock_weights(*clock))
     assert np.allclose(B, ref, atol=ATOL)
 
@@ -366,15 +373,21 @@ def test_chain_validation():
         _Transducer("chain", [(1.0, rotating_drive(1.0, 1.0, 2))], delays=[2])
     chain = _Transducer.time_ordered(rotating_drive(1.0, 2.0, 4))
     assert (chain.J, chain.p, chain.num_ops, chain.catalyst_weight_bound()) == (4, 2, 1, 2.0)
+    assert chain.factorization == "dyadic"
+    with pytest.raises(ValueError, match="factorization"):
+        _Transducer.time_ordered(rotating_drive(1.0, 1.0, 4), "binary")
+    with pytest.raises(ValueError, match="J >= alpha T"):  # w = alpha T / J = 2 > 1
+        _Transducer.time_ordered(rotating_drive(1.0, 4.0, 2))
+    assert _Transducer.time_ordered(rotating_drive(1.0, 4.0, 2), "naive").w > 1  # the taps accept any w
 
 
 # ---------------------------------------------------------------------------------------------------
-# Jasp: query count, trace size, and the O(J) per-round cost of the naive chain
+# Jasp: query count, trace size, and the per-round cost (naive O(J), dyadic O(log J))
 # ---------------------------------------------------------------------------------------------------
 
 
-def _chain_counts(J, clock):
-    be = _Transducer.time_ordered(rotating_drive(1.5, 1.0, J)).to_block_encoding(clock=clock)
+def _chain_counts(J, clock, factorization="dyadic"):
+    be = _Transducer.time_ordered(rotating_drive(1.5, 1.0, J), factorization).to_block_encoding(clock=clock)
 
     def main():
         be.unitary(*be.create_ancillas(), QuantumFloat(1))
@@ -386,8 +399,10 @@ def test_chain_queries_and_ancillas_in_jasp():
     """N - 1 HAM-T calls (one controlled z each); ancillas are is_port and max(ceil log2 N, log2 J) idx qubits."""
     clock = smoothed_clock(2, 0, 7, 5, 1)  # the H0 clock for tau = 1, eps = 1e-3
     N = len(clock[0])
-    be, _, counts = _chain_counts(32, clock)
+    be, _, counts = _chain_counts(32, clock, "naive")
     assert counts["cz"] == N - 1  # the oracle z, controlled on is_port
+    # dyadic: plus one controlled z per M gate, 2 log2(J) per round (W_in^dagger and W_out)
+    assert _chain_counts(32, clock)[2]["cz"] == N - 1 + 2 * 5 * N
     assert [t.qv_size for t in be._anc_templates] == [1, max(int(np.ceil(np.log2(N))), 5)]
     assert np.isclose(be.alpha, clock[2])
 
@@ -404,9 +419,21 @@ def test_chain_trace_size_independent_of_N():
 def test_naive_chain_cost_is_linear_in_J():
     """Each round applies J taps: the gate count grows about linearly in J (H2 removes this factor)."""
     clock = smoothed_clock(2, 0, 7, 5, 1)
-    small, large = (sum(_chain_counts(J, clock)[2].values()) for J in (8, 32))
+    small, large = (sum(_chain_counts(J, clock, "naive")[2].values()) for J in (8, 32))
     J_RATIO = 4  # noqa: N806
     assert J_RATIO / 1.6 < large / small < J_RATIO * 1.1  # noqa: PLR2004
+
+
+def test_dyadic_chain_cost_is_logarithmic_in_J():
+    """The dyadic factorization (arXiv:2608.30629) costs O(a + log J) per round.
+
+    J = 8 -> 64 adds a few gates per time bit, and the dyadic chain is far cheaper than the naive one at J = 32.
+    """
+    clock = smoothed_clock(2, 0, 7, 5, 1)
+    small, large = (sum(_chain_counts(J, clock)[2].values()) for J in (8, 64))
+    assert large < 2 * small  # J grew 8x, log2 J 2x
+    naive = sum(_chain_counts(32, clock, "naive")[2].values())
+    assert sum(_chain_counts(32, clock)[2].values()) < naive / 5
 
 
 # ---------------------------------------------------------------------------------------------------

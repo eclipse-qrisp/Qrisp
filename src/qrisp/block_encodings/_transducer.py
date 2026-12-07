@@ -61,12 +61,13 @@ from qrisp.block_encodings.block_encoding_base import BlockEncoding
 from qrisp.block_encodings.block_encoding_linear_combination import _make_lcu_branch
 from qrisp.block_encodings.block_encoding_oracle import OracleBlockEncoding, _validate_cost
 from qrisp.block_encodings.predicates import _is_real
-from qrisp.core.gate_application_functions import cx, h, mcx, p, ry, x
+from qrisp.core.gate_application_functions import cx, h, mcx, p, ry, x, z
 from qrisp.environments import control, invert
 from qrisp.jasp import jrange, q_switch, qache
 from qrisp.qtypes import QuantumBool
 
 _KINDS = ("query", "cayley", "chain")
+_CHAIN_FACTORIZATIONS = ("dyadic", "naive")
 _MAX_PLAIN_MCX_CONTROLS = 2  # wider all-zero checks use the linear balauca decomposition
 _MIN_HORIZON = 2
 
@@ -129,10 +130,18 @@ class _Transducer:
     :meth:`to_block_encoding`.
     """
 
-    def __init__(
-        self, kind: str, terms: Sequence, costs: Sequence | None = None, delays: Sequence | None = None
+    def __init__(  # noqa: PLR0913, PLR0917
+        self,
+        kind: str,
+        terms: Sequence,
+        costs: Sequence | None = None,
+        delays: Sequence | None = None,
+        factorization: str = "dyadic",
     ) -> None:
         terms, delays = self._validate_module(kind, terms, delays)
+        if factorization not in _CHAIN_FACTORIZATIONS:
+            raise ValueError(f"Unknown chain factorization {factorization!r}; use one of {_CHAIN_FACTORIZATIONS}.")
+        self.factorization = factorization
         weights, phases = self._port_weights(kind, terms)
         layouts = [_AncillaLayout.from_templates(be._anc_templates) for _, be in terms]
         if not all(layout.has_static_sizes for layout in layouts):
@@ -210,6 +219,14 @@ class _Transducer:
         self.w = ham_t.alpha * ham_t.T / ham_t.J
         c, s = (1 - self.w / 2) / (1 + self.w / 2), math.sqrt(2 * self.w) / (1 + self.w / 2)
         self.tap_angle = 2 * math.atan2(s, c)  # R_y(tap_angle) diag(1, i) = [[c, -is], [s, ic]]
+        # Dyadic factorization (arXiv:2608.30629, Lemma 10): M_in(r) = R_y(2 atan2(1, r)) Z and
+        # M_out(r) = R_y(2 atan2(r, 1)) Z on time bit l with r = c^(2^l); Rot(c^J) = R_y(2 acos(c^J)).
+        powers = [c ** (2**ell) for ell in range(self.p)]
+        self.m_in_angles = [2 * math.atan2(1.0, r) for r in powers]
+        self.m_out_angles = [2 * math.atan2(r, 1.0) for r in powers]
+        if self.factorization == "dyadic" and self.w > 1:
+            raise ValueError(f"The dyadic chain needs J >= alpha T (w <= 1), but w = {self.w}; increase J.")
+        self.rot_angle = 2 * math.acos(c**self.J) if c > 0 else float("nan")
 
     # -- constructors --------------------------------------------------------------------------------
     @classmethod
@@ -223,15 +240,19 @@ class _Transducer:
         return cls("cayley", [(1.0, block_encoding)])
 
     @classmethod
-    def time_ordered(cls, ham_t: TimeIndexedBlockEncoding) -> _Transducer:
+    def time_ordered(cls, ham_t: TimeIndexedBlockEncoding, factorization: str = "dyadic") -> _Transducer:
         r"""Time-ordered Cayley chain on one indexed HAM-T port (Chen-Gao-Wang-Zhou, arXiv:2608.06094).
 
         The transfer function at :math:`z = 1` is the time-ordered Cayley product
         :math:`U_C = \prod_{j=J-1}^{0} (I - iwH_j/2\alpha)(I + iwH_j/2\alpha)^{-1}` with :math:`w = \alpha T/J`,
         which approximates :math:`\mathcal T e^{-i\int_0^T H(t)\,dt}` to
         :math:`\beta T^2/2J + (\alpha T)^3/12J^2` (their eq. 13). One HAM-T query per round.
+
+        ``factorization="dyadic"`` (default) applies :math:`S^\circ` with :math:`O(a + \log J)` gates through the
+        dyadic factorization of arXiv:2608.30629 (Lemma 10, Prop. 11); ``"naive"`` applies the :math:`J` taps
+        one by one (:math:`O(J(a + \log J))` gates), kept as a reference.
         """
-        return cls("chain", [(1.0, ham_t)])
+        return cls("chain", [(1.0, ham_t)], factorization=factorization)
 
     @classmethod
     def weighted_cayley(
@@ -314,6 +335,59 @@ class _Transducer:
             _flag_all_zero(idx_bits + ws_bits, zq)
         self._xor_port_label(is_port, idx, previous)
 
+    def _time_bit_gate(self, flag, idx, ell: int, angle: float) -> None:
+        """Apply the self-inverse M(r) = R_y(angle) Z to time bit ``ell``, controlled on ``flag``."""
+        with control(flag[0]):
+            z(idx[ell])
+            ry(angle, idx[ell])
+
+    def _next_flag(self, flags, idx, ell: int) -> None:
+        """Toggle flags[ell + 1] iff flags[ell] = 1 and time bit ``ell`` = 0."""
+        x(idx[ell])
+        mcx([flags[ell][0], idx[ell]], flags[ell + 1][0])
+        x(idx[ell])
+
+    def _dyadic_w_dagger(self, is_port, idx, ws_bits, flags, angles) -> None:  # noqa: PLR0913, PLR0917
+        r"""Apply :math:`\widehat W^\dagger` (arXiv:2608.30629, Sec. 3.2).
+
+        For l = 0, ..., m - 1: M(c^{2^l}) on time bit l, controlled on ``is_port = 1``, a zero workspace and
+        time bits below l all zero. The flags f_l are built incrementally (f_{l+1} = f_l and T_l = 0) after
+        T_l's gate has acted, and uncomputed in reverse order at the end: f_{l+1} depends only on bits that no
+        later gate touches.
+        """
+        m = self.p
+        x(is_port)
+        _flag_all_zero([is_port[0], *ws_bits], flags[0])  # f_0 = [port sector] and [ws = 0]
+        x(is_port)
+        for ell in range(m):
+            if ell:
+                self._next_flag(flags, idx, ell - 1)
+            self._time_bit_gate(flags[ell], idx, ell, angles[ell])
+        for ell in range(m - 1, 0, -1):
+            self._next_flag(flags, idx, ell - 1)
+        x(is_port)
+        _flag_all_zero([is_port[0], *ws_bits], flags[0])
+        x(is_port)
+
+    def _dyadic_chain_system(self, is_port, idx, workspace, scratch, k_idx: int) -> None:  # noqa: PLR0913, PLR0917
+        r"""Apply the dyadic factorization of the chain with :math:`O(a + \log J)` gates.
+
+        :math:`S^\circ = \widehat W_{out}\,\widehat{Rot}(c^J)\,\Phi_P\,\widehat W_{in}^\dagger`
+        (arXiv:2608.30629, eq. 35). Verified classically against the naive tap product in our encoding
+        (Drafts, h2/check_dyadic.py).
+        """
+        zq, flags = scratch[0], scratch[1:]
+        idx_bits = [idx[i] for i in range(k_idx)]
+        ws_bits = [workspace[i] for i in range(self.ws_size)] if workspace is not None else []
+        self._dyadic_w_dagger(is_port, idx, ws_bits, flags, self.m_in_angles)  # W_in^dagger
+        p(np.pi / 2, is_port)  # Phi_P: phase i on the whole port sector
+        _flag_all_zero(idx_bits + ws_bits, zq)
+        with control(zq):
+            ry(self.rot_angle, is_port)  # Rot(c^J) between public slot 0 and port label 0
+        _flag_all_zero(idx_bits + ws_bits, zq)
+        with invert():
+            self._dyadic_w_dagger(is_port, idx, ws_bits, flags, self.m_out_angles)  # W_out
+
     def _oracles(self, is_port, idx_port, workspace, operands, scheduled: Sequence[bool]) -> None:  # noqa: PLR0913, PLR0917
         """Apply the scheduled ports to their whole sector (all delay slots at once)."""
         if not any(scheduled):
@@ -370,6 +444,9 @@ class _Transducer:
 
     def _system_on_ready(self, is_port, idx, idx_port, workspace, scratch, k_idx: int) -> None:  # noqa: PLR0913, PLR0917
         """Apply S to public slot 0 and to port states at delay slot 0; buffered states wait untouched."""
+        if self.kind == "chain" and self.factorization == "dyadic":
+            self._dyadic_chain_system(is_port, idx, workspace, scratch, k_idx)
+            return
         if self.b == 0:  # without delays every port state is ready
             self._system(is_port, idx, idx_port, workspace, scratch[0], k_idx)
             return
@@ -418,6 +495,8 @@ class _Transducer:
         ws_size, p_bits, R, b = self.ws_size, self.p, self.R, self.b
         k_idx = max(k, p_bits + b)  # public: clock slot; port: port index, then delay slot
         n_scratch = 1 if b == 0 else 3  # zero-check flag (+ ready flags with delays)
+        if self.kind == "chain" and self.factorization == "dyadic":
+            n_scratch = 1 + p_bits  # zero-check flag + one dyadic flag per time bit
 
         def views(idx):
             return self._views(idx, k, k_idx)
