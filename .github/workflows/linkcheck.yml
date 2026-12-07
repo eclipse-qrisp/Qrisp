@@ -88,6 +88,17 @@ jobs:
                 .filter((r) => r.status === 'broken' || r.status === 'timeout');
             }
 
+            // Sphinx reasons repeat the URL ("... for url: https://...") and
+            // connection errors embed long urllib3 reprs; keep the useful part.
+            function shortReason(info) {
+              let text = String(info ?? '').replace(/\s+/g, ' ').trim();
+              const cause = text.match(/Caused by (\w+)/);
+              if (cause) {
+                text = cause[1];
+              }
+              return text.replace(/ for url: \S+/, '').slice(0, 200);
+            }
+
             let links;
             if (failed.length === 0) {
               links = '_No broken links were recorded; the failure may come from ' +
@@ -96,7 +107,7 @@ jobs:
               links = failed
                 .slice(0, MAX_LINKS)
                 .map((r) => {
-                  const info = String(r.info ?? '').replace(/\s+/g, ' ').slice(0, 200);
+                  const info = shortReason(r.info);
                   return `- [ ] \`${r.filename}:${r.lineno}\` (${r.status}) <${r.uri}>` +
                     (info ? ` - ${info}` : '');
                 })
@@ -107,8 +118,7 @@ jobs:
               }
             }
 
-            const body = fs
-              .readFileSync('.github/linkcheck_issue.md', 'utf8')
+            const fill = (template) => template
               .replaceAll('{{ env.RUN_URL }}', process.env.RUN_URL)
               .replaceAll('{{ BROKEN_LINKS }}', links);
 
@@ -123,14 +133,14 @@ jobs:
               await github.rest.issues.createComment({
                 ...context.repo,
                 issue_number: existing.number,
-                body: `The link check failed again.\n\n${body}`,
+                body: fill(fs.readFileSync('.github/linkcheck_comment.md', 'utf8')),
               });
               core.info(`Commented on existing issue #${existing.number}`);
             } else {
               const { data: issue } = await github.rest.issues.create({
                 ...context.repo,
                 title: TITLE,
-                body,
+                body: fill(fs.readFileSync('.github/linkcheck_issue.md', 'utf8')),
                 labels: ['documentation', 'CI'],
               });
               core.info(`Opened issue #${issue.number}`);

@@ -145,7 +145,12 @@ linkcheck_ignore = [
     r"^https://resonance\.meetiqm\.com/",
     # Linked from the Windows/WSL note in general/tutorial/H2.ipynb.
     r"^https://harshityadav95\.medium\.com/",
+    r"^https://iopscience\.iop\.org/",
 ]
+
+# Some journal sites (e.g. quantum-journal.org) occasionally time out from CI
+# runners; retry before reporting a link as broken.
+linkcheck_retries = 3
 
 # Map external documentation inventories so that cross-references to Python
 # standard-library symbols (e.g. :exc:`RuntimeError`, :class:`~collections.abc.Mapping`)
