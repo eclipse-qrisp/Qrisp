@@ -28,6 +28,7 @@ from .block_encoding_arithmetic import (
 )
 from .block_encoding_base import BlockEncoding
 from .block_encoding_linear_combination import LinearCombinationBlockEncoding
+from .block_encoding_oracle import OracleBlockEncoding, apply_as_oracle
 from .block_encoding_product import ProductBlockEncoding
 from .constructors import (
     build_from_array,
@@ -60,6 +61,7 @@ BlockEncoding.__rmul__ = apply_mul
 BlockEncoding.__matmul__ = apply_matmul
 BlockEncoding.__neg__ = apply_neg
 BlockEncoding.kron = apply_kron
+BlockEncoding.as_oracle = apply_as_oracle
 
 BlockEncoding.inv = apply_inv
 BlockEncoding.poly = apply_poly
@@ -67,4 +69,4 @@ BlockEncoding.pseudo_inv = apply_pseudo_inv
 BlockEncoding.sim = apply_sim
 BlockEncoding.svt = apply_svt
 
-__all__ = ["BlockEncoding", "LinearCombinationBlockEncoding", "ProductBlockEncoding"]
+__all__ = ["BlockEncoding", "LinearCombinationBlockEncoding", "OracleBlockEncoding", "ProductBlockEncoding"]
