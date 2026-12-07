@@ -41,13 +41,15 @@ automatically, so you don't have to install them by hand.
        skipped.
    * - macOS (Intel)
      - Not supported
-     - ``jaxlib==0.7.1`` has no macOS ``x86_64`` wheel, so JAX is unavailable.
+     - ``jaxlib==0.7.1`` has no macOS ``x86_64`` wheel, so pip skips the
+       ``jax``/``jaxlib`` requirements and ``import qrisp`` fails with
+       ``ModuleNotFoundError``.
 
 .. warning::
     We recommend developing on Linux or macOS with an Apple chip (M-series).
     Windows works for the core library, but many development dependencies
     (such as ``pyscf`` and ``pennylane-catalyst``) are not supported there.
-    pip skips those packages automatically, and the affected tests are skipped
+    **pip skips those packages automatically**, and the affected tests are skipped
     too; see :ref:`DevGuideRunningTests`.
 
 We recommend installing Qrisp in *editable* mode so that every change you make to the source is
@@ -68,7 +70,7 @@ If you only need the tests and docs, this is enough:
 
 .. code-block:: bash
 
-    pip install -e ".[dev,docs]"
+    pip install -e ".[dev,docs,xdsl]"
 
 Optional dependency groups
 ^^^^^^^^^^^^^^^^^^^^^^^^^^

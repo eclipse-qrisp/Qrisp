@@ -18,10 +18,7 @@ PYSCF_DESELECT := \
 	--deselect=tests/operators_tests/test_VQE_electronic_structure.py::test_jasp_vqe_electronic_structure_H2 \
 	--deselect=tests/jax_tests/test_jasp_hamiltonian_simulation.py::test_jasp_hamiltonian_simulation_H2
 
-test-macos-intel:
-	pytest tests/ $(CATALYST_IGNORES)
-
 test-windows:
 	pytest tests/ $(CATALYST_IGNORES) $(PYSCF_DESELECT)
 
-.PHONY: release-notes test-macos-intel test-windows
+.PHONY: release-notes test-windows

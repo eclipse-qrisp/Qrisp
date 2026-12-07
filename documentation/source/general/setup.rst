@@ -9,12 +9,27 @@ and macOS on Apple chips (M-series), and supports Python 3.11 through 3.13
 (``>=3.11, <3.14``).
 
 .. note::
-    Some optional dependencies don't support every platform:
+    Some dependencies don't support every platform:
 
-    - **Windows:** ``pyscf`` and ``pennylane-catalyst`` are not supported.
-    - **macOS:** Intel Macs are not supported because the pinned
-      ``jaxlib==0.7.1`` has no macOS ``x86_64`` wheel. Use a Mac with an Apple chip
-      (M-series), where ``pennylane-catalyst`` is also available.
+    .. list-table::
+       :header-rows: 1
+       :widths: 18 18 64
+
+       * - Platform
+         - Status
+         - Notes
+       * - Linux
+         - Supported
+         - Full installation.
+       * - macOS (Apple chips)
+         - Supported
+         - M-series only. ``pennylane-catalyst`` is also available.
+       * - Windows
+         - Core library only
+         - ``pyscf`` and ``pennylane-catalyst`` are not supported.
+       * - macOS (Intel)
+         - Not supported
+         - ``jaxlib==0.7.1`` has no macOS ``x86_64`` wheel.
 
     The ``all`` extra skips unsupported optional packages automatically. For
     details, see :ref:`DevGuideGettingStarted`.
