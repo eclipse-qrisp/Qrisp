@@ -1,0 +1,306 @@
+# ********************************************************************************
+# * Copyright (c) 2026 the Qrisp authors
+# *
+# * This program and the accompanying materials are made available under the
+# * terms of the Eclipse Public License 2.0 which is available at
+# * http://www.eclipse.org/legal/epl-2.0.
+# *
+# * This Source Code may also be made available under the following Secondary
+# * Licenses when the conditions for such availability set forth in the Eclipse
+# * Public License, v. 2.0 are satisfied: GNU General Public License, version 2
+# * with the GNU Classpath Exception which is
+# * available at https://www.gnu.org/software/classpath/license.html.
+# *
+# * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
+# ********************************************************************************
+
+"""Tests for the private transducer core (milestone M0) and BlockEncoding.as_oracle."""
+
+import jax
+import numpy as np
+import pytest
+from jax.tree_util import tree_flatten, tree_unflatten
+
+from qrisp import QuantumFloat, make_jaspr, merge, ry, z
+from qrisp.block_encodings import BlockEncoding
+from qrisp.block_encodings._transducer import _resolve_port_costs, _Transducer
+from qrisp.block_encodings.ancilla_layout import _qf_template
+from qrisp.block_encodings.block_encoding_oracle import OracleBlockEncoding
+from qrisp.jasp import count_ops
+from qrisp.operators import X, Z
+
+ATOL = 1e-6
+# Cayley of Y = (Z + X)/2: the catalyst weight is W = 2 (I + Y^2)^{-1} = 4/3, and the
+# uniform-clock error for this transfer function is exactly W / N.
+W_ZX = 4 / 3
+X_SCALAR = 0.37
+# Reference: uniform clock with N = 4 on the scalar Cayley junction at x = 0.37, computed classically.
+G4_SCALAR = 0.431550 - 0.357337j
+
+# ---------------------------------------------------------------------------------------------------
+# helpers
+# ---------------------------------------------------------------------------------------------------
+
+
+def _block(be, n_op):
+    """Return alpha * <anc = 0, o| U |anc = 0, b> for all operand basis states (static mode)."""
+    d = 2**n_op
+    out = np.zeros((d, d), complex)
+    for b in range(d):
+        op = QuantumFloat(n_op)
+        if b:
+            op[:] = b
+        ancs = be.create_ancillas()
+        merge(op, *ancs)  # an encoding may never touch the operand; keep everything in one session
+        be.unitary(*ancs, op)
+        amp = op.qs.statevector("function")
+        # Every registered variable except the operand is an ancilla or a view into one (#1041 workspace
+        # views stay registered in static mode): post-select all of them on 0.
+        others = [qv for qv in op.qs.qv_list if qv is not op]
+        for o in range(d):
+            vals = {op: o}
+            vals.update({qv: qv.decoder(0) for qv in others})
+            out[o, b] = amp(vals)
+    return be.alpha * out
+
+
+def _pauli(kind, qubit, n):
+    """Return the Pauli matrix on ``qubit`` of an n-qubit QuantumFloat (bit i of the index is qubit i)."""
+    d = 2**n
+    mat = np.zeros((d, d))
+    for o in range(d):
+        if kind == "Z":
+            mat[o, o] = (-1) ** ((o >> qubit) & 1)
+        else:
+            mat[o ^ (1 << qubit), o] = 1
+    return mat
+
+
+def _uniform_clock_reference(S, O_hat, d_pub, N):
+    """Return G~_N = sum_n (1 - n/N) G_n with G_0 = A, G_n = B O (D O)^{n-1} C (Low eq. 3.17)."""
+    A, B, C, D = S[:d_pub, :d_pub], S[:d_pub, d_pub:], S[d_pub:, :d_pub], S[d_pub:, d_pub:]
+    G, M = [A], C
+    for _ in range(1, N):
+        G.append(B @ O_hat @ M)
+        M = D @ O_hat @ M
+    return sum((N - n) / N * G[n] for n in range(N))
+
+
+def _weighted_cayley_reference(coeffs, unitaries, N):
+    """Return the reference block for WeightedCayley over ancilla-free self-inverse ports."""
+    d = unitaries[0].shape[0]
+    lam = np.abs(coeffs)
+    w = lam / lam.sum()
+    om = np.vstack([np.sqrt(wj) * np.eye(d) for wj in w])
+    m = len(coeffs)
+    S = np.block([[np.zeros((d, d)), -1j * om.T], [om, 1j * (np.eye(m * d) - om @ om.T)]])
+    O_hat = np.zeros((m * d, m * d), complex)
+    for j, (c, U) in enumerate(zip(coeffs, unitaries)):
+        O_hat[j * d : (j + 1) * d, j * d : (j + 1) * d] = np.sign(c) * U
+    return _uniform_clock_reference(S, O_hat, d, N)
+
+
+def _cayley(Y):
+    """Return the Cayley transform (I - iY)(I + iY)^{-1}."""
+    eye = np.eye(Y.shape[0])
+    return (eye - 1j * Y) @ np.linalg.inv(eye + 1j * Y)
+
+
+def _reflection_be(x_val):
+    """Return a self-inverse block encoding of the scalar x (ancilla reflection [[x, s], [s, -x]])."""
+    phi = 2 * np.arccos(x_val)
+
+    def unitary(anc, op):
+        z(anc)
+        ry(phi, anc)
+
+    return BlockEncoding(1.0, [_qf_template(1)], unitary, is_hermitian=True)
+
+
+def _main_for(be):
+    """Return a Jasp-traceable function applying ``be`` to a one-qubit operand."""
+
+    def main():
+        be.unitary(*be.create_ancillas(), QuantumFloat(1))
+
+    return main
+
+
+BZ = BlockEncoding.from_operator(Z(0))
+BX = BlockEncoding.from_operator(X(0))
+Zm, Xm = _pauli("Z", 0, 1), _pauli("X", 0, 1)
+
+# ---------------------------------------------------------------------------------------------------
+# T1-T4b: exactness of the encoded block
+# ---------------------------------------------------------------------------------------------------
+
+
+def test_query_uniform_clock_T1():
+    """A direct query with a uniform clock encodes (N - 1)/N O."""
+    N = 8
+    B = _block(_Transducer.query(BX).to_block_encoding(N), 1)
+    assert np.allclose(B, (N - 1) / N * Xm, atol=ATOL)
+
+
+def test_cayley_scalar_reflection_T2():
+    """The scalar Cayley junction matches its classical uniform-clock value at N = 4."""
+    B = _block(_Transducer.cayley(_reflection_be(X_SCALAR)).to_block_encoding(4), 1)
+    assert np.allclose(B, G4_SCALAR * np.eye(2), atol=1e-5)
+
+
+def test_cayley_scalar_reflection_converges_T3():
+    """The scalar Cayley junction converges to (1 - ix)/(1 + ix) within the BJY bound."""
+    N = 64
+    B = _block(_Transducer.cayley(_reflection_be(X_SCALAR)).to_block_encoding(N), 1)
+    F = (1 - 1j * X_SCALAR) / (1 + 1j * X_SCALAR)
+    W = 2 / (1 + X_SCALAR**2)
+    err = abs(B[0, 0] - F)
+    assert err <= 2 * np.sqrt(W / N)
+    assert np.isclose(err, W / N, atol=2e-3)
+
+
+@pytest.mark.parametrize("N", [4, 8])
+@pytest.mark.parametrize("coeffs", [(0.5, 0.5), (0.5, -0.5), (0.3, 0.7)])
+def test_weighted_cayley_exact_T4(N, coeffs):
+    """WeightedCayley over two Pauli ports matches the classical reference, including signs."""
+    H = coeffs[0] * BZ + coeffs[1] * BX
+    B = _block(_Transducer.weighted_cayley(H).to_block_encoding(N), 1)
+    assert np.allclose(B, _weighted_cayley_reference(np.array(coeffs), [Zm, Xm], N), atol=ATOL)
+
+
+def test_weighted_cayley_converges_to_cayley_T4():
+    """WeightedCayley(Z, X) is W/N away from Cay((Z + X)/2)."""
+    N = 32
+    B = _block(_Transducer.weighted_cayley(0.5 * BZ + 0.5 * BX).to_block_encoding(N), 1)
+    assert np.isclose(np.linalg.norm(B - _cayley((Zm + Xm) / 2), 2), W_ZX / N, atol=1e-4)
+
+
+def test_cayley_on_lcu_port_with_workspace():
+    """One Cayley port on an LCU block encoding exercises the shared workspace (nonzero-ancilla branch)."""
+    N = 32
+    BY = BlockEncoding.from_operator(0.5 * Z(0) + 0.5 * X(0))
+    B = _block(_Transducer.cayley(BY).to_block_encoding(N), 1)
+    assert np.isclose(np.linalg.norm(B - _cayley((Zm + Xm) / 2), 2), W_ZX / N, atol=1e-4)
+
+
+def test_more_ports_than_clock_slots_T4b():
+    """With m_pad = 8 > N = 4 the clock uses the lower 2 of 3 idx qubits; comparisons use the full idx."""
+    n, N, m_pad, k_idx = 4, 4, 8, 3
+    paulis = [(Z, "Z", i) for i in range(n)] + [(X, "X", i) for i in range(n)]
+    coeffs = np.linspace(1.0, 2.0, len(paulis))
+    terms = [c * BlockEncoding.from_operator(P(i)) for c, (P, _, i) in zip(coeffs, paulis)]
+    T = _Transducer.weighted_cayley(sum(terms[1:], terms[0]))
+    be = T.to_block_encoding(N)
+    assert T.m_pad == m_pad
+    assert be._anc_templates[1].qv_size == k_idx
+    ref = _weighted_cayley_reference(coeffs, [_pauli(k, i, n) for _, k, i in paulis], N)
+    assert np.allclose(_block(be, n), ref, atol=ATOL)
+
+
+# ---------------------------------------------------------------------------------------------------
+# T5-T6: Jasp trace size and resource counts
+# ---------------------------------------------------------------------------------------------------
+
+
+def test_trace_size_grows_with_log_N_only_T5():
+    """The round is traced once (qache inside jrange); only the log2(N)-wide idx checks grow with N."""
+    T = _Transducer.weighted_cayley(0.5 * BZ + 0.5 * BX)
+    small, large = (len(str(make_jaspr(_main_for(T.to_block_encoding(N)))())) for N in (16, 256))
+    assert large < 2 * small  # N grew 16x, log2(N) only 2x
+
+
+@pytest.mark.parametrize("N", [8, 32])
+def test_oracle_call_count_and_ancillas_T6(N):
+    """Each port is called N - 1 times; ancillas are the port flag and log2(N) index qubits."""
+    be = _Transducer.weighted_cayley(0.5 * BZ + 0.5 * BX).to_block_encoding(N)
+    counts = count_ops(meas_behavior="0")(_main_for(be))()
+    assert counts.get("cz", 0) == N - 1  # the Z port (last round: S only)
+    assert [t.qv_size for t in be._anc_templates] == [1, int(np.log2(N))]
+    assert be.alpha == 1.0
+
+
+# ---------------------------------------------------------------------------------------------------
+# T7: validation
+# ---------------------------------------------------------------------------------------------------
+
+
+def test_non_hermitian_port_rejected_T7():
+    """Cayley junctions need self-inverse ports until dilation arrives (M1)."""
+    non_herm = BlockEncoding(1.0, [], lambda op: None, is_hermitian=False)
+    with pytest.raises(NotImplementedError, match="Hermitian"):
+        _Transducer.cayley(non_herm)
+
+
+@pytest.mark.parametrize("N", [1, 3, 6, 8.0])
+def test_horizon_must_be_power_of_two_T7(N):
+    """The uniform clock needs a Python int power-of-two horizon."""
+    with pytest.raises(ValueError, match="power of two"):
+        _Transducer.cayley(BZ).to_block_encoding(N)
+
+
+def test_cost_resolution_T7():
+    """Costs come from costs=[...] or as_oracle; mismatches and conflicts raise."""
+    expensive = 100.0
+    H = BZ + BX.as_oracle(cost=expensive)
+    assert _resolve_port_costs(H.terms) == [1.0, expensive]
+    assert _resolve_port_costs(H.terms, [5, None]) == [5.0, expensive]
+    with pytest.raises(ValueError, match="2 terms after flattening"):
+        _resolve_port_costs(H.terms, [1, 2, 3])
+    with pytest.raises(ValueError, match="attached cost"):
+        _resolve_port_costs(H.terms, [None, 7])
+
+
+@pytest.mark.parametrize("bad", [0, -1, float("inf"), 1j])
+def test_invalid_cost_rejected_T7(bad):
+    """Costs must be finite, positive real numbers."""
+    with pytest.raises((ValueError, TypeError)):
+        BZ.as_oracle(cost=bad)
+
+
+def test_traced_cost_rejected_T7():
+    """A traced cost cannot fix the query schedule."""
+
+    @jax.jit
+    def f(c):
+        BZ.as_oracle(cost=c)
+        return c
+
+    with pytest.raises(TypeError, match="static"):
+        f(1.0)
+
+
+# ---------------------------------------------------------------------------------------------------
+# as_oracle contract
+# ---------------------------------------------------------------------------------------------------
+
+
+def test_as_oracle_stops_flattening():
+    """A wrapped sum stays one term of an enclosing sum."""
+    cost = 2.0
+    inner = BZ + BX
+    assert len((inner + BZ).terms) == len(inner.terms) + 1
+    H = inner.as_oracle(cost=cost) + 0.01 * BX
+    assert len(H.terms) == len(inner.terms)
+    assert isinstance(H.terms[0][1], OracleBlockEncoding)
+    assert H.terms[0][1].cost == cost
+
+
+def test_as_oracle_preserves_block_encoding():
+    """Wrapping changes neither the encoded matrix nor an existing cost unless asked."""
+    cost, new_cost = 3.0, 4.0
+    wrapped = (0.5 * BZ + 0.5 * BX).as_oracle(cost=cost)
+    assert np.allclose(_block(wrapped, 1), _block(0.5 * BZ + 0.5 * BX, 1), atol=ATOL)
+    assert wrapped.as_oracle() is wrapped
+    assert wrapped.as_oracle(cost=new_cost).cost == new_cost
+
+
+def test_as_oracle_pytree_roundtrip_keeps_cost():
+    """The static cost survives a JAX pytree flatten/unflatten."""
+    cost = 7.0
+    wrapped = BZ.as_oracle(cost=cost)
+    leaves, treedef = tree_flatten(wrapped)
+    rebuilt = tree_unflatten(treedef, leaves)
+    assert isinstance(rebuilt, OracleBlockEncoding)
+    assert rebuilt.cost == cost
+    assert rebuilt.alpha == wrapped.alpha
+    assert rebuilt.is_hermitian == wrapped.is_hermitian
