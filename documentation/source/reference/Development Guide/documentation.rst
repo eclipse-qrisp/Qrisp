@@ -34,10 +34,46 @@ separated by dashes (``Parameters``, ``Returns``, ``Examples``, etc.),
 following the `NumPy docstring style <https://numpydoc.readthedocs.io/en/latest/format.html>`_.
 This is the pattern already used in the existing codebase.
 
+Linking to other pages
+----------------------
+
+In reStructuredText documents, internal links must use Sphinx roles so that
+they are validated during the build and by the scheduled link check:
+
+- ``:doc:`` links to another document.
+- ``:ref:`` links to a label. Labels are case-insensitive, so use the
+  lowercase form in directives such as sphinx-design cards.
+- Clickable images and cards should use the sphinx-design ``:link:`` option
+  with ``:link-type: doc`` (or ``:link-type: ref`` when the target document
+  path contains spaces) instead of an image ``:target:`` or a raw anchor.
+
+Markdown cells in Jupyter notebooks cannot use Sphinx roles. Link to other
+source documents with a path relative to the notebook that ends in ``.rst``
+for reference pages or ``.ipynb`` for notebooks (URL-encode spaces as ``%20``).
+The link checker validates these paths too:
+
+.. code-block:: markdown
+
+    [QuantumFloat](../../reference/Quantum%20Types/QuantumFloat.rst)
+
+For example:
+
+.. code-block:: rst
+
+    See :doc:`Contributing Guide </reference/Development Guide/index>`
+    and :ref:`quantumfloat`.
+
+Do not hardcode generated ``*.html`` paths such as
+``general/tutorial/Shor.html``, and do not write internal links as raw HTML
+``<a href="...html">``. Those point at build output rather than source, so the
+link checker cannot verify them and they silently rot when pages are renamed.
+
 Checklist for documentation contributions:
 
 - All docstring ``Examples`` blocks execute correctly.
 - New pages are registered in the appropriate ``index.rst`` ``toctree``.
+- Internal links use Sphinx roles (or relative ``.rst``/``.ipynb`` paths in
+  notebook Markdown), not hardcoded ``*.html`` paths or raw anchors.
 - Cross-references (e.g., ``:ref:`QuantumFloat```) resolve without warnings.
 - The build produces zero new Sphinx warnings.
 
