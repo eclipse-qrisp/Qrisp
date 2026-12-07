@@ -11,9 +11,19 @@ verifying that everything works before you make any changes.
 Environment setup
 -----------------
 
-Qrisp currently requires **Python 3.11 or later, up to and including Python 3.13**
-(``>=3.11, <3.14``). We recommend working inside a virtual
-environment (e.g. ``venv``, ``conda``, or any other tool you prefer).
+Qrisp needs **Python 3.11 or later, up to and including Python 3.13**
+(``>=3.11, <3.14``), so go ahead and set up a virtual environment with
+``venv``, ``conda``, or whatever you normally use.
+
+Qrisp itself is pure Python and runs on Linux, macOS, and Windows. That said, a
+few optional dependencies don't publish builds for every platform, so the
+install command you want depends on the operating system you're on.
+
+.. warning::
+    We recommend developing on Linux or macOS. Windows is fine for the core
+    library, but many development dependencies (such as ``pyscf`` and
+    ``pennylane-catalyst``) are not supported there. If you do develop on
+    Windows, expect to leave out a few extras and skip the tests that need them.
 
 We recommend installing Qrisp in *editable* mode so that every change you make to the source is
 reflected immediately without reinstalling:
@@ -22,53 +32,116 @@ reflected immediately without reinstalling:
 
     pip install -e .
 
-For development you will also want the test and documentation dependencies:
+For development you will also want the test and documentation dependencies.
+Pick the command that matches your platform:
+
+**Linux**
 
 .. code-block:: bash
 
-    pip install -e ".[dev,docs]"
+    # Complete development environment, including every optional extra
+    pip install -e ".[all]"
+
+**macOS**
+
+.. code-block:: bash
+
+    # Complete development environment, including every optional extra
+    pip install -e ".[all]"
+
+.. note::
+    ``pennylane-catalyst`` only publishes macOS wheels for Macs with Apple
+    chips (M-series, ``arm64``). If you're on an Intel Mac, install the extras
+    without ``catalyst``:
+
+    .. code-block:: bash
+
+        pip install -e ".[qiskit,iqm,xdsl,docs,dev]"
 
 **Windows**
 
-.. note::
-    The ``dev`` dependency group includes ``pyscf``, which is not supported on Windows.
-    Windows users should install ``dev-windows`` instead. It contains the same test and
-    code-style tools as ``dev``, without ``pyscf``:
-
 .. code-block:: bash
 
-    pip install -e ".[dev-windows,docs]"
+    # Complete development environment supported on Windows
+    pip install -e ".[all-windows]"
 
-.. list-table:: Optional dependency groups
+.. note::
+    ``pyscf`` (which comes with ``dev``) and ``pennylane-catalyst`` (the
+    ``catalyst`` extra) aren't supported on Windows. ``all-windows`` swaps
+    ``dev-windows`` in for ``dev`` and leaves out ``catalyst``. If you only need
+    the tests and docs, this is enough:
+
+    .. code-block:: bash
+
+        pip install -e ".[dev-windows,docs]"
+
+Platform compatibility of optional dependencies
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here's a quick rundown of which extras work where:
+
+.. list-table::
    :header-rows: 1
-   :widths: 15 40
+   :widths: 20 10 15 10 45
 
    * - Group
+     - Linux
+     - macOS
+     - Windows
      - What it installs
    * - ``dev``
-     - Test runner (pytest), simulators (qiskit-aer, cirq), and chemistry (pyscf)
+     - Yes
+     - Yes
+     - No
+     - Test runner, simulators, and chemistry (``pyscf``). Use ``dev-windows`` on Windows.
    * - ``dev-windows``
-     - Same as ``dev`` but without ``pyscf``, for Windows
+     - Yes
+     - Yes
+     - Yes
+     - Same as ``dev`` but without ``pyscf``.
    * - ``docs``
-     - Sphinx and related extensions for building the documentation
+     - Yes
+     - Yes
+     - Yes
+     - Sphinx and related extensions for building the documentation.
    * - ``aqt``
-     - Client for AQT quantum hardware. Its pytest plugin only loads when
-       ``pytest-httpx`` is installed, so install that as well if you run the tests
+     - Yes
+     - Yes
+     - Yes
+     - Client for AQT quantum hardware. Excluded from ``all``; its pytest plugin
+       also needs ``pytest-httpx``.
    * - ``qiskit``
-     - Qiskit Aer simulator and IBM Quantum Runtime hardware
+     - Yes
+     - Yes
+     - Yes
+     - Qiskit Aer simulator and IBM Quantum Runtime hardware.
    * - ``iqm``
-     - Client for IQM quantum hardware
+     - Yes
+     - Yes
+     - Yes
+     - Client for IQM quantum hardware.
    * - ``catalyst``
-     - PennyLane Catalyst JIT compiler *(Not supported on Windows)*
+     - Yes
+     - M-series Macs only
+     - No
+     - PennyLane Catalyst JIT compiler. No Windows wheels, and no Intel macOS wheel.
    * - ``xdsl``
-     - xDSL compiler infrastructure
+     - Yes
+     - Yes
+     - Yes
+     - xDSL compiler infrastructure.
    * - ``all``
+     - Yes
+     - M-series Macs only
+     - No
      - Everything except ``aqt``: the base install plus ``dev``, ``docs``, and
-       every backend/client/compiler extra (``qiskit``, ``iqm``, ``catalyst``,
-       ``xdsl``) for a complete development environment
+       every backend/client/compiler extra. Inherits the ``catalyst`` limitations.
    * - ``all-windows``
-     - Windows version of ``all``: the base install plus ``dev-windows``, ``docs``,
-       ``qiskit`` and  ``iqm``. It leaves out ``aqt``, and ``catalyst`` because they are not supported on Windows.
+     - Yes
+     - Yes
+     - Yes
+     - Windows version of ``all``: ``dev-windows`` instead of ``dev``, and no
+       ``catalyst``.
 
 Include the groups you need in brackets, either at install time or later:
 
@@ -101,25 +174,52 @@ Confirm that Qrisp can be imported and reports the expected version:
 Running the test suite
 ----------------------
 
-Before making any changes, confirm that the existing test suite passes on your
-machine. This gives you a clean baseline to compare against.
+Before you change anything, try to get the existing test suite passing on your
+machine. That gives you a clean baseline to compare against later.
 
-**Linux and macOS**
+**Linux**
 
 .. code-block:: bash
 
-    # Run the full suite (note: this currently takes up to ~1 hour)
+    # Run the full suite (it currently takes up to ~1 hour)
     pytest tests/
+
+**macOS**
+
+.. code-block:: bash
+
+    # Run the full suite (it currently takes up to ~1 hour)
+    pytest tests/
+
+If you're on an Intel Mac, the ``catalyst`` extra won't install, so PennyLane
+and Catalyst won't be available. Skip the modules that import them:
+
+.. code-block:: bash
+
+    pytest tests/ \
+      --ignore=tests/interface_tests/test_converter_qrisp_to_qml.py \
+      --ignore=tests/jax_tests/test_catalyst_interface.py \
+      --ignore=tests/jax_tests/test_qubit_array_fusion.py
 
 **Windows**
 
-.. note::
-    Because certain unsupported dependencies (pyscf, pennylane-catalyst) are not supported on Windows, you must ignore specific interface and JAX tests when running the suite:
+On Windows, ``pyscf`` and ``pennylane-catalyst`` aren't supported, so install
+``dev-windows`` (which leaves out ``pyscf``) and skip the modules that need
+PennyLane or Catalyst. ``test_converter_qrisp_to_qml.py`` imports PennyLane at
+the top, and PennyLane only comes in through the ``catalyst`` extra. The two JAX
+modules call Catalyst's ``qjit`` without checking whether Catalyst is
+installed, so they need skipping too:
 
 .. code-block:: bash
 
     # Run the full suite while ignoring unsupported dependency tests
     pytest tests/ --ignore=tests/interface_tests/test_converter_qrisp_to_qml.py --ignore=tests/jax_tests/test_catalyst_interface.py --ignore=tests/jax_tests/test_qubit_array_fusion.py
+
+.. note::
+    The ignores are split across test groups in CI: the two JAX modules belong
+    to the core group, while ``test_converter_qrisp_to_qml.py`` belongs to the
+    algorithms-and-integrations group. See
+    ``.github/workflows/qrisp_test_cross_platform.yml`` for the exact flags.
 
 **Subsystem testing (All Platforms)**
 
