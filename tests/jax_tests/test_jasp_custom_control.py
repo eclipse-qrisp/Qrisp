@@ -97,3 +97,25 @@ def test_custom_control_in_nested_and_inverted_controls():
     jaspr = make_jaspr(test_f)()
     qc = jaspr.to_qc()
     assert qc.cnot_count() < 50
+
+
+def test_custom_control_in_an_inverted_control_on_several_qubits():
+    """A custom controlled function also runs under an inverted control on several qubits."""
+
+    @custom_control
+    def flip(qb, ctrl=None):
+        if ctrl is None:
+            x(qb)
+        else:
+            cx(ctrl, qb)
+
+    @boolean_simulation
+    def main(value):
+        a = QuantumFloat(2)
+        a[:] = value
+        target = QuantumBool()
+        with control([a[0], a[1]], invert=True):
+            flip(target[0])
+        return measure(target)
+
+    assert [bool(main(value)) for value in range(4)] == [True, True, True, False]

@@ -16,6 +16,8 @@
 
 """Tests for control in Jasp mode."""
 
+from contextlib import nullcontext
+
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -33,6 +35,7 @@ from qrisp import (
     h,
     invert,
     mcp,
+    mcx,
     measure,
     rz,
     swap,
@@ -45,6 +48,7 @@ from qrisp.jasp import (
     qache,
     terminal_sampling,
 )
+from qrisp.jasp.jasp_expression.centerclass import _control_condition
 
 UNSUPPORTED_MESSAGE = "Don't know how to control from input type"
 
@@ -514,13 +518,12 @@ def test_jasp_quantum_invert_several_controls(ctrl_state):
 
 
 def test_jasp_quantum_invert_helper_qubits_are_released():
-    """The helper qubits of nested inverted blocks are released, and no other variable is."""
+    """Nested inverted blocks leave only the variables of the program registered."""
     registered = {}
 
     def main():
         a, b = QuantumFloat(2), QuantumFloat(2)
-        # Named like the Python variable holding the helper, so a helper named after
-        # its variable would make the tracing session delete this one instead.
+        # A helper of the inverted blocks with the same name must not take its place.
         user = QuantumBool(name="condition")
         with control([a[0], a[1]], invert=True), control([b[0], b[1]], invert=True):
             x(user)
@@ -554,3 +557,119 @@ def test_jasp_quantum_invert_several_controls_in_superposition(ctrl_state):
     # A helper qubit left entangled with the controls, or a relative phase between
     # the branches, would spread the result over several outcomes.
     assert main() == pytest.approx({(0, False): 1.0})
+
+
+@pytest.mark.parametrize(
+    ("outer_invert", "inner_invert"),
+    [(False, True), (True, False), (True, True)],
+)
+def test_jasp_nested_inverted_quantum_control(outer_invert, inner_invert):
+    """Nested controls combine their conditions when either of them is inverted."""
+
+    @boolean_simulation
+    def main(value):
+        b = QuantumFloat(4)
+        b[:] = value
+        target = QuantumBool()
+        with control([b[0], b[1]], 3, invert=outer_invert):
+            with control([b[2], b[3]], ctrl_state="10", invert=inner_invert):
+                x(target)
+        return measure(target), measure(b)
+
+    for value in range(16):
+        # Qubits 0 and 1 in 1 (ctrl_state 3), qubit 2 in 1 and qubit 3 in 0 ("10").
+        outer = (value & 0b0011 == 0b0011) != outer_invert
+        inner = (value & 0b1100 == 0b0100) != inner_invert
+        fired, controls = main(value)
+        assert bool(fired) == (outer and inner)
+        assert int(controls) == value
+
+
+@pytest.mark.parametrize("outer_control", [False, True])
+def test_jasp_inverted_quantum_control_is_synthesized_with_the_enclosing_controls(outer_control):
+    """The condition of an inverted block is computed when the Jaspr is flattened, together
+    with any enclosing control, so it costs as many CNOTs as computing it by hand.
+    """
+
+    def inverted_block():
+        ctrl, target = QuantumVariable(3), QuantumBool()
+        with control(ctrl[0]) if outer_control else nullcontext():
+            with control([ctrl[1], ctrl[2]], invert=True):
+                x(target)
+        return target
+
+    def by_hand():
+        ctrl, target, helper = QuantumVariable(3), QuantumBool(), QuantumBool()
+        mcx([ctrl[1], ctrl[2]], helper)
+        x(helper)
+        with control(ctrl[0]) if outer_control else nullcontext():
+            with control(helper):
+                x(target)
+        x(helper)
+        mcx([ctrl[1], ctrl[2]], helper)
+        helper.delete()
+        return target
+
+    def cnot_count(function):
+        return make_jaspr(function)().to_qc()[-1].transpile().count_ops()["cx"]
+
+    assert cnot_count(inverted_block) == cnot_count(by_hand)
+
+
+def test_jasp_inverted_quantum_control_in_an_inversion():
+    """Inverting an inverted block applies the inverse of its body under the same condition."""
+
+    def cyclic_shift(qf):
+        swap(qf[0], qf[1])
+        swap(qf[1], qf[2])
+
+    @boolean_simulation
+    def main(value):
+        a = QuantumFloat(2)
+        a[:] = value
+        qf = QuantumFloat(3)
+        x(qf[0])
+        with invert(), control([a[0], a[1]], invert=True):
+            cyclic_shift(qf)
+        return measure(qf)
+
+    # The inverse shift moves qubit 0 to qubit 1, unless a is 3.
+    assert [int(main(value)) for value in range(4)] == [0b010, 0b010, 0b010, 0b001]
+
+
+def test_controlled_jaspr_condition():
+    """Jaspr.control and ControlledJaspr.control take the state as an integer or a string,
+    and keep negated states as ranges, which move back when controls are added in front.
+    """
+
+    def body():
+        target = QuantumBool()
+        x(target)
+        return target
+
+    jaspr = make_jaspr(body)()
+    inner = jaspr.control(2, ctrl_state=1, invert=True)
+    assert (inner.ctrl_state, inner.inverted_ranges) == ("01", ((0, 2),))
+
+    outer = inner.control(1, ctrl_state="0")
+    assert (outer.ctrl_state, outer.inverted_ranges) == ("001", ((1, 3),))
+
+    negated_outer = inner.control(2, ctrl_state=-1, invert=True)
+    assert (negated_outer.ctrl_state, negated_outer.inverted_ranges) == ("1101", ((0, 2), (2, 4)))
+
+    assert jaspr.control(1, ctrl_state="1", invert=True).inverted_ranges == ()
+
+
+@pytest.mark.parametrize(
+    ("num_ctrl", "ctrl_state", "negated", "expected"),
+    [
+        (2, -1, False, ("11", False)),
+        (3, 1, False, ("001", False)),
+        (2, "10", True, ("10", True)),
+        (1, "1", True, ("0", False)),
+        (1, 0, True, ("1", False)),
+    ],
+)
+def test_control_condition(num_ctrl, ctrl_state, negated, expected):
+    """The state becomes a bitstring, and inverting a single control flips its state."""
+    assert _control_condition(num_ctrl, ctrl_state, negated) == expected
