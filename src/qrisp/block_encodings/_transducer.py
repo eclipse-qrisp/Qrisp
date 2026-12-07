@@ -38,7 +38,12 @@ Register layout (see the M0 design note):
 * scratch (one flag): allocated once outside ``jrange``.
 
 Modules: ``query`` (:math:`F = zO`), ``cayley`` / ``weighted_cayley``
-(:math:`F(1) = (I - iY)(I + iY)^{-1}`, :math:`Y = \sum_j c_j A_j / \Lambda`).
+(:math:`F(1) = (I - iY)(I + iY)^{-1}`, :math:`Y = \sum_j c_j A_j / \Lambda`), and ``time_ordered``
+(milestone H1): Chen-Gao-Wang-Zhou's chain :math:`S^\circ = R_{J-1} \cdots R_0` of partially transmitting
+Cayley taps on one *indexed* HAM-T port (arXiv:2608.06094, eqs. 18-22), with
+:math:`F(1) = U_C = \prod_j (I - iwH_j/2\alpha)(I + iwH_j/2\alpha)^{-1}`, :math:`w = \alpha T/J`. The time
+label of the port lives in the port field of ``idx``, and the HAM-T oracle receives that view as its first
+operand.
 """
 
 from __future__ import annotations
@@ -50,17 +55,18 @@ import jax
 import numpy as np
 
 from qrisp.alg_primitives.state_preparation import prepare
+from qrisp.block_encodings._time_indexed import TimeIndexedBlockEncoding
 from qrisp.block_encodings.ancilla_layout import _AncillaLayout, _maximum_layout_size, _qf_template
 from qrisp.block_encodings.block_encoding_base import BlockEncoding
 from qrisp.block_encodings.block_encoding_linear_combination import _make_lcu_branch
 from qrisp.block_encodings.block_encoding_oracle import OracleBlockEncoding, _validate_cost
 from qrisp.block_encodings.predicates import _is_real
-from qrisp.core.gate_application_functions import h, mcx, p, x
+from qrisp.core.gate_application_functions import cx, h, mcx, p, ry, x
 from qrisp.environments import control, invert
 from qrisp.jasp import jrange, q_switch, qache
 from qrisp.qtypes import QuantumBool
 
-_KINDS = ("query", "cayley")
+_KINDS = ("query", "cayley", "chain")
 _MAX_PLAIN_MCX_CONTROLS = 2  # wider all-zero checks use the linear balauca decomposition
 _MIN_HORIZON = 2
 
@@ -126,37 +132,8 @@ class _Transducer:
     def __init__(
         self, kind: str, terms: Sequence, costs: Sequence | None = None, delays: Sequence | None = None
     ) -> None:
-        if kind not in _KINDS:
-            raise ValueError(f"Unknown transducer module {kind!r}.")
-        terms = list(terms)
-        if not terms:
-            raise ValueError("At least one port is required.")
-        if kind == "query" and len(terms) != 1:
-            raise ValueError("The query module has exactly one port.")
-        delays = [1] * len(terms) if delays is None else list(delays)
-        if len(delays) != len(terms):
-            raise ValueError(f"Got {len(delays)} delays for {len(terms)} ports.")
-        if any(not isinstance(r, int) or isinstance(r, bool) or r < 1 or r & (r - 1) for r in delays):
-            raise ValueError(f"Port delays must be Python int powers of two (prototype), but got {delays}.")
-        if len({be.num_ops for _, be in terms}) != 1:
-            raise ValueError("All ports must act on the same number of operands.")
-        weights, phases = [], []
-        for c, be in terms:
-            if not isinstance(be, BlockEncoding):
-                raise TypeError(f"Expected a BlockEncoding port, but got {type(be).__name__}.")
-            if kind == "cayley" and not be.is_hermitian:
-                raise NotImplementedError(
-                    "A Cayley junction requires a Hermitian (self-inverse) block-encoding unitary; "
-                    "dilation of non-Hermitian ports arrives in M1."
-                )
-            eff = c * be.alpha
-            if isinstance(eff, jax.core.Tracer) or not _is_real(eff):
-                raise NotImplementedError("M0 supports real, static coefficients only.")
-            eff = float(np.real(eff))
-            if eff == 0:
-                raise ValueError("Port coefficients must be nonzero.")
-            weights.append(abs(eff))
-            phases.append(0.0 if eff > 0 else np.pi)  # -V_j is still self-inverse
+        terms, delays = self._validate_module(kind, terms, delays)
+        weights, phases = self._port_weights(kind, terms)
         layouts = [_AncillaLayout.from_templates(be._anc_templates) for _, be in terms]
         if not all(layout.has_static_sizes for layout in layouts):
             raise NotImplementedError("M0 requires ports with static ancilla sizes.")
@@ -173,9 +150,66 @@ class _Transducer:
         self.m_pad = 2**self.p
         self.ws_size = int(_maximum_layout_size(layouts))
         self.num_ops = terms[0][1].num_ops
+        self.indexed = kind == "chain"  # the port oracle also receives the idx_port view (time label)
+        if self.indexed:
+            self._setup_chain(terms[0][1])
         self.delays = delays
         self.R = max(delays)  # macro-round length: every delay divides it
         self.b = int(math.log2(self.R))  # delay-field width, stored in idx above the port bits
+
+    @staticmethod
+    def _validate_module(kind: str, terms: Sequence, delays: Sequence | None) -> tuple[list, list[int]]:
+        """Check the module kind, the port list and the port delays; return them as lists."""
+        if kind not in _KINDS:
+            raise ValueError(f"Unknown transducer module {kind!r}.")
+        terms = list(terms)
+        if not terms:
+            raise ValueError("At least one port is required.")
+        if kind in {"query", "chain"} and len(terms) != 1:
+            raise ValueError(f"The {kind} module has exactly one port.")
+        if kind == "chain" and not isinstance(terms[0][1], TimeIndexedBlockEncoding):
+            raise TypeError("The time-ordered chain needs a TimeIndexedBlockEncoding (HAM-T) port.")
+        if kind == "chain" and delays is not None:
+            raise NotImplementedError("Port delays are not supported on the time-ordered chain.")
+        delays = [1] * len(terms) if delays is None else list(delays)
+        if len(delays) != len(terms):
+            raise ValueError(f"Got {len(delays)} delays for {len(terms)} ports.")
+        if any(not isinstance(r, int) or isinstance(r, bool) or r < 1 or r & (r - 1) for r in delays):
+            raise ValueError(f"Port delays must be Python int powers of two (prototype), but got {delays}.")
+        if len({be.num_ops for _, be in terms}) != 1:
+            raise ValueError("All ports must act on the same number of operands.")
+        return terms, delays
+
+    @staticmethod
+    def _port_weights(kind: str, terms: list) -> tuple[list[float], list[float]]:
+        """Return the port weights |c_j alpha_j| and sign phases; check port types and hermiticity."""
+        weights, phases = [], []
+        for c, be in terms:
+            if not isinstance(be, BlockEncoding):
+                raise TypeError(f"Expected a BlockEncoding port, but got {type(be).__name__}.")
+            if kind in {"cayley", "chain"} and not be.is_hermitian:
+                raise NotImplementedError(
+                    "A Cayley junction requires a Hermitian (self-inverse) block-encoding unitary; "
+                    "dilation of non-Hermitian ports arrives in M1."
+                )
+            eff = c * be.alpha
+            if isinstance(eff, jax.core.Tracer) or not _is_real(eff):
+                raise NotImplementedError("M0 supports real, static coefficients only.")
+            eff = float(np.real(eff))
+            if eff == 0:
+                raise ValueError("Port coefficients must be nonzero.")
+            weights.append(abs(eff))
+            phases.append(0.0 if eff > 0 else np.pi)  # -V_j is still self-inverse
+        return weights, phases
+
+    def _setup_chain(self, ham_t: TimeIndexedBlockEncoding) -> None:
+        """Time grid and tap rotation of the time-ordered chain (Chen et al., eq. 18)."""
+        self.J = ham_t.J
+        self.p = ham_t.time_qubits  # the port field holds the time label
+        self.num_ops = ham_t.num_system_ops
+        self.w = ham_t.alpha * ham_t.T / ham_t.J
+        c, s = (1 - self.w / 2) / (1 + self.w / 2), math.sqrt(2 * self.w) / (1 + self.w / 2)
+        self.tap_angle = 2 * math.atan2(s, c)  # R_y(tap_angle) diag(1, i) = [[c, -is], [s, ic]]
 
     # -- constructors --------------------------------------------------------------------------------
     @classmethod
@@ -187,6 +221,17 @@ class _Transducer:
     def cayley(cls, block_encoding: BlockEncoding) -> _Transducer:
         r"""Cayley junction on one Hermitian port, :math:`F(1) = (I - iA/\alpha)(I + iA/\alpha)^{-1}`."""
         return cls("cayley", [(1.0, block_encoding)])
+
+    @classmethod
+    def time_ordered(cls, ham_t: TimeIndexedBlockEncoding) -> _Transducer:
+        r"""Time-ordered Cayley chain on one indexed HAM-T port (Chen-Gao-Wang-Zhou, arXiv:2608.06094).
+
+        The transfer function at :math:`z = 1` is the time-ordered Cayley product
+        :math:`U_C = \prod_{j=J-1}^{0} (I - iwH_j/2\alpha)(I + iwH_j/2\alpha)^{-1}` with :math:`w = \alpha T/J`,
+        which approximates :math:`\mathcal T e^{-i\int_0^T H(t)\,dt}` to
+        :math:`\beta T^2/2J + (\alpha T)^3/12J^2` (their eq. 13). One HAM-T query per round.
+        """
+        return cls("chain", [(1.0, ham_t)])
 
     @classmethod
     def weighted_cayley(
@@ -210,6 +255,9 @@ class _Transducer:
 
     def _system(self, is_port, idx, idx_port, workspace, zq, k_idx: int) -> None:  # noqa: PLR0913, PLR0917
         """One application of the system matrix S on the active subspace (sizes passed statically)."""
+        if self.kind == "chain":
+            self._chain_system(is_port, idx, workspace, zq, k_idx)
+            return
         idx_bits = [idx[i] for i in range(k_idx)]
         if self.kind == "query":
             _flag_all_zero(idx_bits, zq)  # public slot 0 <-> port 0
@@ -235,6 +283,37 @@ class _Transducer:
             with control(is_port[0]):
                 prepare(idx_port, self._port_amplitudes())
 
+    def _xor_port_label(self, is_port, idx, mask: int) -> None:
+        """XOR the port field of ``idx`` with the static ``mask`` on the port sector only."""
+        for bit in range(self.p):
+            if (mask >> bit) & 1:
+                cx(is_port[0], idx[bit])
+
+    def _chain_system(self, is_port, idx, workspace, zq, k_idx: int) -> None:  # noqa: PLR0913, PLR0917
+        r"""One application of :math:`S^\circ = R_{J-1} \cdots R_0` (Chen et al., eqs. 18, 21-22).
+
+        Tap :math:`R_j` acts on public slot 0 and port label :math:`j`: with a zero workspace it applies
+        :math:`\begin{pmatrix} c & -is \\ s & ic \end{pmatrix}` on ``is_port``; port label :math:`j` with a
+        nonzero workspace gets the phase :math:`i`; all other states are untouched. Each tap is realized at
+        label 0 between XOR relabellings of the port field (verified classically in H0).
+        """
+        idx_bits = [idx[i] for i in range(k_idx)]
+        ws_bits = [workspace[i] for i in range(self.ws_size)] if workspace is not None else []
+        previous = 0
+        for j in range(self.J):  # R_0 first
+            self._xor_port_label(is_port, idx, previous ^ j)
+            previous = j
+            _flag_all_zero(idx_bits, zq)  # public slot 0 or port label j
+            with control(zq):
+                p(np.pi / 2, is_port)  # phase i on port label j, any workspace
+            if ws_bits:
+                _flag_all_zero(idx_bits, zq)
+                _flag_all_zero(idx_bits + ws_bits, zq)
+            with control(zq):
+                ry(self.tap_angle, is_port)  # (c, s) rotation with the public slot, zero workspace only
+            _flag_all_zero(idx_bits + ws_bits, zq)
+        self._xor_port_label(is_port, idx, previous)
+
     def _oracles(self, is_port, idx_port, workspace, operands, scheduled: Sequence[bool]) -> None:  # noqa: PLR0913, PLR0917
         """Apply the scheduled ports to their whole sector (all delay slots at once)."""
         if not any(scheduled):
@@ -244,7 +323,7 @@ class _Transducer:
             _make_lcu_branch(be.unitary, layout, has_ws, phase, phase != 0.0) if due else _noop
             for (_, be), layout, phase, due in zip(self.terms, self.layouts, self.phases, scheduled)
         ]
-        args = ([workspace] if has_ws else []) + list(operands)
+        args = ([workspace] if has_ws else []) + ([idx_port] if self.indexed else []) + list(operands)
         with control(is_port[0]):
             if self.m == 1:
                 branches[0](*args)
@@ -408,5 +487,8 @@ class _Transducer:
 
     # -- classical reference -----------------------------------------------------------------------
     def catalyst_weight_bound(self) -> float:
-        """Upper bound on the catalyst weight W used for the uniform-clock error bound (Cayley: 2)."""
+        """Upper bound on the catalyst weight W (query: 1, Cayley: 2, chain: alpha T by Chen et al. eq. 24)."""
+        if self.kind == "chain":
+            ham_t = self.terms[0][1]
+            return float(ham_t.alpha * ham_t.T)
         return 1.0 if self.kind == "query" else 2.0

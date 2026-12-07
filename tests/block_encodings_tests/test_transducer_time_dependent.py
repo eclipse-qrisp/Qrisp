@@ -22,7 +22,9 @@ from jax.tree_util import tree_flatten, tree_unflatten
 
 from qrisp import QuantumFloat, control, merge, ry, z
 from qrisp.block_encodings import BlockEncoding
+from qrisp.block_encodings._clocks import clock_weights, smoothed_clock, uniform_clock
 from qrisp.block_encodings._time_indexed import TimeIndexedBlockEncoding
+from qrisp.block_encodings._transducer import _Transducer
 from qrisp.block_encodings.ancilla_layout import _qf_template
 from qrisp.jasp import count_ops
 from qrisp.operators import X, Z
@@ -93,8 +95,12 @@ def _drive_block(theta):
     return BlockEncoding(1.0, [], unitary, is_hermitian=True)
 
 
-def rotating_drive(omega, T, J):
-    """HAM-T of H(t) = cos(wt) Z + sin(wt) X with O(log J) controlled rotations (theta_j is linear in j)."""
+def rotating_drive(omega, T, J, phi=None):
+    """HAM-T of H(t) = cos(wt) Z + sin(wt) X with O(log J) controlled rotations (theta_j is linear in j).
+
+    With ``phi``, the oracle also applies R_y(phi) Z to one ancilla qubit (a tensor factor with top-left
+    cos(phi/2)), which exercises the workspace and the nonzero-workspace phase of the chain taps.
+    """
     n_t = int(np.log2(J))
     step = omega * T / J
 
@@ -103,12 +109,69 @@ def rotating_drive(omega, T, J):
             with control(t[b]):
                 ry(sign * step * 2**b, op)
 
-    def unitary(t, op):
+    def drive(t, op):
         rotate(t, op, -1)
         z(op)
         rotate(t, op, 1)
 
-    return TimeIndexedBlockEncoding(1.0, [], unitary, T, J)
+    if phi is None:
+        return TimeIndexedBlockEncoding(1.0, [], drive, T, J)
+
+    def unitary(anc, t, op):
+        drive(t, op)
+        z(anc)
+        ry(phi, anc)
+
+    return TimeIndexedBlockEncoding(1.0, [_qf_template(1)], unitary, T, J)
+
+
+def _drive_oracle_matrices(omega, T, J, phi=None):
+    """Full unitaries of the rotating-drive oracle per time step, ancilla index above the operand."""
+    mats = [_drive(omega * j * T / J) for j in range(J)]
+    if phi is None:
+        return mats
+    a = np.array([[np.cos(phi / 2), np.sin(phi / 2)], [np.sin(phi / 2), -np.cos(phi / 2)]])
+    return [np.kron(a, m) for m in mats]
+
+
+def _chain_lift_reference(oracles, d, w, c):
+    """Classical lift of the time-ordered chain: sum_n c_n G_n on the public space of dimension d.
+
+    Port space: J labels x (ancilla, operand) of dimension len(oracles[j]); the zero-ancilla states are the
+    first d of each label. R_j couples public k with (j, 0, k) by [[c, -is], [s, ic]] and multiplies
+    (j, anc != 0) by i (Chen et al., eqs. 18, 21).
+    """
+    J, dp = len(oracles), oracles[0].shape[0]
+    D = d + J * dp
+    cc, ss = (1 - w / 2) / (1 + w / 2), np.sqrt(2 * w) / (1 + w / 2)
+    S = np.eye(D, dtype=complex)
+    for j in range(J):
+        R = np.eye(D, dtype=complex)
+        base = d + j * dp
+        for k in range(d):
+            a, b = k, base + k
+            R[a, a], R[a, b], R[b, a], R[b, b] = cc, -1j * ss, ss, 1j * cc
+        for k in range(d, dp):
+            R[base + k, base + k] = 1j
+        S = R @ S
+    O_hat = np.zeros((J * dp, J * dp), complex)
+    for j, U in enumerate(oracles):
+        O_hat[j * dp : (j + 1) * dp, j * dp : (j + 1) * dp] = U
+    A, B, C, Dm = S[:d, :d], S[:d, d:], S[d:, :d], S[d:, d:]
+    G, M = [A], C
+    for _ in range(1, len(c)):
+        G.append(B @ O_hat @ M)
+        M = Dm @ O_hat @ M
+    return sum(cn * Gn for cn, Gn in zip(c, G))
+
+
+def _cayley_product(mats, w):
+    """U_C = prod_j (I - i w H_j / 2)(I + i w H_j / 2)^{-1}, R_0 first (H_j already divided by alpha)."""
+    d = mats[0].shape[0]
+    U = np.eye(d, dtype=complex)
+    for H in mats:
+        U = (np.eye(d) - 0.5j * w * H) @ np.linalg.inv(np.eye(d) + 0.5j * w * H) @ U
+    return U
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -243,3 +306,63 @@ def test_mismatched_blocks_rejected():
     two_ops = BlockEncoding(1.0, [], lambda a, b: None, num_ops=2, is_hermitian=True)
     with pytest.raises(ValueError, match="same number of operands"):
         TimeIndexedBlockEncoding.from_blocks([_drive_block(0.0), two_ops], 1.0)
+
+
+# ---------------------------------------------------------------------------------------------------
+# time-ordered Cayley chain on an indexed HAM-T port: exactness against the classical lift
+# ---------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("J", "N"), [(4, 4), (8, 4), (2, 8)])
+def test_chain_matches_classical_lift_uniform_clock(J, N):
+    """Ancilla-free rotating drive: the circuit block equals sum_n (1 - n/N) G_n of the classical chain.
+
+    (J, N) = (8, 4) has a port field wider than the clock field; (2, 8) the reverse.
+    """
+    omega, T = 1.5, 1.0
+    HT = rotating_drive(omega, T, J)
+    chain = _Transducer.time_ordered(HT)
+    B = _joint_block(chain.to_block_encoding(N), [1])
+    mats, c = _drive_oracle_matrices(omega, T, J), clock_weights(*uniform_clock(N))
+    assert np.allclose(B, _chain_lift_reference(mats, 2, T / J, c), atol=ATOL)
+    assert not np.allclose(B, _chain_lift_reference(mats[::-1], 2, T / J, c), atol=1e-2)  # order matters
+
+
+def test_chain_with_workspace_matches_classical_lift():
+    """A one-ancilla oracle exercises the zero-workspace rotation and the nonzero-workspace phase i."""
+    omega, T, J, N, phi = 1.5, 1.0, 4, 4, 1.1
+    HT = rotating_drive(omega, T, J, phi=phi)
+    chain = _Transducer.time_ordered(HT)
+    assert chain.ws_size == 1
+    B = _joint_block(chain.to_block_encoding(N), [1])
+    ref = _chain_lift_reference(_drive_oracle_matrices(omega, T, J, phi), 2, T / J, clock_weights(*uniform_clock(N)))
+    assert np.allclose(B, ref, atol=ATOL)
+
+
+def test_chain_with_rank_one_clock_matches_classical_lift():
+    """A smoothed rank-one clock with a non-power-of-two horizon is exact against the classical lift."""
+    omega, T, J = 1.5, 1.0, 4
+    clock = smoothed_clock(2, 0, 3, 2, 1)
+    assert len(clock[0]) & (len(clock[0]) - 1)  # not a power of two
+    B = _joint_block(_Transducer.time_ordered(rotating_drive(omega, T, J)).to_block_encoding(clock=clock), [1])
+    ref = _chain_lift_reference(_drive_oracle_matrices(omega, T, J), 2, T / J, clock_weights(*clock))
+    assert np.allclose(B, ref, atol=ATOL)
+
+
+def test_chain_lift_reference_reproduces_cayley_product():
+    """Sanity check of the classical reference: a long uniform clock converges to U_C (W <= alpha T)."""
+    omega, T, J, N = 1.5, 1.0, 4, 2000
+    mats = _drive_oracle_matrices(omega, T, J)
+    ref = _chain_lift_reference(mats, 2, T / J, clock_weights(*uniform_clock(N)))
+    err = np.linalg.norm(ref - _cayley_product(mats, T / J), 2)
+    assert err <= 2 * np.sqrt(T / N)
+
+
+def test_chain_validation():
+    """The chain needs a TimeIndexedBlockEncoding port and supports no delays."""
+    with pytest.raises(TypeError, match="TimeIndexedBlockEncoding"):
+        _Transducer("chain", [(1.0, _drive_block(0.0))])
+    with pytest.raises(NotImplementedError, match="delays"):
+        _Transducer("chain", [(1.0, rotating_drive(1.0, 1.0, 2))], delays=[2])
+    chain = _Transducer.time_ordered(rotating_drive(1.0, 2.0, 4))
+    assert (chain.J, chain.p, chain.num_ops, chain.catalyst_weight_bound()) == (4, 2, 1, 2.0)
