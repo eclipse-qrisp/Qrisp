@@ -215,6 +215,12 @@ Improvements
   longer contains progress bar text
   (`PR #991 <https://github.com/eclipse-qrisp/Qrisp/pull/991>`_).
 
+* **Faster modular inversion for** ``BigInteger`` **and Jasp Montgomery arithmetic:**
+  ``bi_modinv`` and Montgomery multiplication setup are now significantly faster
+  for large integers, speeding up Jasp resource estimation such as Shor's order
+  finding
+  (`PR #1055 <https://github.com/eclipse-qrisp/Qrisp/pull/1055>`_).
+
 Other New Features
 ------------------
 
@@ -792,6 +798,17 @@ New Tutorials/ Updated Documentation
 * Added a tutorial section on quantum machine learning with Qrisp, 
   including quantum reservoirs for time series prediction and quantum neural networks for classification.
   (`PR #914 <https://github.com/eclipse-qrisp/Qrisp/pull/914>`_).
+  
+* Added the missing ``convert_to_prx`` pass to the pass table on the
+  :doc:`Pass Management </reference/Circuit Manipulation/Pass Management/index>`
+  page. The ``visualize`` debugging helper, which does not transform the
+  circuit, is now described in a separate "Debugging" section instead of the
+  pass tables
+  (`PR #1070 <https://github.com/eclipse-qrisp/Qrisp/pull/1070>`_).
+
+* Added a light/dark theme switcher to the documentation and fixed
+  light-only colors on the front page for dark mode
+  (`PR #1003 <https://github.com/eclipse-qrisp/Qrisp/pull/1003>`_).
 
 .. Add new tutorials above this line
 
@@ -1080,6 +1097,11 @@ Development
   on pull requests. Further packages are added as their examples are fixed
   (`PR #991 <https://github.com/eclipse-qrisp/Qrisp/pull/991>`_).
 
+* Added a weekly link check workflow that runs Sphinx's ``linkcheck`` builder
+  over the documentation, so broken links are reported regularly instead of
+  only when someone happens to build the docs
+  (`PR #998 <https://github.com/eclipse-qrisp/Qrisp/pull/998>`_).
+
 * Updated the ``pyproject.toml`` license metadata to the
   `PEP 639 <https://peps.python.org/pep-0639/>`_ SPDX format and removed the
   deprecated license classifier
@@ -1148,3 +1170,4 @@ First Time Contributors 🎉
 * `JiriGuthJarkovsky <https://github.com/JiriGuthJarkovsky>`_
 * `Joswin-10 <https://github.com/Joswin-10>`_
 * `JohannesWittmann9 <https://github.com/JohannesWittmann9>`_
+* `Mittalnew <https://github.com/Mittalnew>`_
