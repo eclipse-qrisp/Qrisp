@@ -15,18 +15,40 @@ Qrisp needs **Python 3.11 or later, up to and including Python 3.13**
 (``>=3.11, <3.14``), so go ahead and set up a virtual environment with
 ``venv``, ``conda``, or whatever you normally use.
 
-Qrisp itself is pure Python and runs on Linux, Windows, and macOS on Apple
-chips (M-series). Intel Macs are not supported because the pinned
-``jaxlib==0.7.1`` has no macOS ``x86_64`` wheel, so JAX is unavailable there.
-Other optional dependencies also don't publish builds for every platform, and
-pip skips those automatically where they're unavailable.
+Supported platforms
+^^^^^^^^^^^^^^^^^^^
+
+Qrisp itself is pure Python, but some dependencies don't publish builds for
+every platform. Environment markers in ``pyproject.toml`` skip those packages
+automatically, so you don't have to install them by hand.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 18 18 64
+
+   * - Platform
+     - Status
+     - Notes
+   * - Linux
+     - Supported
+     - Full development environment.
+   * - macOS (Apple chips)
+     - Supported
+     - M-series only. ``pennylane-catalyst`` is also available.
+   * - Windows
+     - Core library only
+     - ``pyscf`` and ``pennylane-catalyst`` are unavailable, so some tests are
+       skipped.
+   * - macOS (Intel)
+     - Not supported
+     - ``jaxlib==0.7.1`` has no macOS ``x86_64`` wheel, so JAX is unavailable.
 
 .. warning::
-    We recommend developing on Linux or macOS. Windows is fine for the core
-    library, but many development dependencies (such as ``pyscf`` and
-    ``pennylane-catalyst``) are not supported there. If you do develop on
-    Windows, a few packages will be skipped automatically and some tests will
-    need to be skipped too; see :ref:`DevGuideRunningTests`.
+    We recommend developing on Linux or macOS with an Apple chip (M-series).
+    Windows works for the core library, but many development dependencies
+    (such as ``pyscf`` and ``pennylane-catalyst``) are not supported there.
+    pip skips those packages automatically, and the affected tests are skipped
+    too; see :ref:`DevGuideRunningTests`.
 
 We recommend installing Qrisp in *editable* mode so that every change you make to the source is
 reflected immediately without reinstalling:
@@ -35,18 +57,12 @@ reflected immediately without reinstalling:
 
     pip install -e .
 
-For development you will also want the test and documentation dependencies.
-Platform-specific packages use environment markers, so one command works on
-Linux, Windows, and Apple-chip Macs:
+For development you will also want the test and documentation dependencies:
 
 .. code-block:: bash
 
     # Complete development environment
     pip install -e ".[all]"
-
-On Windows, pip automatically skips ``pyscf`` and ``pennylane-catalyst``.
-Intel Macs are not supported: the pinned ``jaxlib==0.7.1`` has no macOS ``x86_64``
-wheel, so the base install fails there.
 
 If you only need the tests and docs, this is enough:
 
