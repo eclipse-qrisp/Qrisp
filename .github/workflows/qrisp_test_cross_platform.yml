@@ -4,18 +4,6 @@ on:
   push:
     branches:
       - main
-  # TEMPORARY: run on pull requests so the Windows/macOS setup can be checked
-  # before merging. Remove this trigger before the PR is merged.
-  pull_request:
-    types:
-      - opened
-      - reopened
-      - synchronize
-      - ready_for_review
-    branches:
-      - main
-      - multiple_environments_dev
-      - multiple_enviroments
 
 permissions:
   contents: read

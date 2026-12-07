@@ -27,7 +27,7 @@ and macOS on Apple chips (M-series), and supports Python 3.11 through 3.13
        * - Windows
          - Core library only
          - ``pyscf`` and ``pennylane-catalyst`` are not supported.
-       * - macOS (Intel)
+       * - macOS (Intel chips)
          - Not supported
          - ``jaxlib==0.7.1`` has no macOS ``x86_64`` wheel.
 

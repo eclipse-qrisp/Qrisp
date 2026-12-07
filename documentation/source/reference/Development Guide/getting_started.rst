@@ -39,11 +39,9 @@ automatically, so you don't have to install them by hand.
      - Core library only
      - ``pyscf`` and ``pennylane-catalyst`` are unavailable, so some tests are
        skipped.
-   * - macOS (Intel)
+   * - macOS (Intel chips)
      - Not supported
-     - ``jaxlib==0.7.1`` has no macOS ``x86_64`` wheel, so pip skips the
-       ``jax``/``jaxlib`` requirements and ``import qrisp`` fails with
-       ``ModuleNotFoundError``.
+     - ``jaxlib==0.7.1`` has no macOS ``x86_64`` wheel, so JAX is unavailable.
 
 .. warning::
     We recommend developing on Linux or macOS with an Apple chip (M-series).
@@ -154,11 +152,8 @@ Use a Mac with an Apple chip (M-series) instead.
 **Windows**
 
 On Windows, ``pyscf`` and ``pennylane-catalyst`` aren't supported. The ``dev``
-extra skips ``pyscf`` automatically, so the pyscf-based tests are deselected
-below. The modules that need PennyLane or Catalyst are ignored:
-``test_converter_qrisp_to_qml.py`` imports PennyLane at the top (and PennyLane
-only comes in through the ``catalyst`` extra), while the two JAX modules call
-Catalyst's ``qjit`` without checking whether Catalyst is installed:
+extra skips ``pyscf`` automatically, so the pyscf tests are deselected below.
+Skip the tests that need PennyLane or Catalyst:
 
 .. code-block:: bash
 
@@ -179,10 +174,8 @@ Catalyst's ``qjit`` without checking whether Catalyst is installed:
     make test-windows
 
 .. note::
-    The catalyst ignores are split across test groups in CI: the two JAX
-    modules belong to the core group, while ``test_converter_qrisp_to_qml.py``
-    belongs to the algorithms-and-integrations group. See
-    ``.github/workflows/qrisp_test_cross_platform.yml`` for the exact flags.
+    In CI, these ignores are split between the core and
+    algorithms-and-integrations test groups.
 
 **Subsystem testing (All Platforms)**
 
