@@ -16,6 +16,9 @@ permissions:
 
 jobs:
   linkcheck:
+    # Only run in the main repository, so forks (scheduled or manual runs) do
+    # not open issues of their own.
+    if: github.repository == 'eclipse-qrisp/Qrisp'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -56,24 +59,79 @@ jobs:
           path: documentation/build/linkcheck/
           if-no-files-found: ignore
 
-      # Open an issue whenever the "Run linkcheck" step itself failed. The
-      # `failure()` check is needed because a step-level `if` without a
-      # status-check function is implicitly ANDed with `success()`.
-      - name: Open tracking issue if linkcheck failed
+      # Report a failure of the "Run linkcheck" step itself. The `failure()`
+      # check is needed because a step-level `if` without a status-check
+      # function is implicitly ANDed with `success()`. If a tracking issue is
+      # already open, comment on it instead of opening a duplicate.
+      - name: Open or update tracking issue if linkcheck failed
         if: failure() && steps.linkcheck.outcome == 'failure'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REPORT: documentation/build/linkcheck/output.json
         with:
           script: |
             const fs = require('fs');
+            const TITLE = 'Link check failed';
+            // Keep well below GitHub's 65536-character body limit.
+            const MAX_LINKS = 200;
+
+            // output.json holds one JSON object per checked link. The step
+            // fails on "broken" and "timeout" results, so list those.
+            let failed = [];
+            if (fs.existsSync(process.env.REPORT)) {
+              failed = fs
+                .readFileSync(process.env.REPORT, 'utf8')
+                .split('\n')
+                .filter((line) => line.trim())
+                .map((line) => JSON.parse(line))
+                .filter((r) => r.status === 'broken' || r.status === 'timeout');
+            }
+
+            let links;
+            if (failed.length === 0) {
+              links = '_No broken links were recorded; the failure may come from ' +
+                'a build warning or error. Check the workflow logs._';
+            } else {
+              links = failed
+                .slice(0, MAX_LINKS)
+                .map((r) => {
+                  const info = String(r.info ?? '').replace(/\s+/g, ' ').slice(0, 200);
+                  return `- [ ] \`${r.filename}:${r.lineno}\` (${r.status}) <${r.uri}>` +
+                    (info ? ` - ${info}` : '');
+                })
+                .join('\n');
+              if (failed.length > MAX_LINKS) {
+                links += `\n\n…and ${failed.length - MAX_LINKS} more; see the ` +
+                  '`linkcheck-report` artifact.';
+              }
+            }
+
             const body = fs
               .readFileSync('.github/linkcheck_issue.md', 'utf8')
-              .replaceAll('{{ env.RUN_URL }}', process.env.RUN_URL);
+              .replaceAll('{{ env.RUN_URL }}', process.env.RUN_URL)
+              .replaceAll('{{ BROKEN_LINKS }}', links);
 
-            await github.rest.issues.create({
+            const open = await github.paginate(github.rest.issues.listForRepo, {
               ...context.repo,
-              title: 'Link check failed',
-              body,
-              labels: ['documentation', 'CI'],
+              state: 'open',
+              per_page: 100,
             });
+            const existing = open.find((i) => i.title === TITLE && !i.pull_request);
+
+            if (existing) {
+              await github.rest.issues.createComment({
+                ...context.repo,
+                issue_number: existing.number,
+                body: `The link check failed again.\n\n${body}`,
+              });
+              core.info(`Commented on existing issue #${existing.number}`);
+            } else {
+              const { data: issue } = await github.rest.issues.create({
+                ...context.repo,
+                title: TITLE,
+                body,
+                labels: ['documentation', 'CI'],
+              });
+              core.info(`Opened issue #${issue.number}`);
+            }
