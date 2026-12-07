@@ -354,3 +354,65 @@ def test_as_oracle_pytree_roundtrip_keeps_cost():
     assert rebuilt.cost == cost
     assert rebuilt.alpha == wrapped.alpha
     assert rebuilt.is_hermitian == wrapped.is_hermitian
+
+
+# ---------------------------------------------------------------------------------------------------
+# port delays: G(z) = F(z^{r_1}, ..., z^{r_m})
+# ---------------------------------------------------------------------------------------------------
+
+
+def _delayed_coefficients(coeffs, unitaries, delays, n_max):
+    """Return G_n of F(z^{r_1}, ..., z^{r_m}) for WeightedCayley over ancilla-free self-inverse ports.
+
+    With P(z) = sum_j z^{r_j} E_j O_j: Y_n = C delta_{n0} + sum_j D E_j O_j Y_{n - r_j} and
+    G_n = A delta_{n0} + sum_j B E_j O_j Y_{n - r_j}.
+    """
+    d, m = unitaries[0].shape[0], len(coeffs)
+    w = np.abs(coeffs) / np.abs(coeffs).sum()
+    om = np.vstack([np.sqrt(wj) * np.eye(d) for wj in w])
+    S = np.block([[np.zeros((d, d)), -1j * om.T], [om, 1j * (np.eye(m * d) - om @ om.T)]])
+    A, B, C, D = S[:d, :d], S[:d, d:], S[d:, :d], S[d:, d:]
+    port_ops = []
+    for j, (c, U) in enumerate(zip(coeffs, unitaries)):
+        op = np.zeros((m * d, m * d), complex)
+        op[j * d : (j + 1) * d, j * d : (j + 1) * d] = np.sign(c) * U
+        port_ops.append(op)
+    Y, G = [], []
+    for n in range(n_max):
+        Yn = C.astype(complex) if n == 0 else np.zeros(C.shape, complex)
+        Gn = A.astype(complex) if n == 0 else np.zeros(A.shape, complex)
+        for op, r in zip(port_ops, delays):
+            if n >= r:
+                Yn = Yn + D @ op @ Y[n - r]
+                Gn = Gn + B @ op @ Y[n - r]
+        Y.append(Yn)
+        G.append(Gn)
+    return np.array(G)
+
+
+@pytest.mark.parametrize(
+    ("coeffs", "delays", "N"),
+    [((0.5, 0.5), (1, 2), 8), ((0.9, 0.1), (1, 4), 11), ((0.5, -0.5), (2, 1), 7), ((0.9, 0.1), (1, 2), 5)],
+)
+def test_delayed_ports_exact(coeffs, delays, N):
+    """Delayed ports realize G(z) = F(z^{r_1}, z^{r_2}), including horizons that are not multiples of max r_j."""
+    H = coeffs[0] * BZ + coeffs[1] * BX
+    B = _block(_Transducer.weighted_cayley(H, delays=list(delays)).to_block_encoding(N), 1)
+    G = _delayed_coefficients(np.array(coeffs), [Zm, Xm], delays, N)
+    ref = np.tensordot((N - np.arange(N)) / N, G, axes=1)
+    assert np.allclose(B, ref, atol=ATOL)
+
+
+@pytest.mark.parametrize(("r", "N"), [(2, 9), (4, 11), (4, 16)])
+def test_delayed_port_call_count(r, N):
+    """A port with delay r is called floor((N - 1)/r) times; the undelayed port N - 1 times."""
+    be = _Transducer.weighted_cayley(0.5 * BZ + 0.5 * BX, delays=[r, 1]).to_block_encoding(N)
+    counts = count_ops(meas_behavior="0")(_main_for(be))()
+    assert counts.get("cz", 0) == (N - 1) // r  # the Z port
+
+
+@pytest.mark.parametrize("delays", [[1, 3], [1], [0, 1], [1, 2.0]])
+def test_invalid_delays_rejected(delays):
+    """Delays must be one Python int power of two per port."""
+    with pytest.raises(ValueError, match="delays"):
+        _Transducer.weighted_cayley(0.5 * BZ + 0.5 * BX, delays=delays)

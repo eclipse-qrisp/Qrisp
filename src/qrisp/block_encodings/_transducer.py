@@ -100,6 +100,10 @@ def _resolve_port_costs(terms: Sequence, costs: Sequence | None = None) -> list[
     return resolved
 
 
+def _noop(*args) -> None:
+    """Switch branch for a port with nothing to do this round."""
+
+
 def _pad_clock(g: np.ndarray, h_out: np.ndarray, k: int) -> tuple[np.ndarray, np.ndarray]:
     """Zero-pad clock vectors of length N to 2^k slots; rotate the output clock by N.
 
@@ -119,7 +123,9 @@ class _Transducer:
     :meth:`to_block_encoding`.
     """
 
-    def __init__(self, kind: str, terms: Sequence, costs: Sequence | None = None) -> None:
+    def __init__(
+        self, kind: str, terms: Sequence, costs: Sequence | None = None, delays: Sequence | None = None
+    ) -> None:
         if kind not in _KINDS:
             raise ValueError(f"Unknown transducer module {kind!r}.")
         terms = list(terms)
@@ -127,6 +133,11 @@ class _Transducer:
             raise ValueError("At least one port is required.")
         if kind == "query" and len(terms) != 1:
             raise ValueError("The query module has exactly one port.")
+        delays = [1] * len(terms) if delays is None else list(delays)
+        if len(delays) != len(terms):
+            raise ValueError(f"Got {len(delays)} delays for {len(terms)} ports.")
+        if any(not isinstance(r, int) or isinstance(r, bool) or r < 1 or r & (r - 1) for r in delays):
+            raise ValueError(f"Port delays must be Python int powers of two (prototype), but got {delays}.")
         if len({be.num_ops for _, be in terms}) != 1:
             raise ValueError("All ports must act on the same number of operands.")
         weights, phases = [], []
@@ -162,6 +173,9 @@ class _Transducer:
         self.m_pad = 2**self.p
         self.ws_size = int(_maximum_layout_size(layouts))
         self.num_ops = terms[0][1].num_ops
+        self.delays = delays
+        self.R = max(delays)  # macro-round length: every delay divides it
+        self.b = int(math.log2(self.R))  # delay-field width, stored in idx above the port bits
 
     # -- constructors --------------------------------------------------------------------------------
     @classmethod
@@ -175,14 +189,18 @@ class _Transducer:
         return cls("cayley", [(1.0, block_encoding)])
 
     @classmethod
-    def weighted_cayley(cls, terms: Sequence | BlockEncoding, costs: Sequence | None = None) -> _Transducer:
-        """Weighted Cayley junction (Low eq. 1.51b / Lemma 5.2) over ``(coefficient, BlockEncoding)`` terms.
+    def weighted_cayley(
+        cls, terms: Sequence | BlockEncoding, costs: Sequence | None = None, delays: Sequence | None = None
+    ) -> _Transducer:
+        r"""Weighted Cayley junction (Low eq. 1.51b / Lemma 5.2) over ``(coefficient, BlockEncoding)`` terms.
 
-        ``terms`` may also be a block encoding, whose ``.terms`` (#1041) are used as ports.
+        ``terms`` may also be a block encoding, whose ``.terms`` (#1041) are used as ports. Optional port
+        ``delays`` :math:`r_j` (powers of two in the prototype) realize :math:`G(z) = F(z^{r_1}, \dots, z^{r_m})`:
+        port :math:`j` is queried :math:`\lfloor (N-1)/r_j \rfloor` times (Low, Thm 2.2, Sec. 6.1.1).
         """
         if isinstance(terms, BlockEncoding):
             terms = terms._get_lcu_terms()
-        return cls("cayley", terms, costs)
+        return cls("cayley", terms, costs, delays)
 
     # -- circuit pieces ------------------------------------------------------------------------------
     def _port_amplitudes(self) -> np.ndarray:
@@ -217,11 +235,14 @@ class _Transducer:
             with control(is_port[0]):
                 prepare(idx_port, self._port_amplitudes())
 
-    def _oracles(self, is_port, idx_port, workspace, operands) -> None:
+    def _oracles(self, is_port, idx_port, workspace, operands, scheduled: Sequence[bool]) -> None:  # noqa: PLR0913, PLR0917
+        """Apply the scheduled ports to their whole sector (all delay slots at once)."""
+        if not any(scheduled):
+            return
         has_ws = workspace is not None
         branches = [
-            _make_lcu_branch(be.unitary, layout, has_ws, phase, phase != 0.0)
-            for (_, be), layout, phase in zip(self.terms, self.layouts, self.phases)
+            _make_lcu_branch(be.unitary, layout, has_ws, phase, phase != 0.0) if due else _noop
+            for (_, be), layout, phase, due in zip(self.terms, self.layouts, self.phases, scheduled)
         ]
         args = ([workspace] if has_ws else []) + list(operands)
         with control(is_port[0]):
@@ -229,6 +250,62 @@ class _Transducer:
                 branches[0](*args)
             else:
                 q_switch(idx_port, branches, *args)
+
+    def _shift_delays(self, is_port, idx, idx_port) -> None:
+        """Advance every port's ring buffer: s_j -> s_j - 1 mod r_j on its lower log2(r_j) delay bits."""
+        p_bits = self.p
+
+        def shifter(r):
+            b_j = int(math.log2(r))
+            if b_j == 0:
+                return _noop
+
+            def shift(idx_arg):
+                slot = _qf_template(b_j).construct(reg=idx_arg.reg[p_bits : p_bits + b_j])
+                slot -= 1
+
+            return shift
+
+        branches = [shifter(r) for r in self.delays]
+        with control(is_port[0]):
+            if self.m == 1:
+                branches[0](idx)
+            else:
+                q_switch(idx_port, branches, idx)
+
+    def _views(self, idx, k: int, k_idx: int):
+        """Return the clock view (lower k bits) and the port view (lower p bits) of ``idx``."""
+        idx_clk = idx if k == k_idx else _qf_template(k).construct(reg=idx.reg[:k])
+        if self.p == 0:
+            return idx_clk, None
+        if self.p == k_idx:
+            return idx_clk, idx
+        return idx_clk, _qf_template(self.p).construct(reg=idx.reg[: self.p])
+
+    def _split_args(self, args):
+        """Split ``(is_port, idx, [workspace], *operands)`` into its parts."""
+        is_port, idx = args[0], args[1]
+        if self.ws_size:
+            return is_port, idx, args[2], args[3:]
+        return is_port, idx, None, args[2:]
+
+    def _system_on_ready(self, is_port, idx, idx_port, workspace, scratch, k_idx: int) -> None:  # noqa: PLR0913, PLR0917
+        """Apply S to public slot 0 and to port states at delay slot 0; buffered states wait untouched."""
+        if self.b == 0:  # without delays every port state is ready
+            self._system(is_port, idx, idx_port, workspace, scratch[0], k_idx)
+            return
+        zq, slot_zero, waiting = scratch
+        delay_bits = [idx[i] for i in range(self.p, self.p + self.b)]
+        _flag_all_zero(delay_bits, slot_zero)
+        x(slot_zero)
+        mcx([is_port[0], slot_zero[0]], waiting[0])  # waiting = port sector and delay slot != 0
+        x(slot_zero)
+        with control(waiting[0], ctrl_state=0):
+            self._system(is_port, idx, idx_port, workspace, zq, k_idx)
+        x(slot_zero)  # S keeps ready states ready, so the same flags uncompute
+        mcx([is_port[0], slot_zero[0]], waiting[0])
+        x(slot_zero)
+        _flag_all_zero(delay_bits, slot_zero)
 
     # -- compilation -----------------------------------------------------------------------------------
     def to_block_encoding(self, N: int | None = None, clock: tuple | None = None) -> BlockEncoding:
@@ -259,56 +336,53 @@ class _Transducer:
         k = max(1, math.ceil(math.log2(N)))  # idx_clk width; idx_clk -= 1 wraps mod 2^k
         uniform_pow2 = clock is None and N == 2**k
         g_pad, h_circ = _pad_clock(g, h_out, k)
-        k_idx = max(k, self.p)
-        ws_size, p_bits = self.ws_size, self.p
+        ws_size, p_bits, R, b = self.ws_size, self.p, self.R, self.b
+        k_idx = max(k, p_bits + b)  # public: clock slot; port: port index, then delay slot
+        n_scratch = 1 if b == 0 else 3  # zero-check flag (+ ready flags with delays)
 
         def views(idx):
-            idx_clk = idx if k == k_idx else _qf_template(k).construct(reg=idx.reg[:k])
-            if p_bits == 0:
-                idx_port = None
-            elif p_bits == k_idx:
-                idx_port = idx
-            else:
-                idx_port = _qf_template(p_bits).construct(reg=idx.reg[:p_bits])
-            return idx_clk, idx_port
+            return self._views(idx, k, k_idx)
 
-        def step(is_port, idx, workspace, zq, operands, oracles):  # noqa: PLR0913, PLR0917
+        def step(is_port, idx, workspace, scratch, operands, k_mod, oracles):  # noqa: PLR0913, PLR0917
             idx_clk, idx_port = views(idx)
-            self._system(is_port, idx, idx_port, workspace, zq, k_idx)
-            if oracles:
-                self._oracles(is_port, idx_port, workspace, operands)
+            self._system_on_ready(is_port, idx, idx_port, workspace, scratch, k_idx)
+            if oracles:  # port j fires in rounds k = r_j - 1 (mod r_j): once per buffered amplitude
+                scheduled = [k_mod % r == r - 1 for r in self.delays]
+                self._oracles(is_port, idx_port, workspace, operands, scheduled)
             with control(is_port[0], ctrl_state=0):
                 idx_clk -= 1  # wraps mod 2^k
+            if b:
+                self._shift_delays(is_port, idx, idx_port)
 
-        def split(args):
-            is_port, idx = args[0], args[1]
-            workspace = args[2] if ws_size else None
-            rest = args[3:] if ws_size else args[2:]
-            return is_port, idx, workspace, rest
+        split = self._split_args
 
         @qache
-        def round_with_oracles(*args):
-            *core, zq = args
+        def macro_round(*args):  # R rounds; every delay divides R, so the oracle schedule is static
+            core, scratch = args[:-n_scratch], args[-n_scratch:]
             is_port, idx, workspace, operands = split(core)
-            step(is_port, idx, workspace, zq, operands, True)
+            for k_mod in range(R):
+                step(is_port, idx, workspace, scratch, operands, k_mod, True)
 
         def unitary(*args):
             is_port, idx, workspace, operands = split(args)
             idx_clk, _ = views(idx)
-            zq = QuantumBool()  # scratch: allocated once, returned to |0> every round
+            scratch = [QuantumBool() for _ in range(n_scratch)]  # allocated once, |0> after every round
             if uniform_pow2:
                 h(idx_clk)  # P_in: uniform clock
             else:
                 prepare(idx_clk, g_pad)  # P_in
-            for _ in jrange(N - 1):
-                round_with_oracles(*args, zq)
-            step(is_port, idx, workspace, zq, operands, False)  # last round: S only
+            for _ in jrange((N - 1) // R):
+                macro_round(*args, *scratch)
+            for k_mod in range((N - 1) % R):  # remaining oracle rounds; (N - 1) // R * R = 0 mod r_j
+                step(is_port, idx, workspace, scratch, operands, k_mod, True)
+            step(is_port, idx, workspace, scratch, operands, (N - 1) % R, False)  # last round: S only
             if uniform_pow2:
                 h(idx_clk)  # P_out^dagger
             else:
                 with invert():
                     prepare(idx_clk, h_circ)  # P_out^dagger
-            zq.delete()
+            for flag in scratch:
+                flag.delete()
 
         ancillas = [_qf_template(1), _qf_template(k_idx)] + ([_qf_template(ws_size)] if ws_size else [])
         return BlockEncoding(alpha_clk, ancillas, unitary, num_ops=self.num_ops, is_hermitian=False)
