@@ -76,18 +76,27 @@ def _pauli(kind, qubit, n):
     return mat
 
 
-def _uniform_clock_reference(S, O_hat, d_pub, N):
-    """Return G~_N = sum_n (1 - n/N) G_n with G_0 = A, G_n = B O (D O)^{n-1} C (Low eq. 3.17)."""
+def _clock_weights(g, h, alpha):
+    """Return c_n = alpha * sum_i h_{i+n} g_i for a rank-one clock (Low eq. 1.10)."""
+    N = len(g)
+    return np.array([alpha * np.dot(h[n:], g[: N - n]) for n in range(N)])
+
+
+def _clock_reference(S, O_hat, d_pub, c):
+    """Return G~ = sum_n c_n G_n with G_0 = A, G_n = B O (D O)^{n-1} C."""
     A, B, C, D = S[:d_pub, :d_pub], S[:d_pub, d_pub:], S[d_pub:, :d_pub], S[d_pub:, d_pub:]
     G, M = [A], C
-    for _ in range(1, N):
+    for _ in range(1, len(c)):
         G.append(B @ O_hat @ M)
         M = D @ O_hat @ M
-    return sum((N - n) / N * G[n] for n in range(N))
+    return sum(cn * Gn for cn, Gn in zip(c, G))
 
 
-def _weighted_cayley_reference(coeffs, unitaries, N):
-    """Return the reference block for WeightedCayley over ancilla-free self-inverse ports."""
+def _weighted_cayley_reference(coeffs, unitaries, N, clock_c=None):
+    """Return the reference block for WeightedCayley over ancilla-free self-inverse ports.
+
+    Uses the uniform clock c_n = 1 - n/N unless clock weights ``clock_c`` are given.
+    """
     d = unitaries[0].shape[0]
     lam = np.abs(coeffs)
     w = lam / lam.sum()
@@ -97,7 +106,8 @@ def _weighted_cayley_reference(coeffs, unitaries, N):
     O_hat = np.zeros((m * d, m * d), complex)
     for j, (c, U) in enumerate(zip(coeffs, unitaries)):
         O_hat[j * d : (j + 1) * d, j * d : (j + 1) * d] = np.sign(c) * U
-    return _uniform_clock_reference(S, O_hat, d, N)
+    weights = (N - np.arange(N)) / N if clock_c is None else clock_c
+    return _clock_reference(S, O_hat, d, weights)
 
 
 def _cayley(Y):
@@ -231,11 +241,51 @@ def test_non_hermitian_port_rejected_T7():
         _Transducer.cayley(non_herm)
 
 
-@pytest.mark.parametrize("N", [1, 3, 6, 8.0])
-def test_horizon_must_be_power_of_two_T7(N):
-    """The uniform clock needs a Python int power-of-two horizon."""
-    with pytest.raises(ValueError, match="power of two"):
+@pytest.mark.parametrize("N", [1, 8.0, True, None])
+def test_invalid_horizon_rejected_T7(N):
+    """The uniform clock needs a Python int horizon N >= 2."""
+    with pytest.raises(ValueError, match="Python int"):
         _Transducer.cayley(BZ).to_block_encoding(N)
+
+
+@pytest.mark.parametrize(
+    "clock",
+    [
+        (np.ones(4) / 2, np.ones(3) / np.sqrt(3), 1.0),  # length mismatch
+        (np.ones(4), np.ones(4) / 2, 1.0),  # not normalized
+        (np.ones(4) / 2, np.ones(4) / 2, 0.0),  # non-positive normalization
+    ],
+)
+def test_invalid_clock_rejected_T7(clock):
+    """Clock vectors must match in length, have unit norm, and come with a positive normalization."""
+    with pytest.raises(ValueError):
+        _Transducer.cayley(BZ).to_block_encoding(clock=clock)
+
+
+# ---------------------------------------------------------------------------------------------------
+# rank-one clocks: arbitrary horizons and clock vectors
+# ---------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("N", [3, 5, 6])
+def test_uniform_clock_non_power_of_two_horizon(N):
+    """A horizon below a power of two pads the clocks and rotates the output clock by N."""
+    B = _block(_Transducer.weighted_cayley(0.5 * BZ + 0.5 * BX).to_block_encoding(N), 1)
+    assert np.allclose(B, _weighted_cayley_reference(np.array([0.5, 0.5]), [Zm, Xm], N), atol=ATOL)
+
+
+@pytest.mark.parametrize("N", [5, 8])
+def test_arbitrary_rank_one_clock_exact(N):
+    """Any rank-one clock (g, h, alpha) encodes sum_n c_n G_n / alpha with c_n = alpha sum_i h_{i+n} g_i."""
+    rng = np.random.default_rng(N)
+    g, h_out = rng.random(N), rng.random(N)
+    g, h_out = g / np.linalg.norm(g), h_out / np.linalg.norm(h_out)
+    alpha = 1.3
+    be = _Transducer.weighted_cayley(0.3 * BZ - 0.7 * BX).to_block_encoding(clock=(g, h_out, alpha))
+    assert be.alpha == alpha
+    c = _clock_weights(g, h_out, alpha)
+    ref = _weighted_cayley_reference(np.array([0.3, -0.7]), [Zm, Xm], N, clock_c=c)
+    assert np.allclose(_block(be, 1), ref, atol=ATOL)
 
 
 def test_cost_resolution_T7():

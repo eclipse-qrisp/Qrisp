@@ -14,22 +14,26 @@
 # * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
 # ********************************************************************************
 
-r"""Private transducer core with uniform-clock unrolling (prototype, milestone M0).
+r"""Private transducer core with rank-one clock unrolling (prototype, milestone M0).
 
 A transducer is a known unitary system matrix :math:`S` on a public space :math:`\mathcal P` and private
 oracle spaces :math:`\mathcal L_j`, closed by feedback through the oracles :math:`O_j` ("ports"). With
 :math:`S = \begin{pmatrix} A & B \\ C & D \end{pmatrix}` and :math:`\hat O(z) = \bigoplus_j z O_j`, the
 transfer function is :math:`F(z) = A + B\hat O(z)(I - D\hat O(z))^{-1}C = \sum_n G_n z^n`
-(Low, arXiv:2610.01125, eqs. 1.1-1.4). Unrolling the feedback for :math:`N` rounds with uniform input and
-output clocks block-encodes :math:`\tilde G_N = \sum_{n<N} (1 - n/N) G_n` at normalization one; its distance
-to :math:`F(1)` is at most :math:`2\sqrt{W/N}` (Belovs-Jeffery-Yolcu) for catalyst weight :math:`W`.
+(Low, arXiv:2610.01125, eqs. 1.1-1.4). Unrolling the feedback for :math:`N` rounds between a rank-one input
+clock :math:`g` and output clock :math:`h` block-encodes :math:`\tilde G_N / \alpha_{\text{clk}}` with
+:math:`\tilde G_N = \sum_{n<N} c_n G_n`, :math:`c_n = \alpha_{\text{clk}} \sum_i h_{i+n} g_i` (eqs. 1.9-1.10).
+The uniform clock gives :math:`c_n = 1 - n/N` at normalization one, within :math:`2\sqrt{W/N}` of
+:math:`F(1)` (Belovs-Jeffery-Yolcu) for catalyst weight :math:`W`; flat and smoothed clocks
+(:mod:`qrisp.block_encodings._clocks`) trade normalization for faster convergence.
 
 Register layout (see the M0 design note):
 
 * ``is_port`` (1 qubit): 0 = public sector, 1 = port sector.
-* ``idx`` (``k_idx = max(log2 N, ceil(log2 m_pad))`` qubits): clock slot in the public sector (lower
-  ``log2 N`` bits, active slot 0), port index in the port sector (lower ``ceil(log2 m_pad)`` bits).
-  Bits above a view stay 0; every comparison uses the full register.
+* ``idx`` (``k_idx = max(ceil(log2 N), ceil(log2 m_pad))`` qubits): clock slot in the public sector (lower
+  ``ceil(log2 N)`` bits, active slot 0), port index in the port sector (lower ``ceil(log2 m_pad)`` bits).
+  Bits above a view stay 0; every comparison uses the full register. A horizon below a power of two is
+  handled by zero-padding the clocks and rotating the output clock by ``N``.
 * ``workspace``: #1041 shared workspace sized to the largest port; persistent across rounds.
 * scratch (one flag): allocated once outside ``jrange``.
 
@@ -94,6 +98,18 @@ def _resolve_port_costs(terms: Sequence, costs: Sequence | None = None) -> list[
             raise ValueError(f"Term {j} has attached cost {att} but costs[{j}] = {given}.")
         resolved.append(given if given is not None else (att if att is not None else 1.0))
     return resolved
+
+
+def _pad_clock(g: np.ndarray, h_out: np.ndarray, k: int) -> tuple[np.ndarray, np.ndarray]:
+    """Zero-pad clock vectors of length N to 2^k slots; rotate the output clock by N.
+
+    After the last of N rounds, the public output of round o sits at slot (o - N) mod 2^k, because
+    ``idx_clk -= 1`` wraps modulo 2^k. Rotating the output clock left by N aligns it with those slots.
+    """
+    N, M = len(g), 2**k
+    g_pad, h_pad = np.zeros(M), np.zeros(M)
+    g_pad[:N], h_pad[:N] = g, h_out
+    return g_pad, np.roll(h_pad, -N)
 
 
 class _Transducer:
@@ -215,14 +231,34 @@ class _Transducer:
                 q_switch(idx_port, branches, *args)
 
     # -- compilation -----------------------------------------------------------------------------------
-    def to_block_encoding(self, N: int) -> BlockEncoding:
-        r"""Uniform-clock unrolling over ``N`` rounds: a block encoding of :math:`\tilde G_N` with alpha = 1.
+    def to_block_encoding(self, N: int | None = None, clock: tuple | None = None) -> BlockEncoding:
+        r"""Unroll the feedback over ``N`` rounds with a rank-one clock.
 
-        Uses ``N`` applications of :math:`S` and ``N - 1`` controlled calls per port.
+        The result block-encodes :math:`\tilde G_N / \alpha_{\text{clk}}` with
+        :math:`\tilde G_N = \sum_{n<N} c_n G_n` and :math:`c_n = \alpha_{\text{clk}} \sum_i h_{i+n} g_i`
+        (Low, arXiv:2610.01125, eqs. 1.9-1.10), using ``N`` applications of :math:`S` and ``N - 1``
+        controlled calls per port.
+
+        Parameters
+        ----------
+        N : int, optional
+            Horizon for the uniform clock :math:`g = h = (1, \dots, 1)/\sqrt N`, which gives
+            :math:`c_n = 1 - n/N` and :math:`\alpha_{\text{clk}} = 1`. Ignored if ``clock`` is given.
+        clock : tuple(ndarray, ndarray, float), optional
+            A rank-one clock ``(g, h, alpha_clk)``: real input and output clock vectors of equal length
+            ``N`` with unit norm, and the clock normalization. See :mod:`qrisp.block_encodings._clocks`.
+
+        Returns
+        -------
+        BlockEncoding
+            The unrolled transducer with ``alpha = alpha_clk``.
+
         """
-        if not (isinstance(N, int) and N >= _MIN_HORIZON and N & (N - 1) == 0):
-            raise ValueError(f"N must be a Python int power of two with N >= 2, but got {N!r}.")
-        k = int(math.log2(N))
+        g, h_out, alpha_clk = self._resolve_clock(N, clock)
+        N = len(g)
+        k = max(1, math.ceil(math.log2(N)))  # idx_clk width; idx_clk -= 1 wraps mod 2^k
+        uniform_pow2 = clock is None and N == 2**k
+        g_pad, h_circ = _pad_clock(g, h_out, k)
         k_idx = max(k, self.p)
         ws_size, p_bits = self.ws_size, self.p
 
@@ -242,7 +278,7 @@ class _Transducer:
             if oracles:
                 self._oracles(is_port, idx_port, workspace, operands)
             with control(is_port[0], ctrl_state=0):
-                idx_clk -= 1  # wraps mod N = 2^k
+                idx_clk -= 1  # wraps mod 2^k
 
         def split(args):
             is_port, idx = args[0], args[1]
@@ -260,15 +296,41 @@ class _Transducer:
             is_port, idx, workspace, operands = split(args)
             idx_clk, _ = views(idx)
             zq = QuantumBool()  # scratch: allocated once, returned to |0> every round
-            h(idx_clk)  # P_in: uniform clock
+            if uniform_pow2:
+                h(idx_clk)  # P_in: uniform clock
+            else:
+                prepare(idx_clk, g_pad)  # P_in
             for _ in jrange(N - 1):
                 round_with_oracles(*args, zq)
             step(is_port, idx, workspace, zq, operands, False)  # last round: S only
-            h(idx_clk)  # P_out^dagger
+            if uniform_pow2:
+                h(idx_clk)  # P_out^dagger
+            else:
+                with invert():
+                    prepare(idx_clk, h_circ)  # P_out^dagger
             zq.delete()
 
         ancillas = [_qf_template(1), _qf_template(k_idx)] + ([_qf_template(ws_size)] if ws_size else [])
-        return BlockEncoding(1.0, ancillas, unitary, num_ops=self.num_ops, is_hermitian=False)
+        return BlockEncoding(alpha_clk, ancillas, unitary, num_ops=self.num_ops, is_hermitian=False)
+
+    @staticmethod
+    def _resolve_clock(N: int | None, clock: tuple | None) -> tuple[np.ndarray, np.ndarray, float]:
+        """Validate ``clock`` or build the uniform clock of horizon ``N``."""
+        if clock is None:
+            if not (isinstance(N, int) and not isinstance(N, bool) and N >= _MIN_HORIZON):
+                raise ValueError(f"N must be a Python int with N >= {_MIN_HORIZON}, but got {N!r}.")
+            uniform = np.full(N, 1 / math.sqrt(N))
+            return uniform, uniform, 1.0
+        g, h_out, alpha_clk = clock
+        g, h_out = np.asarray(g, dtype=float), np.asarray(h_out, dtype=float)
+        if g.ndim != 1 or g.shape != h_out.shape or len(g) < _MIN_HORIZON:
+            raise ValueError("Clock vectors must be one-dimensional, of equal length, and at least 2 long.")
+        if not (np.isclose(np.linalg.norm(g), 1) and np.isclose(np.linalg.norm(h_out), 1)):
+            raise ValueError("Clock vectors must have unit norm.")
+        alpha_clk = float(alpha_clk)
+        if not (math.isfinite(alpha_clk) and alpha_clk > 0):
+            raise ValueError(f"The clock normalization must be finite and positive, but got {alpha_clk}.")
+        return g, h_out, alpha_clk
 
     # -- classical reference -----------------------------------------------------------------------
     def catalyst_weight_bound(self) -> float:
