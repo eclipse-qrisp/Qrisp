@@ -55,7 +55,13 @@ iqm = [
     # just a warning, and silently install no IQM backend.
     "iqm-client[qrisp]>=35.0.0"
 ]
-catalyst = ["pennylane-catalyst==0.15.0", "pennylane"]
+catalyst = [
+    # pennylane-catalyst ships wheels for Linux (x86_64/aarch64) and macOS on
+    # Macs with Apple chips (M-series) only. The markers keep `all` installable
+    # on Windows and Intel Macs, where both packages are simply skipped.
+    "pennylane-catalyst==0.15.0; sys_platform == 'linux' or (sys_platform == 'darwin' and platform_machine == 'arm64')",
+    "pennylane; sys_platform == 'linux' or (sys_platform == 'darwin' and platform_machine == 'arm64')",
+]
 xdsl = ["xdsl==0.59.0"]
 cudaq = ["qrisp-cudaq"]
 docs = [
@@ -74,23 +80,19 @@ docs = [
 dev-code-style = [
     "ruff==0.17.0",
 ]
-dev-testing-windows = [
+dev-testing = [
     "pytest==9.1.1",
     "pytest-cov>=6.0",
     "qiskit-aer",
     "cirq",
     "tqecd",
     "iqm-client[qrisp]>=35.0.0",
-]
-dev-testing = [
-    "qrisp[dev-testing-windows]",
-    "pyscf==2.15.0",
+    # PySCF does not support Windows. The marker lets the same `dev` group
+    # install cleanly on every platform instead of needing a Windows variant.
+    "pyscf==2.15.0; sys_platform != 'win32'",
 ]
 dev = [
     "qrisp[dev-code-style,dev-testing]",
-]
-dev-windows = [
-    "qrisp[dev-code-style, dev-testing-windows]",
 ]
 
 # aqt is intentionally excluded from `all` because qiskit-aqt-provider ships a
@@ -103,15 +105,15 @@ dev-windows = [
 # cudaq is intentionally excluded from `all`: the Qrisp test suites do not
 # exercise the CUDA-Q backend, so installing CUDA-Q in every CI job only costs
 # time. The CUDA-Q tests run in eclipse-qrisp/qrisp-cudaq.
+# Platform-specific packages use environment markers (see `catalyst` and
+# `dev-testing`), so `all` installs cleanly on Linux, macOS, and Windows.
 all = [
     "qrisp[qiskit,iqm,catalyst,xdsl,docs,dev]",
 ]
-# Windows counterpart of `all`: catalyst is left out because pennylane-catalyst
-# ships no Windows wheels, and dev-windows replaces dev because pyscf does not
-# support Windows. aqt and cudaq stay out for the same reasons as in `all`.
-all-windows = [
-    "qrisp[qiskit,iqm,xdsl,docs,dev-windows]",
-]
+# On Windows, `all` leaves out catalyst because pennylane-catalyst ships no
+# Windows wheels, and `dev` leaves out pyscf because it does not support
+# Windows. On Intel Macs, catalyst is skipped as well. aqt and cudaq stay out
+# for the same reasons as in `all`.
 
 [project.urls]
 Homepage = "https://github.com/eclipse-qrisp/Qrisp"
