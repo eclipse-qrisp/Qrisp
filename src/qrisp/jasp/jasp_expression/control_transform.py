@@ -387,8 +387,9 @@ def multi_control_jaspr(
     ctrl_state: str,
     inverted_ranges: InvertedRanges = (),
 ) -> Jaspr:
-    """Similar to control_jaspr but allows specification of more than
-    one control and a control state
+    """Control a Jaspr on several qubits in a given state.
+
+    Similar to control_jaspr, but allows more than one control and a control state.
 
     Parameters
     ----------
