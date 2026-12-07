@@ -45,6 +45,7 @@ from qrisp.jasp import (
     TracingQuantumSession,
     boolean_simulation,
     make_jaspr,
+    num_qubits,
     qache,
     terminal_sampling,
 )
@@ -518,7 +519,10 @@ def test_jasp_quantum_invert_several_controls(ctrl_state):
 
 
 def test_jasp_quantum_invert_helper_qubits_are_released():
-    """Nested inverted blocks leave only the variables of the program registered."""
+    """Nested inverted blocks release their helper qubits.
+
+    Only the variables of the program stay registered and allocated.
+    """
     registered = {}
 
     def main():
@@ -533,6 +537,13 @@ def test_jasp_quantum_invert_helper_qubits_are_released():
 
     make_jaspr(main)()
     assert [id(qv) for qv in registered["after"]] == [id(qv) for qv in registered["created"]]
+
+    # The helpers are allocated when the Jaspr is flattened, so only the qubits of a, b
+    # and user stay allocated at the end.
+    program_qubits = 2 + 2 + 1
+    qubit_counts = num_qubits(meas_behavior="0")(main)()
+    assert qubit_counts["total_allocated"] > program_qubits
+    assert qubit_counts["finally_allocated"] == program_qubits
 
 
 @pytest.mark.parametrize("ctrl_state", ["10", 3, 0])
@@ -587,8 +598,10 @@ def test_jasp_nested_inverted_quantum_control(outer_invert, inner_invert):
 
 @pytest.mark.parametrize("outer_control", [False, True])
 def test_jasp_inverted_quantum_control_is_synthesized_with_the_enclosing_controls(outer_control):
-    """The condition of an inverted block is computed when the Jaspr is flattened, together
-    with any enclosing control, so it costs as many CNOTs as computing it by hand.
+    """An inverted block costs as many CNOTs as computing its condition by hand.
+
+    Its condition is computed when the Jaspr is flattened, together with any enclosing
+    control.
     """
 
     def inverted_block():
@@ -638,8 +651,9 @@ def test_jasp_inverted_quantum_control_in_an_inversion():
 
 
 def test_controlled_jaspr_condition():
-    """Jaspr.control and ControlledJaspr.control take the state as an integer or a string,
-    and keep negated states as ranges, which move back when controls are added in front.
+    """Jaspr.control and ControlledJaspr.control take the state as an integer or a string.
+
+    Negated states are kept as ranges, which move back when controls are added in front.
     """
 
     def body():
