@@ -746,6 +746,13 @@ Compatibility
   linear combinations)
   (`PR #1041 <https://github.com/eclipse-qrisp/Qrisp/pull/1041>`_).
 
+* On :class:`~qrisp.block_encodings.LinearCombinationBlockEncoding` and
+  :class:`~qrisp.block_encodings.ProductBlockEncoding`, ``alpha`` is now
+  read-only (assigning to it raises ``AttributeError``), and the size, type,
+  and number of ancillas returned by ``apply()`` for sums and products have
+  changed
+  (`PR #1041 <https://github.com/eclipse-qrisp/Qrisp/pull/1041>`_).
+
 * :ref:`IQPE <IQPE>` returns the phase instead of twice the phase modulo 1
   (see Bug Fixes). It raises a ``TypeError`` for a precision that is not an
   integer and, unless the precision is traced, a ``ValueError`` for a precision
