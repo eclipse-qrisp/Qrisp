@@ -968,7 +968,7 @@ def process_reset(eqn: JaxprEqn, context_dic: ContextDict) -> None:
         # Reset every qubit in the array. Its qubit indices need not be contiguous.
         qubit_reg = invalues[0]
 
-        def loop_body(i: QubitIndex, bit_array: BitArray) -> BitArray:
+        def loop_body(i: Array, bit_array: BitArray) -> BitArray:
             """Reset the i-th qubit of the array by flipping it if it's 1."""
             qb_index = qubit_reg[i]
             bit = get_bit_array(bit_array, qb_index)
