@@ -214,6 +214,7 @@ Improvements
   Redirected or captured output, such as log files, CI runs and doctests, no
   longer contains progress bar text
   (`PR #991 <https://github.com/eclipse-qrisp/Qrisp/pull/991>`_).
+
 - **Refactored Qiskit converter**
   The converter behind :meth:`~qrisp.QuantumCircuit.to_qiskit` and
   :meth:`~qrisp.QuantumCircuit.from_qiskit` was restructured into small helpers
@@ -226,7 +227,11 @@ Improvements
     for any number of control clbits and any control state.
   * The fourth parameter ``gamma`` of Qiskit's ``CUGate`` is no longer
     dropped, and a Qrisp ``U3Gate`` with a global phase keeps it when
-    converted to Qiskit.
+    converted to Qiskit. With one control, it is exported as a standard
+    ``CUGate``.
+  * Importing a Qiskit circuit names each bit after its register with a
+    dictionary lookup instead of searching the register, so large registers
+    import faster (0.19 s instead of 1.02 s for 4000 qubits).
   * Controlled gates that Qiskit represents as an ``AnnotatedOperation``, such
     as a ``U3Gate`` with symbolic parameters and two or more controls, convert
     to controlled Qrisp operations and no longer raise an error.

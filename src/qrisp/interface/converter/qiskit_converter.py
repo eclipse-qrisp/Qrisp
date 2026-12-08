@@ -25,7 +25,7 @@
 # Qiskit's CircuitInstruction is the analogue of Qrisp's instruction.
 # Qiskit's names only appear where its API requires them.
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from functools import reduce
 from typing import TypeAlias, cast
 
@@ -186,9 +186,14 @@ def _convert_controlled_operation_to_qiskit(
     elif op.num_qubits == op.base_operation.num_qubits:
         return _convert_operation_to_qiskit(op.base_operation, params, param_by_symbol)
     elif (base := op.base_operation).name == "u3" and isinstance(base, U3Gate) and base.global_phase != 0:
-        # Qiskit's U3Gate has no global phase, and under a control the phase is a relative
-        # phase, so the U3 is wrapped in a gate whose definition carries it.
-        temp_qc = QiskitQuantumCircuit(1, global_phase=_convert_param_to_qiskit(base.global_phase, op, param_by_symbol))
+        # Qiskit's U3Gate has no global phase, and under a control the phase is a relative phase.
+        # With one control, Qiskit's CUGate carries it as gamma.
+        gamma = _convert_param_to_qiskit(base.global_phase, op, param_by_symbol)
+        if len(op.controls) == 1:
+            return qsk_gates.CUGate(params[0], params[1], params[2], gamma, ctrl_state=op.ctrl_state)
+        # Qiskit has no standard multi-controlled gate with gamma, so the U3 is wrapped in a gate
+        # whose definition carries the phase.
+        temp_qc = QiskitQuantumCircuit(1, global_phase=gamma)
         temp_qc.append(qsk_gates.U3Gate(params[0], params[1], params[2]), [0])
         base_gate = temp_qc.to_gate()
         base_gate.name = "u3_with_global_phase"
@@ -218,95 +223,69 @@ def _convert_expression_to_qiskit(param: Expr, op: Operation, param_by_symbol: P
         ) from e
 
 
-def _convert_operation_to_qiskit(  # noqa: PLR0911, PLR0912, PLR0915
+def _gphase_to_qiskit(phase: QiskitParam) -> QiskitOperation:
+    temp_qc = QiskitQuantumCircuit(1)
+    temp_qc.global_phase += phase
+    qiskit_op = temp_qc.to_gate()
+    qiskit_op.name = "gphase"
+    return qiskit_op
+
+
+qiskit_op_constructor_by_name: dict[str, Callable[[Operation, list[QiskitParam]], QiskitOperation]] = {
+    "cx": lambda op, params: qsk_gates.XGate().control(ctrl_state=getattr(op, "ctrl_state", None)),
+    "cz": lambda op, params: qsk_gates.ZGate().control(ctrl_state=getattr(op, "ctrl_state", None)),
+    "cy": lambda op, params: qsk_gates.YGate().control(ctrl_state=getattr(op, "ctrl_state", None)),
+    "rxx": lambda op, params: qsk_gates.RXXGate(params[0]),
+    "rzz": lambda op, params: qsk_gates.RZZGate(params[0]),
+    "ryy": lambda op, params: qsk_gates.RYYGate(params[0]),
+    "swap": lambda op, params: qsk_gates.SwapGate(),
+    "measure": lambda op, params: Measure(),
+    "barrier": lambda op, params: QiskitBarrier(op.num_qubits),
+    "cp": lambda op, params: qsk_gates.CPhaseGate(params[0]),
+    "x": lambda op, params: qsk_gates.XGate(),
+    "y": lambda op, params: qsk_gates.YGate(),
+    "z": lambda op, params: qsk_gates.ZGate(),
+    "rx": lambda op, params: qsk_gates.RXGate(params[0]),
+    "ry": lambda op, params: qsk_gates.RYGate(params[0]),
+    "rz": lambda op, params: qsk_gates.RZGate(params[0]),
+    "sx": lambda op, params: qsk_gates.SXGate(),
+    "h": lambda op, params: qsk_gates.HGate(),
+    "p": lambda op, params: qsk_gates.PhaseGate(params[0]),
+    "u1": lambda op, params: qsk_gates.RZGate(params[0]),
+    "s": lambda op, params: qsk_gates.SGate(),
+    "s_dg": lambda op, params: qsk_gates.SdgGate(),
+    "sx_dg": lambda op, params: qsk_gates.SXdgGate(),
+    "xxyy": lambda op, params: qsk_gates.XXPlusYYGate(params[0], params[1], label="(XX+YY)"),
+    "t": lambda op, params: qsk_gates.TGate(),
+    "t_dg": lambda op, params: qsk_gates.TdgGate(),
+    "id": lambda op, params: qsk_gates.IGate(),
+    "reset": lambda op, params: Reset(),
+    "u3": lambda op, params: qsk_gates.U3Gate(params[0], params[1], params[2]),
+    "gphase": lambda op, params: _gphase_to_qiskit(params[0]),
+}
+
+
+def _convert_operation_to_qiskit(
     op: Operation, params: list[QiskitParam], param_by_symbol: ParamBySymbol
 ) -> QiskitOperation:
 
     if isinstance(op, PRXGate):
         return qsk_gates.RGate(params[0], params[1] + np.pi / 2)
 
-    match op.name:
-        case "cx":
-            return qsk_gates.XGate().control(ctrl_state=getattr(op, "ctrl_state", None))
-        case "cz":
-            return qsk_gates.ZGate().control(ctrl_state=getattr(op, "ctrl_state", None))
-        case "cy":
-            return qsk_gates.YGate().control(ctrl_state=getattr(op, "ctrl_state", None))
-        case "rxx":
-            return qsk_gates.RXXGate(params[0])
-        case "rzz":
-            return qsk_gates.RZZGate(params[0])
-        case "ryy":
-            return qsk_gates.RYYGate(params[0])
-        case "swap":
-            return qsk_gates.SwapGate()
-        case "measure":
-            return Measure()
-        case "barrier":
-            return QiskitBarrier(op.num_qubits)
-        case "cp":
-            return qsk_gates.CPhaseGate(params[0])
-        case "x":
-            return qsk_gates.XGate()
-        case "y":
-            return qsk_gates.YGate()
-        case "z":
-            return qsk_gates.ZGate()
-        case "rx":
-            return qsk_gates.RXGate(params[0])
-        case "ry":
-            return qsk_gates.RYGate(params[0])
-        case "rz":
-            return qsk_gates.RZGate(params[0])
-        case "sx":
-            return qsk_gates.SXGate()
-        case "h":
-            return qsk_gates.HGate()
-        case "p":
-            return qsk_gates.PhaseGate(params[0])
-        case "u1":
-            return qsk_gates.RZGate(params[0])
-        case "s":
-            return qsk_gates.SGate()
-        case "s_dg":
-            return qsk_gates.SGate().inverse()
-        case "sx_dg":
-            return qsk_gates.SXdgGate()
-        case "xxyy":
-            return qsk_gates.XXPlusYYGate(params[0], params[1], label="(XX+YY)")
-        case "t":
-            return qsk_gates.TGate()
-        case "t_dg":
-            return qsk_gates.TGate().inverse()
-        case "r":
-            return qsk_gates.RGate(params[0], params[1])
-        case "id":
-            return qsk_gates.IGate()
-        case "reset":
-            return Reset()
-        case "u3":
-            return qsk_gates.U3Gate(params[0], params[1], params[2])
-        case "gphase":
-            temp_qc = QiskitQuantumCircuit(1)
-            temp_qc.global_phase += params[0]
-            qiskit_op = temp_qc.to_gate()
-            qiskit_op.name = "gphase"
-            return qiskit_op
-        case _:
-            if isinstance(op, ControlledOperation) and op.base_operation.name != "gphase":
-                return _convert_controlled_operation_to_qiskit(op, params, param_by_symbol)
+    if constructor := qiskit_op_constructor_by_name.get(op.name, None):
+        return constructor(op, params)
 
-            if not op.definition:
-                raise NotImplementedError("Could not convert operation " + str(op.name) + " to Qiskit")
+    if not op.definition:
+        raise NotImplementedError("Could not convert operation " + str(op.name) + " to Qiskit")
 
-            qiskit_definition = _convert_to_qiskit(op.definition, param_by_symbol)
-            try:
-                qiskit_op = qiskit_definition.to_gate()
-            except QiskitError:
-                qiskit_op = qiskit_definition.to_instruction()
+    qiskit_definition = _convert_to_qiskit(op.definition, param_by_symbol)
+    try:
+        qiskit_op = qiskit_definition.to_gate()
+    except QiskitError:
+        qiskit_op = qiskit_definition.to_instruction()
 
-            qiskit_op.name = op.name
-            return qiskit_op
+    qiskit_op.name = op.name
+    return qiskit_op
 
 
 op_constructor_by_name = {op().name: op for op in op_list}
@@ -325,10 +304,10 @@ def convert_from_qiskit(qiskit_qc: QiskitQuantumCircuit) -> QuantumCircuit:
     qc = QuantumCircuit()
 
     for qubit in qiskit_qc.qubits:
-        _add_qubit_from_qiskit(qubit, qc)
+        _add_qubit_from_qiskit(qubit, qiskit_qc, qc)
 
     for clbit in qiskit_qc.clbits:
-        _add_clbit_from_qiskit(clbit, qc)
+        _add_clbit_from_qiskit(clbit, qiskit_qc, qc)
 
     to_qrisp_qubit = {qiskit_qc.qubits[i]: qc.qubits[i] for i in range(qiskit_qc.num_qubits)}
     to_qrisp_clbit = {qiskit_qc.clbits[i]: qc.clbits[i] for i in range(qiskit_qc.num_clbits)}
@@ -383,35 +362,20 @@ def convert_from_qiskit(qiskit_qc: QiskitQuantumCircuit) -> QuantumCircuit:
     return qc
 
 
-def _add_qubit_from_qiskit(qubit: QiskitQubit, qc: QuantumCircuit) -> None:
-
-    q_reg = qubit._register
-
-    if q_reg is not None:
-        register_qubits = q_reg._bits if hasattr(q_reg, "_bits") else list(q_reg)
-        qubit_name = q_reg.name
-        if q_reg.size > 1:
-            qubit_name += "." + str(register_qubits.index(qubit))
-
-        qc.add_qubit(Qubit(qubit_name))
+def _add_qubit_from_qiskit(qubit: QiskitQubit, qiskit_qc: QiskitQuantumCircuit, qc: QuantumCircuit) -> None:
+    registers = qiskit_qc.find_bit(qubit).registers
+    if registers:
+        register, index = registers[0]
+        qc.add_qubit(Qubit(register.name if register.size == 1 else f"{register.name}.{index}"))
     else:
         qc.add_qubit()
 
 
-def _add_clbit_from_qiskit(clbit: QiskitClbit, qc: QuantumCircuit) -> None:
-    cl_reg = clbit._register
-
-    if cl_reg is not None:
-        clbit_name = cl_reg.name
-        if cl_reg.size > 1:
-            # Case distinction for Qiskit version compatibility.
-            # Qiskit 2.0 moved registers to Rust and dropped the private
-            # `_bits` attribute:
-            # https://github.com/Qiskit/qiskit/commit/2fe67f0589d839aaa91633d96343bae5213f21b4
-            register_clbits = cl_reg._bits if hasattr(cl_reg, "_bits") else list(cl_reg)
-            clbit_name += "." + str(register_clbits.index(clbit))
-
-        qc.add_clbit(Clbit(clbit_name))
+def _add_clbit_from_qiskit(clbit: QiskitClbit, qiskit_qc: QiskitQuantumCircuit, qc: QuantumCircuit) -> None:
+    registers = qiskit_qc.find_bit(clbit).registers
+    if registers:
+        register, index = registers[0]
+        qc.add_clbit(Clbit(register.name if register.size == 1 else f"{register.name}.{index}"))
     else:
         qc.add_clbit()
 

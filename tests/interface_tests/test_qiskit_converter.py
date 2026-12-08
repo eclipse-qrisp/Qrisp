@@ -21,13 +21,18 @@ import itertools
 
 import numpy as np
 import pytest
+import qiskit
+from qiskit import ClassicalRegister, QuantumRegister
 from qiskit import QuantumCircuit as QiskitQC
+from qiskit.circuit import Clbit as QiskitClbit
+from qiskit.circuit import Gate as QiskitGate
+from qiskit.circuit import Qubit as QiskitQubit
 from qiskit.circuit.classical import expr
-from qiskit.circuit.library import CUGate, SXGate, U1Gate, UGate
+from qiskit.circuit.library import CPhaseGate, CUGate, CXGate, CYGate, CZGate, SXGate, U1Gate, UGate
 from qiskit.quantum_info import Operator
 
 from qrisp import QuantumCircuit
-from qrisp.circuit import PRXGate, U3Gate
+from qrisp.circuit import Operation, PRXGate, U3Gate
 from qrisp.circuit import standard_operations as ops
 from qrisp.interface.converter.qiskit_converter import (
     convert_from_qiskit,
@@ -229,6 +234,41 @@ class TestQrispToQiskitRoundtrip:
         barrier_count = sum(1 for d in qc_qiskit.data if d.operation.name == "barrier")
         assert barrier_count == 1
 
+    def test_transpile(self):
+        sub = QuantumCircuit(2)
+        sub.h(0)
+        sub.cx(0, 1)
+        qc = QuantumCircuit(2)
+        qc.append(sub.to_gate("bell"), qc.qubits)
+
+        qiskit_qc = convert_to_qiskit(qc, transpile=True)
+        assert [instr.operation.name for instr in qiskit_qc.data] == ["h", "cx"]
+        _assert_unitary_equal(qc, qiskit_qc)
+
+    @pytest.mark.parametrize("name,qiskit_class", [("cx", CXGate), ("cy", CYGate), ("cz", CZGate)])
+    def test_plain_controlled_pauli_operation(self, name, qiskit_class):
+        qc = QuantumCircuit(2)
+        qc.append(Operation(name, num_qubits=2), qc.qubits)
+        assert isinstance(convert_to_qiskit(qc).data[0].operation, qiskit_class)
+
+    def test_cp_exports_cphase(self):
+        qc = QuantumCircuit(2)
+        qc.cp(0.3, 0, 1)
+        qiskit_qc = convert_to_qiskit(qc)
+        assert isinstance(qiskit_qc.data[0].operation, CPhaseGate)
+        _assert_unitary_equal(qc, qiskit_qc)
+
+    def test_composite_with_measurement_exports_instruction(self):
+        sub = QuantumCircuit(1, 1)
+        sub.h(0)
+        sub.measure(0, 0)
+        qc = QuantumCircuit(1, 1)
+        qc.append(sub.to_op("h_measure"), qc.qubits, qc.clbits)
+
+        qiskit_op = convert_to_qiskit(qc).data[0].operation
+        assert qiskit_op.name == "h_measure"
+        assert not isinstance(qiskit_op, QiskitGate)
+
 
 class TestQiskitToQrispRoundtrip:
     """Standard Qiskit gates survive Qiskit → Qrisp → Qiskit round-trip."""
@@ -324,6 +364,14 @@ class TestQiskitToQrispRoundtrip:
             qrisp_qc = qrisp_qc.transpile()
         _assert_unitary_equal(qc, convert_to_qiskit(qrisp_qc))
 
+    @pytest.mark.parametrize("ctrl_state", [0, 1])
+    def test_cu_round_trips_to_standard_cu(self, ctrl_state):
+        qc = QiskitQC(2)
+        qc.append(CUGate(0.3, 0.5, 0.7, 1.1, ctrl_state=ctrl_state), [0, 1])
+        qc_rt = convert_to_qiskit(convert_from_qiskit(qc))
+        assert isinstance(qc_rt.data[0].operation, CUGate)
+        _assert_unitary_equal(qc, qc_rt)
+
     @pytest.mark.parametrize("num_ctrl_qubits", [2, 3])
     def test_multi_controlled_ugate_without_gamma(self, num_ctrl_qubits):
         gate = UGate(0.3, 0.5, 0.7).control(num_ctrl_qubits)
@@ -396,6 +444,37 @@ class TestQiskitToQrispRoundtrip:
         qc_rt = convert_to_qiskit(convert_from_qiskit(qc))
         assert qc_rt.num_qubits == 2
         _assert_unitary_equal(qc, qc_rt)
+
+    def test_bit_names_from_registers(self):
+        a = QuantumRegister(3, "a")
+        shared = QuantumRegister(bits=[a[0], a[2]], name="shared")
+        qc = QiskitQC(a, QuantumRegister(1, "b"), shared, ClassicalRegister(2, "c"))
+
+        qrisp_qc = convert_from_qiskit(qc)
+        assert [qb.identifier for qb in qrisp_qc.qubits] == ["a.0", "a.1", "a.2", "b"]
+        assert [cb.identifier for cb in qrisp_qc.clbits] == ["c.0", "c.1"]
+
+    def test_bits_without_register(self):
+        qc = QiskitQC([QiskitQubit(), QiskitClbit()])
+        qc.add_register(QuantumRegister(1, "r"))
+
+        qrisp_qc = convert_from_qiskit(qc)
+        loose_qubit, register_qubit = (qb.identifier for qb in qrisp_qc.qubits)
+        assert loose_qubit.startswith("qb_")
+        assert register_qubit == "r"
+        assert qrisp_qc.clbits[0].identifier.startswith("cb_")
+
+    @pytest.mark.skipif(int(qiskit.__version__.split(".")[0]) >= 2, reason="Instruction.c_if was removed in Qiskit 2.0")
+    def test_c_if_register_condition(self):
+        cr = ClassicalRegister(2, "c")
+        qc = QiskitQC(QuantumRegister(2, "q"), cr)
+        qc.x(0)
+        qc.measure(0, cr[1])
+        # c == 2 holds here, so the X fires and the measurement below sets c to 0b11
+        qc.x(1).c_if(cr, 2)
+        qc.measure(1, cr[0])
+
+        assert convert_from_qiskit(qc).run(shots=100) == {"11": 100}
 
     def test_barrier(self):
         qc = QiskitQC(2)
