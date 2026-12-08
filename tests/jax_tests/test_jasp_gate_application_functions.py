@@ -34,6 +34,9 @@ UNSIZED_BARRIER_ARGUMENTS = [
     lambda qf: qf[0:2],
     lambda qf: qf.reg.tracer,
     lambda qf: qf[0],
+    # The elements of a QuantumArray have traced sizes too.
+    lambda qf: QuantumArray(QuantumBool(), shape=2),
+    lambda qf: QuantumArray(QuantumFloat(2), shape=(2, 2)),
 ]
 
 
@@ -78,24 +81,6 @@ def test_jasp_barrier_on_a_list_of_qubits(argument):
         if instruction.op.name in ("h", "barrier", "cx")
     ]
     assert gates == [("h", [0]), ("barrier", [0, 2]), ("cx", [0, 2])]
-
-
-def test_jasp_barrier_on_a_quantum_array():
-    """In Jasp mode, a barrier on a QuantumArray is applied to its qubits."""
-
-    def main():
-        qa = QuantumArray(QuantumBool(), shape=2)
-        barrier(qa)
-        return qa
-
-    circuit = make_jaspr(main)().to_qc()[-1]
-    barrier_qubits = {
-        circuit.qubits.index(qubit)
-        for instruction in circuit.data
-        if instruction.op.name == "barrier"
-        for qubit in instruction.qubits
-    }
-    assert barrier_qubits == {0, 1}
 
 
 def test_jasp_barrier_rejects_classical_values():

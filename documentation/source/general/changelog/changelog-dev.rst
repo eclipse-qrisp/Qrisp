@@ -685,10 +685,11 @@ Bug Fixes
 * Fixed :func:`~qrisp.barrier` raising ``TracerIntegerConversionError`` on a
   QuantumVariable in :ref:`Jasp <jasp>` mode. A QuantumVariable has a traced size, so no
   barrier operation can be built: in Jasp mode, a barrier on a QuantumVariable, a slice of
-  one or a single qubit now does nothing. A barrier on a list of qubits or on a
-  QuantumArray is applied as before. Outside of Jasp mode, a barrier on a QuantumArray
-  whose elements have several qubits raised a ``ValueError``, and now covers every
-  qubit of the array
+  one or a single qubit now does nothing. So does a barrier on a QuantumArray, whose
+  elements have traced sizes: on elements of several qubits, it grouped the wrong qubits
+  or raised an error. A barrier on a list of qubits is applied as before. Outside of Jasp
+  mode, a barrier on a QuantumArray whose elements have several qubits raised a
+  ``ValueError``, and now covers every qubit of the array
   (`Issue #375 <https://github.com/eclipse-qrisp/Qrisp/issues/375>`_,
   `PR #1020 <https://github.com/eclipse-qrisp/Qrisp/pull/1020>`_).
 

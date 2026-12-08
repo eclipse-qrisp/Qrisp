@@ -1328,13 +1328,13 @@ def barrier(
 ) -> None:
     """A visual marker for structuring the QuantumCircuit.
 
-    In :ref:`Jasp <jasp>` mode, a barrier on a list of qubits or on a QuantumArray is
-    applied as in static mode. A barrier on a QuantumVariable, whose size is traced, or
-    on a single qubit does nothing.
+    In :ref:`Jasp <jasp>` mode, a barrier on a list of qubits is applied as in static
+    mode. A barrier on a QuantumVariable or a QuantumArray, whose sizes are traced, on a
+    qubit array or on a single qubit does nothing.
 
     Parameters
     ----------
-    qubits : Qubit or list[Qubit] or QuantumVariable or QuantumArray
+    qubits : Qubit or list[Qubit] or QuantumVariable or QuantumArray or DynamicQubitArray
         The qubits to apply the barrier to.
 
     Raises
@@ -1349,7 +1349,7 @@ def barrier(
     >>> x(qv)
     >>> barrier(qv)
     >>> y(qv)
-    >>> print(qv.qs)  # doctest: +SKIP
+    >>> print(qv.qs)
     QuantumCircuit:
     ---------------
           ┌───┐ ░ ┌───┐
@@ -1374,15 +1374,16 @@ def barrier(
         # be built. Qubit arrays and traced qubits only exist in Jasp mode.
         case DynamicQubitArray() | jax.core.Tracer(aval=AbstractQubitArray() | AbstractQubit()):
             return
-        case QuantumVariable() if tracing:
+        # Nor do a QuantumVariable and the elements of a QuantumArray, whose sizes are traced.
+        case QuantumVariable() | QuantumArray() if tracing:
             return
         case jax.core.Tracer():
             # A tracer is reported by its abstract value, such as ShapedArray for an integer.
             raise TypeError(f"Tried to apply a barrier to type {type(qubits.aval)}")
         case Qubit():
             qubits = [qubits]
-        case QuantumArray() if not tracing:
-            # One barrier qubit per qubit of the array, not per element.
+        case _ if not tracing:
+            # One barrier qubit per qubit, also for a QuantumArray of multi-qubit elements.
             qubits = convert_to_qb_list(qubits)
 
     append_operation(std_ops.Barrier(len(qubits)), qubits)
