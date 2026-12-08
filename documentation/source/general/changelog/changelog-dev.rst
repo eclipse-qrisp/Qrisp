@@ -215,6 +215,38 @@ Improvements
   longer contains progress bar text
   (`PR #991 <https://github.com/eclipse-qrisp/Qrisp/pull/991>`_).
 
+- **Refactored Qiskit converter**
+  The converter behind :meth:`~qrisp.QuantumCircuit.to_qiskit` and
+  :meth:`~qrisp.QuantumCircuit.from_qiskit` was restructured into small helpers
+  in both directions.
+
+  * Qiskit ``IfElseOp``\ s convert to classically controlled Qrisp operations.
+    Loops, switches and other unsupported control flow raise
+    ``NotImplementedError`` instead of being silently approximated.
+  * Classically controlled Qrisp operations convert to Qiskit ``IfElseOp``\ s
+    for any number of control clbits and any control state.
+  * The fourth parameter ``gamma`` of Qiskit's ``CUGate`` is no longer
+    dropped, and a Qrisp ``U3Gate`` with a global phase keeps it when
+    converted to Qiskit. With one control, it is exported as a standard
+    ``CUGate``.
+  * Importing a Qiskit circuit names each bit after its register with a
+    dictionary lookup instead of searching the register, so large registers
+    import faster (0.19 s instead of 1.02 s for 4000 qubits).
+  * Controlled gates that Qiskit represents as an ``AnnotatedOperation``, such
+    as a ``U3Gate`` with symbolic parameters and two or more controls, convert
+    to controlled Qrisp operations and no longer raise an error.
+  * A symbolic global phase on a Qiskit circuit is kept instead of raising
+    an error.
+  * Qiskit's ``GlobalPhaseGate`` converts to the circuit's global phase instead
+    of raising an ``IndexError``. A circuit with a global phase but no qubits
+    raises ``NotImplementedError``. The global phase is placed at the start of
+    the Qrisp circuit, so final measurements stay last.
+  * The global phase of an uncontrolled Qrisp ``gphase`` or ``U3Gate`` is added
+    to the Qiskit circuit's ``global_phase``, so the exported circuit uses only
+    standard gates. Previously ``gphase`` lost its phase in a round trip.
+
+  (`PR #1027 <https://github.com/eclipse-qrisp/Qrisp/pull/1027>`_).
+
 * **Faster modular inversion for** ``BigInteger`` **and Jasp Montgomery arithmetic:**
   ``bi_modinv`` and Montgomery multiplication setup are now significantly faster
   for large integers, speeding up Jasp resource estimation such as Shor's order
