@@ -17,6 +17,16 @@ changelog enforcement.
 New Features
 ------------
 
+- **Multivariate polynomials of block encodings:** ``BlockEncoding.mv_poly``
+  Compiles a non-commuting polynomial of several block-encoded operators, given
+  as a callable (``lambda A, B: A + A @ B + A @ B @ B``) or as a dictionary of
+  words. Common first and last factors are pulled out recursively (non-commuting
+  Horner scheme), univariate factors of Hermitian operators are compiled with
+  ``BlockEncoding.poly``, and the remaining sums with
+  ``BlockEncoding.linear_combination``. For example, :math:`A + AB + AB^2` calls
+  :math:`A` once and :math:`B` twice instead of three times each.
+  (PR pending)
+
 - **Pytree-aware return signatures for** ``sample()`` **and**
   ``expectation_value()``
   The return structure now mirrors the structure of the sampling kernel's

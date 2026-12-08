@@ -123,6 +123,8 @@ Algorithms & Applications
 
    * - :func:`~qrisp.block_encodings.BlockEncoding.inv`
      - Returns a BlockEncoding approximating the matrix inversion of the operator.
+   * - :func:`~qrisp.block_encodings.BlockEncoding.mv_poly`
+     - Returns a BlockEncoding of a non-commuting multivariate polynomial of several operators.
    * - :func:`~qrisp.block_encodings.BlockEncoding.poly`
      - Returns a BlockEncoding representing a polynomial transformation of the operator.
    * - :func:`~qrisp.block_encodings.BlockEncoding.pseudo_inv`
@@ -136,6 +138,7 @@ Algorithms & Applications
    :hidden:
 
    methods/inv
+   methods/mv_poly
    methods/poly
    methods/pseudo_inv
    methods/sim
