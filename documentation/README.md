@@ -17,11 +17,27 @@ Each page needs to be integrated via index.rst file.\
 Of further interest is the conf.py, check out the recommended tutorial for its functionality.
 
 # Creating the actual html page
+Run these commands from the documentation folder, inside your virtual environment.
+
+## Linux
 ```bash
     make docs-install
     make html
 ```
 The `make docs-install` command installs the Python documentation requirements
 and the `pandoc` system package. The `make html` command generates the html
-pages inside the build/html folder.\
+pages inside the build/html folder.
+
+## Windows
+Install pandoc once:
+```powershell
+    winget install --id JohnMacFarlane.Pandoc
+```
+Open a new terminal so `pandoc` is on your `PATH`, then install the requirements and build:
+```powershell
+    pip install --no-deps -r requirements-cudaq.txt
+    .\make.bat html
+```
+The html pages are generated inside the build\html folder.
+
 Opening the index.html file in the browser displays the build version of the documentation page.
