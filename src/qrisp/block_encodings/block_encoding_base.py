@@ -1056,6 +1056,7 @@ class BlockEncoding:
             build_from_lcu_terms,
             build_linear_combination,
         )
+        from .block_encoding_mv_poly import build_mv_poly
         from .constructors import (
             build_from_array,
             build_from_eye,
@@ -1089,6 +1090,7 @@ class BlockEncoding:
 
         linear_combination = classmethod(build_linear_combination)
         _from_lcu_terms = classmethod(build_from_lcu_terms)
+        mv_poly = classmethod(build_mv_poly)
 
         __add__ = apply_add
         __sub__ = apply_sub

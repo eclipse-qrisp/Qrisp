@@ -28,6 +28,7 @@ from .block_encoding_arithmetic import (
 )
 from .block_encoding_base import BlockEncoding
 from .block_encoding_linear_combination import LinearCombinationBlockEncoding
+from .block_encoding_mv_poly import build_mv_poly
 from .block_encoding_product import ProductBlockEncoding
 from .constructors import (
     build_from_array,
@@ -50,6 +51,7 @@ BlockEncoding.from_projector = classmethod(build_from_projector)
 
 BlockEncoding.linear_combination = classmethod(build_linear_combination)
 BlockEncoding._from_lcu_terms = classmethod(build_from_lcu_terms)
+BlockEncoding.mv_poly = classmethod(build_mv_poly)
 
 # Special methods are looked up on the type, so assigning them here is equivalent
 # to defining them in the class body.
