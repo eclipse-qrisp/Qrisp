@@ -1,0 +1,147 @@
+name: Link check
+
+on:
+  schedule:
+    # Weekly, every Monday at 03:00 UTC.
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  linkcheck:
+    # Only run in the main repository, so forks (scheduled or manual runs) do
+    # not open issues of their own.
+    if: github.repository == 'eclipse-qrisp/Qrisp'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+          cache: 'pip'
+
+      - name: Install pandoc
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pandoc
+
+      - name: Install documentation dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[docs,xdsl]"
+          # conf.py mocks cudaq, so the CUDA-Q wrapper can be installed without
+          # its NVIDIA dependencies. This matches the Read the Docs setup and
+          # lets autodoc resolve qrisp_cudaq without warnings.
+          pip install --no-deps -r documentation/requirements-cudaq.txt
+
+      - name: Run linkcheck
+        id: linkcheck
+        run: make -C documentation linkcheck
+
+      # Sphinx writes the broken-link list to documentation/build/linkcheck/
+      # (output.txt / output.json). Upload it even when the step failed, so the
+      # report remains available after the workflow logs expire.
+      - name: Upload linkcheck report
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: linkcheck-report
+          path: documentation/build/linkcheck/
+          if-no-files-found: ignore
+
+      # Report a failure of the "Run linkcheck" step itself. The `failure()`
+      # check is needed because a step-level `if` without a status-check
+      # function is implicitly ANDed with `success()`. If a tracking issue is
+      # already open, comment on it instead of opening a duplicate.
+      - name: Open or update tracking issue if linkcheck failed
+        if: failure() && steps.linkcheck.outcome == 'failure'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REPORT: documentation/build/linkcheck/output.json
+        with:
+          script: |
+            const fs = require('fs');
+            const TITLE = 'Link check failed';
+            // Keep well below GitHub's 65536-character body limit.
+            const MAX_LINKS = 200;
+
+            // output.json holds one JSON object per checked link. The step
+            // fails on "broken" and "timeout" results, so list those.
+            let failed = [];
+            if (fs.existsSync(process.env.REPORT)) {
+              failed = fs
+                .readFileSync(process.env.REPORT, 'utf8')
+                .split('\n')
+                .filter((line) => line.trim())
+                .map((line) => JSON.parse(line))
+                .filter((r) => r.status === 'broken' || r.status === 'timeout');
+            }
+
+            // Sphinx reasons repeat the URL ("... for url: https://...") and
+            // connection errors embed long urllib3 reprs; keep the useful part.
+            function shortReason(info) {
+              let text = String(info ?? '').replace(/\s+/g, ' ').trim();
+              const cause = text.match(/Caused by (\w+)/);
+              if (cause) {
+                text = cause[1];
+              }
+              return text.replace(/ for url: \S+/, '').slice(0, 200);
+            }
+
+            let links;
+            if (failed.length === 0) {
+              links = '_No broken links were recorded; the failure may come from ' +
+                'a build warning or error. Check the workflow logs._';
+            } else {
+              links = failed
+                .slice(0, MAX_LINKS)
+                .map((r) => {
+                  const info = shortReason(r.info);
+                  return `- [ ] \`${r.filename}:${r.lineno}\` (${r.status}) <${r.uri}>` +
+                    (info ? ` - ${info}` : '');
+                })
+                .join('\n');
+              if (failed.length > MAX_LINKS) {
+                links += `\n\n…and ${failed.length - MAX_LINKS} more; see the ` +
+                  '`linkcheck-report` artifact.';
+              }
+            }
+
+            const fill = (template) => template
+              .replaceAll('{{ env.RUN_URL }}', process.env.RUN_URL)
+              .replaceAll('{{ BROKEN_LINKS }}', links);
+
+            const open = await github.paginate(github.rest.issues.listForRepo, {
+              ...context.repo,
+              state: 'open',
+              per_page: 100,
+            });
+            const existing = open.find((i) => i.title === TITLE && !i.pull_request);
+
+            if (existing) {
+              await github.rest.issues.createComment({
+                ...context.repo,
+                issue_number: existing.number,
+                body: fill(fs.readFileSync('.github/linkcheck_comment.md', 'utf8')),
+              });
+              core.info(`Commented on existing issue #${existing.number}`);
+            } else {
+              const { data: issue } = await github.rest.issues.create({
+                ...context.repo,
+                title: TITLE,
+                body: fill(fs.readFileSync('.github/linkcheck_issue.md', 'utf8')),
+                labels: ['documentation', 'CI'],
+              });
+              core.info(`Opened issue #${issue.number}`);
+            }
