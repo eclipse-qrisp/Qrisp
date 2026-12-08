@@ -74,7 +74,7 @@ def test_rank_one_clock_selected_at_moderate_precision(sampling_clock):
 
 
 def test_fallback_to_shifted_clock_at_high_precision():
-    """At eps = 1e-6 the selector uses the positive shifted clock (L-BFGS is not attempted below 1e-4)."""
+    """At eps = 1e-6 the selector uses the positive shifted clock (L-BFGS is not attempted below 3e-5)."""
     (g, h, alpha), info = time_ordered_clock(1.0, 32, EPS_TIGHT)
     assert info["kind"] == "shifted" and info["validation_err"] <= EPS_TIGHT
     assert (g >= 0).all() and (h >= 0).all()

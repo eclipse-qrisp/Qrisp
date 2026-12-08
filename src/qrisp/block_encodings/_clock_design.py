@@ -51,7 +51,7 @@ _Z = np.diag([1.0, -1.0])
 _X = np.array([[0.0, 1.0], [1.0, 0.0]])
 _ALPHA_SAMPLING = 1.2
 _ALPHA_COHERENT = 1.95  # anything in (1, 2] costs one amplification step (x3)
-_LBFGS_MIN_EPS = 1e-4  # below this the optimizer does not reach the target reliably (M2-0)
+_LBFGS_MIN_EPS = 3e-5  # below this L-BFGS rarely validates (M2-0); the validation gate guards correctness
 _NMAX_START = 64
 _NMAX_LIMIT = 1024
 _BREAK = 0.618  # breakpoint of the jump and kink validation drives (off the dyadic grid)
@@ -325,7 +325,7 @@ def rank1_clock(alpha_T: float, J: int, eps: float, alpha: float, n_hi: int):
 def time_ordered_clock(alpha_T: float, J: int, eps: float, coherent: bool = False):
     r"""Choose a validated rank-one clock for the time-ordered chain with :math:`w = \alpha T / J`.
 
-    The uniform shifted clock is always computed. At ``eps >= 1e-4`` an L-BFGS clock at normalization 1.2
+    The uniform shifted clock is always computed. At ``eps >= 3e-5`` an L-BFGS clock at normalization 1.2
     (sampling) or 1.95 (coherent) is tried below the shifted clock's horizon and kept only if it passes the
     validation family and has a lower effective cost (:math:`\alpha^2 N` for sampling, :math:`N` coherent).
 
