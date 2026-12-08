@@ -26,7 +26,6 @@ from jax.typing import ArrayLike
 
 from qrisp.block_encodings.ancilla_layout import (
     _AncillaLayout,
-    _apply_qached,
     _maximum_layout_size,
     _qf_template,
 )
@@ -37,6 +36,7 @@ from qrisp.block_encodings.block_encoding_base import (
 )
 from qrisp.core import mcx
 from qrisp.environments import conjugate, control
+from qrisp.jasp import qache
 from qrisp.jasp.tracing_logic import QuantumVariableTemplate
 from qrisp.qtypes import QuantumBool
 
@@ -162,10 +162,11 @@ class ProductBlockEncoding(BlockEncoding):
         return self._build_unitary_qubit_efficient() if self._uses_shared_workspace else self._build_unitary_separate()
 
     def _build_unitary_separate(self) -> Callable[..., None]:
-        """Build the unitary that composes factors with separate ancillas."""
+        """Build the qached unitary that composes factors with separate ancillas."""
         factor_ancilla_counts = tuple(factor.num_ancs for factor in self.factors)
         total_ancillas = sum(factor_ancilla_counts)
 
+        @qache
         def unitary(*args):
             operands = args[total_ancillas:]
             offset = 0
@@ -175,17 +176,18 @@ class ProductBlockEncoding(BlockEncoding):
                 offset += num_ancillas
 
             for child_unitary, factor_ancillas in reversed(factor_args):
-                _apply_qached(child_unitary, *factor_ancillas, *operands)
+                child_unitary(*factor_ancillas, *operands)
 
         return unitary
 
     def _build_unitary_qubit_efficient(self) -> Callable[..., None]:
-        """Build the unitary using one shared workspace and a counter."""
+        """Build the qached unitary using one shared workspace and a counter."""
         # Factors are applied in reverse order, so this is the last factor with
         # ancillas to be applied. No later factor touches the workspace, so the
         # final projection onto a zero workspace discards its garbage directly.
         last_with_ancillas = next(index for index, factor in enumerate(self.factors) if factor.num_ancs != 0)
 
+        @qache
         def unitary(counter, shared_workspace, *operands):
             factor_layouts = self._product_layouts
             zero_flag = QuantumBool()
@@ -193,7 +195,7 @@ class ProductBlockEncoding(BlockEncoding):
             for index in reversed(range(len(self.factors))):
                 factor_layout = factor_layouts[index]
                 views = factor_layout.construct_views(shared_workspace)
-                _apply_qached(self.factors[index].unitary, *views, *operands)
+                self.factors[index].unitary(*views, *operands)
 
                 if index == last_with_ancillas or len(factor_layout.sizes) == 0:
                     continue

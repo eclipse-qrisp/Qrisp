@@ -30,7 +30,6 @@ from jax.typing import ArrayLike
 from qrisp.alg_primitives.state_preparation import prepare
 from qrisp.block_encodings.ancilla_layout import (
     _AncillaLayout,
-    _apply_qached,
     _maximum_layout_size,
     _qf_template,
 )
@@ -44,7 +43,7 @@ from qrisp.block_encodings.predicates import (
 )
 from qrisp.core.gate_application_functions import gphase
 from qrisp.environments import conjugate
-from qrisp.jasp import q_switch
+from qrisp.jasp import q_switch, qache
 from qrisp.jasp.tracing_logic import QuantumVariableTemplate
 
 
@@ -85,18 +84,18 @@ def _make_lcu_branch(
     phase: ArrayLike,
     applies_phase: bool,
 ) -> Callable[..., None]:
-    """Build one SELECT branch that slices the shared workspace outside qache."""
+    """Build one SELECT branch applying ``child_unitary`` to views into the shared workspace."""
     if not has_workspace:
 
         def branch(*operands):
-            _apply_qached(child_unitary, *operands)
+            child_unitary(*operands)
             if applies_phase:
                 gphase(phase, operands[0][0])
 
         return branch
 
     def branch(shared_ancilla, *operands):
-        _apply_qached(child_unitary, *layout.construct_views(shared_ancilla), *operands)
+        child_unitary(*layout.construct_views(shared_ancilla), *operands)
         if applies_phase:
             gphase(phase, operands[0][0])
 
@@ -220,12 +219,13 @@ class LinearCombinationBlockEncoding(BlockEncoding):
         return [_qf_template(selector_size), _qf_template(workspace_size)]
 
     def _build_unitary(self) -> Callable[..., None]:
-        """Build the PREP-SELECT-PREP unitary once per instance."""
+        """Build the qached PREP-SELECT-PREP unitary once per instance."""
         if len(self.terms) == 1:
             coefficient, block_encoding = self.terms[0]
 
+            @qache
             def unitary(*args):
-                _apply_qached(block_encoding.unitary, *args)
+                block_encoding.unitary(*args)
                 effective_coefficient = coefficient * block_encoding.alpha
                 if isinstance(effective_coefficient, jax.core.Tracer):
                     gphase(jnp.angle(effective_coefficient), args[-1][0])
@@ -234,6 +234,7 @@ class LinearCombinationBlockEncoding(BlockEncoding):
 
             return unitary
 
+        @qache
         def unitary(selector, *args):
             layouts = self._lcu_layouts
             has_workspace = _as_static_size(_maximum_layout_size(layouts)) != 0

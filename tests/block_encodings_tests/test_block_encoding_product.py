@@ -24,7 +24,7 @@ from jax.tree_util import tree_flatten, tree_unflatten
 
 from qrisp import QuantumBool, QuantumFloat, QuantumVariable, make_jaspr, x, z
 from qrisp.block_encodings import BlockEncoding, ProductBlockEncoding
-from qrisp.jasp import count_ops
+from qrisp.jasp import count_ops, qache
 from qrisp.operators import X, Y, Z
 
 STRATEGIES = ["qubit_efficient", "separate"]
@@ -266,9 +266,15 @@ def test_product_chain_traces_each_factor_once(strategy):
 
 
 def test_shared_factor_is_traced_once_across_products():
-    """A factor appearing multiple times in a product (H @ P @ H) is traced once."""
+    """A qached factor appearing multiple times in a product (H @ P @ H) is traced once."""
     executions = []
-    shared = _counting_encoding(executions)
+
+    @qache
+    def counted(operand):
+        executions.append(None)
+        x(operand[0])
+
+    shared = BlockEncoding(1, [], counted)
     other = BlockEncoding(1, [], lambda operand: x(operand[1]))
 
     product = shared @ other @ shared
