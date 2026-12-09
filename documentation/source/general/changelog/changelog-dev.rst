@@ -1106,6 +1106,9 @@ Development
 * Added ``pytest-rerunfailures`` to the unit-test workflows to retry flaky
   ``AssertionError`` failures
   (`PR #1083 <https://github.com/eclipse-qrisp/Qrisp/pull/1083>`_).
+* Minor fixes to the ``pytest-rerunfailures`` usage and the project
+  classifiers
+  (`PR #1086 <https://github.com/eclipse-qrisp/Qrisp/pull/1086>`_).
 * Added a ``docs build`` workflow that builds the Sphinx documentation on pull
   requests and treats any warning as an error. Building it fresh surfaced and
   fixed several issues: numpydoc-unknown docstring sections (``Properties``,
