@@ -1149,6 +1149,10 @@ Development
 * Added ``AGENTS.md`` to ``.gitignore`` so that developers can keep their own
   agent conventions locally without committing them.
 
+* Applied ``ruff`` and ``mypy`` to ``dynamic_qubit_array.py`` and added unit
+  tests, reaching 100% coverage
+  (`PR #1088 <https://github.com/eclipse-qrisp/Qrisp/pull/1088>`_).
+
 Dependency Upgrades
 -------------------
 
