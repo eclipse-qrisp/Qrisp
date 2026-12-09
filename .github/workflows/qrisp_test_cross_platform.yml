@@ -61,7 +61,7 @@ jobs:
         run: |
           # The pyproject markers decide whether catalyst is installed.
           if python -c "import importlib.util, sys; sys.exit(importlib.util.find_spec('catalyst') is None)"; then
-            pytest ${{ matrix.test_group.paths }} --reruns 2 --only-rerun AssertionError
+            pytest ${{ matrix.test_group.paths }} --reruns 2 --only-rerun AssertionError -rfER
           else
-            pytest ${{ matrix.test_group.paths }} ${{ matrix.test_group.catalyst_ignore }} --reruns 2 --only-rerun AssertionError
+            pytest ${{ matrix.test_group.paths }} ${{ matrix.test_group.catalyst_ignore }} --reruns 2 --only-rerun AssertionError -rfER
           fi

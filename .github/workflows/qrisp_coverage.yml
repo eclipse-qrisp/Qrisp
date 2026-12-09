@@ -36,7 +36,7 @@ jobs:
             --cov=qrisp \
             --cov-branch \
             --cov-report=term:skip-covered \
-            --reruns 2 --only-rerun AssertionError
+            --reruns 2 --only-rerun AssertionError -rfER
         env:
           COVERAGE_FILE: .coverage.core
       - name: Upload core coverage data
@@ -64,7 +64,7 @@ jobs:
             --cov=qrisp \
             --cov-branch \
             --cov-report=term:skip-covered \
-            --reruns 2 --only-rerun AssertionError
+            --reruns 2 --only-rerun AssertionError -rfER
         env:
           COVERAGE_FILE: .coverage.algorithms
       - name: Upload algorithms coverage data
