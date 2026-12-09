@@ -16,12 +16,16 @@
 
 """Defines gate application functions (cx, h, mcx, rz, measure, ...) that append operations to circuits."""
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, cast
+
 import jax
 import jax.core
 import sympy
 
 import qrisp.circuit.standard_operations as std_ops
-from qrisp.circuit import convert_to_qb_list
+from qrisp.circuit import Qubit, convert_to_qb_list
 from qrisp.core.quantum_array import QuantumArray
 from qrisp.core.quantum_variable import QuantumVariable
 from qrisp.jasp import (
@@ -36,6 +40,11 @@ from qrisp.jasp import (
     reset_p,
 )
 from qrisp.misc.utility import find_qs
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from jax.core import Tracer
 
 _LOST_TRACK_MESSAGE = (
     "Lost track of QuantumCircuit during tracing. This might have been caused by a missing "
@@ -1271,47 +1280,67 @@ def measure_to_big_integer(qv, size):
     return BigInteger(digits)
 
 
-def reset(qubits):
-    """Performs a reset of the specified Qubit.
+def reset(
+    qubits: Qubit | Sequence[Qubit] | QuantumVariable | QuantumArray | DynamicQubitArray | Tracer,
+) -> None:
+    """Reset qubits to the state 0.
 
     Parameters
     ----------
-    qubit : Qubit or list[Qubit] or QuantumVariable
-        The Qubit to measure.
+    qubits : Qubit or list[Qubit] or QuantumVariable or QuantumArray or DynamicQubitArray
+        The qubits to reset. In :ref:`Jasp <jasp>` mode, a qubit array, such as a slice
+        of a QuantumVariable, can be reset too, but a list of qubits cannot.
+
+    Raises
+    ------
+    TypeError
+        In Jasp mode, if ``qubits`` has a type that cannot be reset.
 
     """
     qs = find_qs(qubits)
 
     if not isinstance(qs, TracingQuantumSession):
         append_operation(std_ops.Reset(), [qubits])
-        return None
-    else:
-        if isinstance(qubits, QuantumVariable):
+        return
+
+    match qubits:
+        case QuantumVariable():
             abs_qst = reset_p.bind(qubits.reg.tracer, qs.abs_qst)
-        elif isinstance(qubits, QuantumArray):
+        case QuantumArray():
             flattened_qa = qubits.flatten()
             for i in jrange(qubits.size):
-                reset(flattened_qa[i])
+                # The elements of a QuantumArray are QuantumVariables.
+                reset(cast("QuantumVariable", flattened_qa[i]))
             return
-        elif isinstance(qubits.aval, AbstractQubitArray):
+        case DynamicQubitArray():
             abs_qst = reset_p.bind(qubits.tracer, qs.abs_qst)
-        elif isinstance(qubits.aval, AbstractQubit):
+        case jax.core.Tracer(aval=AbstractQubitArray() | AbstractQubit()):
             abs_qst = reset_p.bind(qubits, qs.abs_qst)
-        else:
-            raise Exception(f"Tried to reset type {type(qubits.aval)}")
+        case _:
+            # A tracer is reported by its abstract value, such as ShapedArray for an integer.
+            raise TypeError(f"Tried to reset type {type(getattr(qubits, 'aval', qubits))}")
 
-        qs.abs_qst = abs_qst
-
-        return None
+    qs.abs_qst = abs_qst
 
 
-def barrier(qubits):
+def barrier(
+    qubits: Qubit | Sequence[Qubit] | QuantumVariable | QuantumArray | DynamicQubitArray | Tracer,
+) -> None:
     """A visual marker for structuring the QuantumCircuit.
+
+    In :ref:`Jasp <jasp>` mode, a barrier on a list of qubits is applied as in static
+    mode. A barrier on a QuantumVariable or a QuantumArray, whose sizes are traced, on a
+    qubit array or on a single qubit does nothing.
 
     Parameters
     ----------
-    qubits : Qubit or list[Qubit] or QuantumVariable
-        The Qubit to apply the barrier to.
+    qubits : Qubit or list[Qubit] or QuantumVariable or QuantumArray or DynamicQubitArray
+        The qubits to apply the barrier to.
+
+    Raises
+    ------
+    TypeError
+        In Jasp mode, if ``qubits`` is a traced classical value, such as an integer.
 
     Examples
     --------
@@ -1321,31 +1350,41 @@ def barrier(qubits):
     >>> barrier(qv)
     >>> y(qv)
     >>> print(qv.qs)
-
-    .. code-block:: none
-
-        QuantumCircuit:
-        --------------
-              ┌───┐ ░ ┌───┐
-        qv.0: ┤ X ├─░─┤ Y ├
-              ├───┤ ░ ├───┤
-        qv.1: ┤ X ├─░─┤ Y ├
-              ├───┤ ░ ├───┤
-        qv.2: ┤ X ├─░─┤ Y ├
-              ├───┤ ░ ├───┤
-        qv.3: ┤ X ├─░─┤ Y ├
-              ├───┤ ░ ├───┤
-        qv.4: ┤ X ├─░─┤ Y ├
-              └───┘ ░ └───┘
-        Live QuantumVariables:
-        ---------------------
-        QuantumVariable qv
+    QuantumCircuit:
+    ---------------
+          ┌───┐ ░ ┌───┐
+    qv.0: ┤ X ├─░─┤ Y ├
+          ├───┤ ░ ├───┤
+    qv.1: ┤ X ├─░─┤ Y ├
+          ├───┤ ░ ├───┤
+    qv.2: ┤ X ├─░─┤ Y ├
+          ├───┤ ░ ├───┤
+    qv.3: ┤ X ├─░─┤ Y ├
+          ├───┤ ░ ├───┤
+    qv.4: ┤ X ├─░─┤ Y ├
+          └───┘ ░ └───┘
+    Live QuantumVariables:
+    ----------------------
+    QuantumVariable qv
 
     """
-    from qrisp import Qubit
-
-    if isinstance(qubits, Qubit):
-        qubits = [qubits]
+    tracing = check_for_tracing_mode()
+    match qubits:
+        # In Jasp mode, these have no static number of qubits, so no Barrier operation can
+        # be built. Qubit arrays and traced qubits only exist in Jasp mode.
+        case DynamicQubitArray() | jax.core.Tracer(aval=AbstractQubitArray() | AbstractQubit()):
+            return
+        # Nor do a QuantumVariable and the elements of a QuantumArray, whose sizes are traced.
+        case QuantumVariable() | QuantumArray() if tracing:
+            return
+        case jax.core.Tracer():
+            # A tracer is reported by its abstract value, such as ShapedArray for an integer.
+            raise TypeError(f"Tried to apply a barrier to type {type(qubits.aval)}")
+        case Qubit():
+            qubits = [qubits]
+        case _ if not tracing:
+            # One barrier qubit per qubit, also for a QuantumArray of multi-qubit elements.
+            qubits = convert_to_qb_list(qubits)
 
     append_operation(std_ops.Barrier(len(qubits)), qubits)
 
