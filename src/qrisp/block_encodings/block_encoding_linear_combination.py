@@ -104,7 +104,7 @@ def _make_lcu_branch(
 
 @register_pytree_node_class
 class LinearCombinationBlockEncoding(BlockEncoding):
-    r"""A block encoding represented by an immutable tuple of LCU terms.
+    r"""Internal block encoding of a linear combination (via ``+``, ``-``, ``*``, or ``linear_combination``).
 
     Each term is a ``(coefficient, block_encoding)`` pair. If the child
     block-encoding represents $A_i / \alpha_i$, the combined LCU uses

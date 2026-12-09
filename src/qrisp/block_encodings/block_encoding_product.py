@@ -49,7 +49,7 @@ _MAX_SEPARATE_QUANTUM_BOOL_FACTORS = 5
 
 @register_pytree_node_class
 class ProductBlockEncoding(BlockEncoding):
-    """A block encoding represented by an immutable product of factors.
+    """Internal block encoding of a product of factors, built via ``@`` or ``BlockEncoding.product``.
 
     Factors are stored in mathematical order. The unitary applies them in
     reverse order, so ``A @ B`` applies ``B`` before ``A``. By default, the
