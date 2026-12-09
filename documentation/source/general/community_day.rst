@@ -1,86 +1,100 @@
 .. _community_day:
 
 Eclipse Qrisp Community Day
-============================
+===========================
 
-`Click here to register <https://luma.com/56k6pve5>`__ and be part of the very first Eclipse Qrisp Community Day!
+Thanks to everyone who joined us for the first Eclipse Qrisp Community Day in Berlin!
 
-.. image:: /_static/EQCD_2026_banner.png
-   :alt: Eclipse Qrisp Community Day 2026 — 29 October 2026, Fraunhofer FOKUS, Berlin. Organised by Eclipse Foundation and Fraunhofer FOKUS.
+On October 29th, 2026, the first Eclipse Qrisp Community Day took place at Fraunhofer FOKUS in Berlin.
+The event was organized by the Eclipse Foundation, with Fraunhofer FOKUS as partner in scientific collaboration.
+
+.. figure:: /_static/community_day/eqcd_2026_group.jpg
+   :alt: Group photo of the participants of the Eclipse Qrisp Community Day 2026 at Fraunhofer FOKUS, Berlin.
    :align: center
-   :width: 75%
+   :width: 100%
+
+Users and developers of Qrisp came together for a full day of talks, discussions and hands-on insights,
+and to connect with the people building and using Qrisp.
+Thank you to all speakers and participants for making the first Eclipse Qrisp Community Day such a success!
+
+Thank you to our sponsors
+-------------------------
 
 .. raw:: html
 
-   <div style="height: 1rem;"></div>
-
-   <div style="text-align: center; font-weight: 600; font-size: 1.1rem; margin-bottom: 0.75rem;">
-     Sponsored by
-   </div>
-   <div style="display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 1rem 2.5rem; background: #ffffff; border: 1px solid #d0d7de; border-radius: 8px; padding: 1.25rem 1.5rem;">
-     <img src="../_static/iqm_logo_black.svg" alt="IQM" style="height: 55px; width: auto;">
+   <div style="display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 1.5rem 4.5rem; background: #ffffff; border: 1px solid #d0d7de; border-radius: 8px; padding: 1.25rem 1.5rem;">
+     <img src="../_static/iqm_logo.jpg" alt="IQM" style="height: 150px; width: auto; margin: -20px 0;">
      <img src="../_static/q_verse_logo.png" alt="Q-Verse" style="height: 110px; width: auto;">
      <img src="../_static/secqdevops_logo.png" alt="SecQDevOps" style="height: 55px; width: auto;">
    </div>
-   <div style="text-align: center; font-size: 0.9rem; margin-top: 0.5rem;">
-     The Eclipse Qrisp Community Day is sponsored by IQM and the European projects Q-Verse and SecQDevOps.
-   </div>
-
    <div style="height: 1rem;"></div>
 
-Join the Qrisp Community in Berlin for a full day dedicated to quantum programming with Qrisp. The event will feature technical talks, community discussions, hands-on insights, and opportunities to connect with the people building and using Qrisp.
+A big thank you to IQM and the European projects Q-Verse and SecQDevOps for sponsoring the Eclipse Qrisp Community Day.
 
-.. list-table::
-    :widths: 20 80
+Impressions
+-----------
 
-    * - 💶 **Participation**
-      - Free of charge!
-    * - 🗓️ **Date**
-      - October 29th, 2026
-    * - 📍 **Location**
-      - Fraunhofer FOKUS, Kaiserin-Augusta-Allee 31, 10589 Berlin
-    * - 🤝 **Organized by**
-      - Eclipse Foundation, in scientific cooperation with Fraunhofer FOKUS
+.. figure:: /_static/community_day/eqcd_2026_audience.jpg
+   :alt: Audience at the Eclipse Qrisp Community Day 2026.
+   :align: center
+   :width: 100%
 
-Social Dinner
--------------
+   Pitches from the Community
 
-Join us the evening before, on October 28th, for a casual get-together at Arminius Markthalle Berlin (self-paid basis) — a great chance to connect before the main event.
+.. grid:: 1 1 2 2
+   :gutter: 3
 
-Agenda
-------
+   .. grid-item::
 
-.. list-table::
-    :widths: 20 80
-    :header-rows: 1
+      .. figure:: /_static/community_day/eqcd_2026_opening_words.jpg
+         :alt: Opening words at the Eclipse Qrisp Community Day 2026.
+         :width: 100%
 
-    * - Time
-      - Session
-    * - 9:00 - 9:30
-      - Arrival, Coffee & Networking
-    * - 9:30 - 9:50
-      - Welcome & Short History of Eclipse Qrisp
-    * - 9:50 - 10:10
-      - Eclipse Foundation Talk
-    * - 10:10 - 11:30
-      - Roadmap Discussion
-    * - 11:30 - 11:45
-      - Coffee Break
-    * - 11:45 - 12:30
-      - Keynote
-    * - 12:30 - 13:30
-      - Lunch
-    * - 13:30 - 14:30
-      - Parallel Workshops
-    * - 14:30 - 15:00
-      - Developer Pitches
-    * - 15:00 - 15:30
-      - Coffee Break
-    * - 15:30 - 16:30
-      - Eclipse Qrisp Developer Insights
-    * - 16:30
-      - Closing
+         Opening words by Fraunhofer FOKUS institute director Prof. Dr. Manfred Hauswirth
 
-Come meet the community, deepen your technical knowledge, and help shape the future of Qrisp!
+   .. grid-item::
 
-`Register now <https://luma.com/56k6pve5>`__
+      .. figure:: /_static/community_day/eqcd_2026_welcome.jpg
+         :alt: Welcome at the start of the Eclipse Qrisp Community Day 2026.
+         :width: 100%
+
+         Sebastian Bock from Fraunhofer FOKUS kicking off the Day
+
+   .. grid-item::
+
+      .. figure:: /_static/community_day/eqcd_2026_eclipse_foundation.jpg
+         :alt: Talk by the Eclipse Foundation at the Eclipse Qrisp Community Day 2026.
+         :width: 100%
+
+         Michael Plagge from Eclipse Foundation about Open Source Development
+
+   .. grid-item::
+
+      .. figure:: /_static/community_day/eqcd_2026_static_dynamic.jpg
+         :alt: Talk on resolving the static/dynamic split in Qrisp.
+         :width: 100%
+
+         Raphael Seidel from IQM on Resolving the static/dynamic split
+
+   .. grid-item::
+
+      .. figure:: /_static/community_day/eqcd_2026_qcc.jpg
+         :alt: Talk on how QCC compiles Qrisp.
+         :width: 100%
+
+         Reinhard Stahn and ...
+
+   .. grid-item::
+
+      .. figure:: /_static/community_day/eqcd_2026_simulator.jpg
+         :alt: Talk on Qrisp as a simulator.
+         :width: 100%
+
+         Julian Farnsteiner from ParityQC on the qcc compiler and connection to Qrisp
+
+See you in 2027!
+------------------
+
+We are looking forward to seeing you again next year!
+As soon as the date and venue of the next Eclipse Qrisp Community Day are set,
+we will announce them here and on the `Qrisp Discord server <https://discord.gg/v5np7DeBaq>`__.
