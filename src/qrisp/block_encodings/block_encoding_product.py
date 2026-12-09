@@ -63,13 +63,11 @@ class ProductBlockEncoding(BlockEncoding):
     ----------
     factors : Sequence[BlockEncoding]
         Block-encoding factors in mathematical order.
-    strategy : {"separate", "qubit_efficient"}
-        Unitary implementation strategy. ``"qubit_efficient"`` is the default;
-        it reuses one workspace and records failed factor applications in a
-        counter. It uses separate ancillas wherever sharing would not save
-        qubits: when at most one factor owns ancillas, or when at most five do
-        and each of them owns a single QuantumBool.
-        ``"separate"`` uses distinct ancillas for every factor.
+    strategy : {"separate", "qubit_efficient"}, optional
+        Unitary implementation strategy. ``"qubit_efficient"`` (default) shares
+        a workspace with a counter, falling back to separate ancillas when
+        sharing would not save qubits. ``"separate"`` keeps distinct ancillas
+        per factor.
 
     """
 

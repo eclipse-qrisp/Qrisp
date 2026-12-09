@@ -89,6 +89,38 @@ def build_from_lcu_terms(cls, terms: Sequence[_LCUTerm]) -> BlockEncoding:
     return combination
 
 
+def build_product(cls, block_encodings: Sequence[BlockEncoding]) -> BlockEncoding:  # noqa: D417
+    r"""Returns a BlockEncoding of the product of operators.
+
+    This method implements the operator product $A_0 A_1 \cdots A_{k-1}$,
+    where $A_i$ are the operators encoded by the respective instances.
+    Equivalently, block-encoded operators can also be multiplied via ``@``.
+
+    Parameters
+    ----------
+    block_encodings : Sequence[BlockEncoding]
+        Block-encodings of operators in mathematical order, acting on the same
+        operands.
+
+    Returns
+    -------
+    BlockEncoding
+        A block-encoding of the operator product.
+
+    Raises
+    ------
+    ValueError
+        If no block-encodings are supplied or operand counts differ.
+    TypeError
+        If an item is not a BlockEncoding.
+
+    """
+    product = ProductBlockEncoding(block_encodings)
+    if len(product.factors) == 1:
+        return product.factors[0]
+    return product
+
+
 def apply_add(self, other: BlockEncoding) -> BlockEncoding:  # noqa: D417
     r"""Returns a BlockEncoding of the sum of two operators.
 

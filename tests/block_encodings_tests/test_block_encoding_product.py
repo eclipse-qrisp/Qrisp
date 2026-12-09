@@ -45,6 +45,26 @@ def _counting_encoding(executions, qubit=0, num_ancillas=0):
 #
 
 
+def test_block_encoding_product():
+    """BlockEncoding.product returns a single factor unchanged, flattens multiple factors, and validates inputs."""
+    A = BlockEncoding.from_operator(X(0) + 0.4 * Z(0))
+    B = BlockEncoding.from_operator(Y(0) + 0.3 * Z(0))
+    C = BlockEncoding.from_operator(Z(0) + 0.2 * X(0))
+
+    assert BlockEncoding.product([A]) is A
+
+    prod = BlockEncoding.product([A, B @ C])
+    assert isinstance(prod, ProductBlockEncoding)
+    assert prod.factors == (A, B, C)
+    prep = lambda: QuantumVariable(1)  # noqa: E731
+    compare_distributions(sample_postselected(prod, prep), sample_postselected(A @ B @ C, prep), 1)
+
+    with pytest.raises(ValueError, match="At least one product factor"):
+        BlockEncoding.product([])
+    with pytest.raises(TypeError, match="BlockEncoding"):
+        BlockEncoding.product([A, object()])
+
+
 def test_flattened_separate_strategy_and_immutability():
     """Nested products flatten in mathematical order and expose factors immutably."""
     first = BlockEncoding(2, [QuantumFloat(2)], lambda ancilla, operand: None)

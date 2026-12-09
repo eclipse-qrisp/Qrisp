@@ -25,6 +25,7 @@ from .block_encoding_arithmetic import (
     apply_sub,
     build_from_lcu_terms,
     build_linear_combination,
+    build_product,
 )
 from .block_encoding_base import BlockEncoding
 from .block_encoding_linear_combination import LinearCombinationBlockEncoding
@@ -49,6 +50,7 @@ BlockEncoding.from_operator = classmethod(build_from_operator)
 BlockEncoding.from_projector = classmethod(build_from_projector)
 
 BlockEncoding.linear_combination = classmethod(build_linear_combination)
+BlockEncoding.product = classmethod(build_product)
 BlockEncoding._from_lcu_terms = classmethod(build_from_lcu_terms)
 
 # Special methods are looked up on the type, so assigning them here is equivalent

@@ -6,10 +6,6 @@ BlockEncoding
 .. currentmodule:: qrisp.block_encodings
 .. autoclass:: BlockEncoding
 
-.. autoclass:: LinearCombinationBlockEncoding
-
-.. autoclass:: ProductBlockEncoding
-
 Constructors
 ------------
 
@@ -29,12 +25,8 @@ Constructors
      - Constructs a BlockEncoding from an operator using the Fast One-Qubit-Controlled Select Linear Combination of Unitaries (FOQCS-LCU) protocol.
    * - :func:`~qrisp.block_encodings.BlockEncoding.from_foqcs_lcu_prep`
      - Constructs a BlockEncoding using the Fast One-Qubit-Controlled Select Linear Combination of Unitaries (FOQCS-LCU) protocol.
-   * - :func:`~qrisp.block_encodings.BlockEncoding.from_eye`
-     - Constructs a BlockEncoding of a 2-D array with ones on the diagonal and zeros elsewhere.
    * - :func:`~qrisp.block_encodings.BlockEncoding.from_projector`
      - Constructs a BlockEncoding of a projector.
-   * - :func:`~qrisp.block_encodings.BlockEncoding.linear_combination`
-     - Constructs a BlockEncoding from a sequence of block encodings using the Linear Combination of Unitaries (LCU) protocol.
 
 .. toctree:: 
    :hidden:
@@ -46,7 +38,6 @@ Constructors
    methods/from_foqcs_lcu_operator
    methods/from_foqcs_lcu_prep
    methods/from_projector
-   methods/linear_combination
 
 Utilities
 ---------
@@ -103,6 +94,10 @@ Arithmetic
      - Returns a BlockEncoding of the difference between two operators.
    * - :func:`~qrisp.block_encodings.BlockEncoding.kron`
      - Returns a BlockEncoding of the Kronecker product (tensor product) of two operators.
+   * - :func:`~qrisp.block_encodings.BlockEncoding.linear_combination`
+     - Returns a BlockEncoding of a linear combination of operators.
+   * - :func:`~qrisp.block_encodings.BlockEncoding.product`
+     - Returns a BlockEncoding of the product of operators.
 
 .. toctree::
    :hidden:
@@ -113,6 +108,8 @@ Arithmetic
    methods/neg
    methods/sub
    methods/kron
+   methods/linear_combination
+   methods/product
 
 Algorithms & Applications
 -------------------------

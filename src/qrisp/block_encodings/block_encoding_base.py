@@ -1055,6 +1055,7 @@ class BlockEncoding:
             apply_sub,
             build_from_lcu_terms,
             build_linear_combination,
+            build_product,
         )
         from .constructors import (
             build_from_array,
@@ -1088,6 +1089,7 @@ class BlockEncoding:
         svt = apply_svt
 
         linear_combination = classmethod(build_linear_combination)
+        product = classmethod(build_product)
         _from_lcu_terms = classmethod(build_from_lcu_terms)
 
         __add__ = apply_add
