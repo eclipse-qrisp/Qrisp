@@ -33,8 +33,10 @@ Install pandoc once:
 ```powershell
     winget install --id JohnMacFarlane.Pandoc
 ```
-Open a new terminal so `pandoc` is on your `PATH`, then install the requirements and build:
+Open a new terminal so `pandoc` is on your `PATH`. Then
+reactivate the virtual environment, install the requirements, and build the docs with the ``make.bat`` script:
 ```powershell
+    pip install -e "..[docs,xdsl]
     pip install --no-deps -r requirements-cudaq.txt
     .\make.bat html
 ```

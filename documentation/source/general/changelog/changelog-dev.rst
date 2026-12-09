@@ -809,7 +809,7 @@ New Tutorials/ Updated Documentation
 * Added Windows instructions for building the docs locally to the
   :ref:`Documentation <DevGuideDocumentation>` page of the Development Guide
   and to ``documentation/README.md``. ``make.bat`` now treats warnings as
-  errors by default, like the Makefile and the docs build CI workflow
+  errors by default, like the Makefile and the Read the Docs build
   (`PR #1085 <https://github.com/eclipse-qrisp/Qrisp/pull/1085>`_).
 
 .. Add new tutorials above this line

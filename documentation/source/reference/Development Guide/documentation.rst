@@ -38,7 +38,8 @@ notebooks in the documentation. Install it once with ``winget``:
     winget install --id JohnMacFarlane.Pandoc
 
 Open a new terminal afterwards so that ``pandoc`` is on your ``PATH``. Then
-install the requirements and build the docs with the ``make.bat`` script:
+reactivate the virtual environment, install the requirements, 
+and build the docs with the ``make.bat`` script:
 
 .. code-block:: powershell
 
