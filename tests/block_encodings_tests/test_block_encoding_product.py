@@ -56,11 +56,18 @@ def test_block_encoding_product():
     prod = BlockEncoding.product([A, B @ C])
     assert isinstance(prod, ProductBlockEncoding)
     assert prod.factors == (A, B, C)
+    assert prod.strategy == "qubit_efficient"
     prep = lambda: QuantumVariable(1)  # noqa: E731
     compare_distributions(sample_postselected(prod, prep), sample_postselected(A @ B @ C, prep), 1)
 
+    prod_sep = BlockEncoding.product([A, B, C], strategy="separate")
+    assert prod_sep.strategy == "separate"
+    assert prod_sep.num_ancs == A.num_ancs + B.num_ancs + C.num_ancs
+
     with pytest.raises(ValueError, match="At least one product factor"):
         BlockEncoding.product([])
+    with pytest.raises(ValueError, match="Unknown product strategy"):
+        BlockEncoding.product([A, B], strategy="unknown")
     with pytest.raises(TypeError, match="BlockEncoding"):
         BlockEncoding.product([A, object()])
 

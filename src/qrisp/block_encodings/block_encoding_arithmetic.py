@@ -23,7 +23,7 @@ from collections.abc import Sequence
 import numpy as np
 from jax.typing import ArrayLike
 
-from qrisp.block_encodings.block_encoding_base import BlockEncoding, _LCUTerm
+from qrisp.block_encodings.block_encoding_base import BlockEncoding, _LCUTerm, _ProductStrategy
 from qrisp.block_encodings.block_encoding_linear_combination import LinearCombinationBlockEncoding
 from qrisp.block_encodings.block_encoding_product import ProductBlockEncoding
 
@@ -89,7 +89,12 @@ def build_from_lcu_terms(cls, terms: Sequence[_LCUTerm]) -> BlockEncoding:
     return combination
 
 
-def build_product(cls, block_encodings: Sequence[BlockEncoding]) -> BlockEncoding:  # noqa: D417
+def build_product(  # noqa: D417
+    cls,
+    block_encodings: Sequence[BlockEncoding],
+    *,
+    strategy: _ProductStrategy = "qubit_efficient",
+) -> BlockEncoding:
     r"""Returns a BlockEncoding of the product of operators.
 
     This method implements the operator product $A_0 A_1 \cdots A_{k-1}$,
@@ -101,6 +106,12 @@ def build_product(cls, block_encodings: Sequence[BlockEncoding]) -> BlockEncodin
     block_encodings : Sequence[BlockEncoding]
         Block-encodings of operators in mathematical order, acting on the same
         operands.
+    strategy : {"qubit_efficient", "separate"}, optional
+        Unitary implementation strategy. ``"qubit_efficient"`` (default)
+        lets factors share an ancilla workspace when it saves qubits;
+        ``"separate"`` keeps distinct ancillas per factor (no extra gate
+        overhead). *Experimental*: may be replaced by compiler-driven
+        selection in a future release.
 
     Returns
     -------
@@ -110,12 +121,13 @@ def build_product(cls, block_encodings: Sequence[BlockEncoding]) -> BlockEncodin
     Raises
     ------
     ValueError
-        If no block-encodings are supplied or operand counts differ.
+        If no block-encodings are supplied, ``strategy`` is unknown, or operand
+        counts differ.
     TypeError
         If an item is not a BlockEncoding.
 
     """
-    product = ProductBlockEncoding(block_encodings)
+    product = ProductBlockEncoding(block_encodings, strategy=strategy)
     if len(product.factors) == 1:
         return product.factors[0]
     return product
