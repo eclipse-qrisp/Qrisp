@@ -838,6 +838,12 @@ New Tutorials/ Updated Documentation
   light-only colors on the front page for dark mode
   (`PR #1003 <https://github.com/eclipse-qrisp/Qrisp/pull/1003>`_).
 
+* Added Windows instructions for building the docs locally to the
+  :ref:`Documentation <DevGuideDocumentation>` page of the Development Guide
+  and to ``documentation/README.md``. ``make.bat`` now treats warnings as
+  errors by default, like the Makefile and the Read the Docs build
+  (`PR #1085 <https://github.com/eclipse-qrisp/Qrisp/pull/1085>`_).
+
 .. Add new tutorials above this line
 
 API Changes
