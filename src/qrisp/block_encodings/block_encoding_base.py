@@ -1586,11 +1586,14 @@ class BlockEncoding:
         from .constructors import (
             build_from_array,
             build_from_eye,
+            build_from_fable,
             build_from_foqcs_lcu_operator,
             build_from_foqcs_lcu_prep,
             build_from_lcu,
+            build_from_lsfable,
             build_from_operator,
             build_from_projector,
+            build_from_sfable,
         )
         from .transformations import (
             apply_inv,
@@ -1602,6 +1605,9 @@ class BlockEncoding:
 
         from_array = classmethod(build_from_array)
         from_eye = classmethod(build_from_eye)
+        from_fable = classmethod(build_from_fable)
+        from_lsfable = classmethod(build_from_lsfable)
+        from_sfable = classmethod(build_from_sfable)
         from_lcu = classmethod(build_from_lcu)
         from_foqcs_lcu_prep = classmethod(build_from_foqcs_lcu_prep)
         from_foqcs_lcu_operator = classmethod(build_from_foqcs_lcu_operator)
