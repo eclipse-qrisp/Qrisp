@@ -323,6 +323,46 @@ def test_dqa_radd_preserves_qubit_identity():
     assert not c_res  # True → False
 
 
+def test_dqa_radd_dqa():
+    """Prepending another DynamicQubitArray via __radd__."""
+
+    @boolean_simulation
+    def main():
+        a = QuantumFloat(2)
+        b = QuantumFloat(2)
+        a[:] = 1  # 01
+        b[:] = 2  # 10
+        # Explicit __radd__ call: prepends b to a → [b[0], b[1], a[0], a[1]]
+        combined = DynamicQubitArray.__radd__(a.reg, b.reg)
+        x(combined[0])  # flip b[0]: 10 → 11
+        x(combined[3])  # flip a[1]: 01 → 11
+        return measure(a), measure(b)
+
+    a_res, b_res = main()
+    assert a_res == 3
+    assert b_res == 3
+
+
+def test_dqa_radd_single_qubit_explicit():
+    """Prepending a single qubit via an explicit __radd__ call."""
+
+    @boolean_simulation
+    def main():
+        a = QuantumFloat(2)
+        c = QuantumBool()
+        a[:] = 1  # 01
+        x(c[0])  # c = True
+        # Explicit __radd__ call: layout [c[0], a[0], a[1]]
+        combined = DynamicQubitArray.__radd__(a.reg, c[0])
+        x(combined[0])  # flip c: True → False
+        x(combined[2])  # flip a[1]: 01 → 11
+        return measure(a), measure(c)
+
+    a_res, c_res = main()
+    assert a_res == 3
+    assert not c_res
+
+
 # ---------------------------------------------------------------------------
 # Chained concatenation
 # ---------------------------------------------------------------------------
