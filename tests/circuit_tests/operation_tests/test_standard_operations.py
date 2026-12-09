@@ -44,6 +44,7 @@ from qrisp.circuit.standard_operations import (
     SXDGGate,
     SXGate,
     U1Gate,
+    XGate,
     XXYYGate,
     u3Gate,
 )
@@ -647,3 +648,9 @@ class TestControlledPauliGates:
         """CZGate unitary matches diag(1,1,1,-1)."""
         expected = np.diag([1.0, 1.0, 1.0, -1.0])
         assert np.allclose(CZGate().get_unitary(), expected, atol=1e-6)
+
+
+@pytest.mark.parametrize(("ctrl_state", "expected"), [(-1, "11"), (1, "10"), ("01", "01")])
+def test_control_state_as_integer_or_string(ctrl_state, expected):
+    """An integer control state sets control i to its bit i, a string lists the states."""
+    assert XGate().control(2, ctrl_state=ctrl_state).ctrl_state == expected
