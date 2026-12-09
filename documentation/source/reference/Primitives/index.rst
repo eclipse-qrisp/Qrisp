@@ -35,6 +35,8 @@ This submodule of Qrisp provides a collection of commonly used buildings blocks 
      - preparation of Unbalanced W states, i.e., unbalanced Dicke states with one excitation 
    * - :ref:`Quantum Switch Case <qswitch>`
      - Executes a `switch statement <https://en.wikipedia.org/wiki/Switch_statement>`_. The condition can be a :ref:`QuantumVariable`.
+   * - :ref:`Data Loading (QROM) <data_loading>`
+     - loading classical tables into quantum registers: QROM, SelectSwap, dirty-qubit and dense-encoding QROM, measurement-based uncomputation
    * - :ref:`Linear Combination of Unitaries <LCU>`
      - implements the prepare-select-unprepare structure (block encoding) for linear combinations of unitaries; used in Hamiltonian simulation (QSP, QSVT, LCHS)  
    * - :ref:`Grover tools <grover_tools>`
@@ -66,6 +68,7 @@ We encourage you to explore these algorithms, delve into their documentation, an
    DickeStates
    unbalanced_w_states
    qswitch
+   data_loading/index
    LCU
    Grover tools
    Phase polynomial tools
