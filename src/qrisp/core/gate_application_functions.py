@@ -487,7 +487,6 @@ def mcx(controls, target, method="auto", ctrl_state=-1, num_ancilla=1):
         amy_toffoli,
         gidney_toffoli,
         jasp_gidney_mcx,
-        jasp_gidney_toffoli,
         jones_toffoli,
         khattar_mcx,
     )
@@ -616,10 +615,7 @@ def mcx(controls, target, method="auto", ctrl_state=-1, num_ancilla=1):
     elif method == "gidney_toffoli":
         if len(qubits_0) != 2:
             raise Exception(f"Tried to call Gidney Toffoli with {len(qubits_0)} controls instead of two")
-        if check_for_tracing_mode():
-            jasp_gidney_toffoli(qubits_0[0], qubits_0[1], qubits_1[0], ctrl_state=ctrl_state)
-        else:
-            gidney_toffoli(qubits_0, qubits_1, ctrl_state=ctrl_state)
+        gidney_toffoli(qubits_0[0], qubits_0[1], qubits_1[0], ctrl_state=ctrl_state)
 
     elif method == "auto":
         # if n <= 3:

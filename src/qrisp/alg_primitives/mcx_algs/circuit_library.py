@@ -152,10 +152,3 @@ jones_toffoli_qc.h(3)
 jones_toffoli_qc.measure(3, 0)
 jones_toffoli_qc.reset(3)
 jones_toffoli_qc.append(CZGate().c_if(1), [0, 1], 0)
-
-# Toffoli in the style of https://arxiv.org/abs/1212.5069
-# T-count 4, T-depth 2, one ancilla.
-gidney_toffoli_qc = QuantumCircuit(4, 1)
-gidney_toffoli_qc.append(gidney_qc.to_gate("gidney_logical_and"), [0, 1, 3])
-gidney_toffoli_qc.cx(3, 2)
-gidney_toffoli_qc.append(gidney_qc_inv.to_op("gidney_logical_and_inv"), [0, 1, 3], [0])

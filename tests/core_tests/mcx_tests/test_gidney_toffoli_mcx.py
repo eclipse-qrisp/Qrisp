@@ -173,14 +173,18 @@ def test_gidney_toffoli_uncompute(compile_mcm):
 
 
 def test_gidney_toffoli_compilation():
-    """With ``compile_mcm=True`` the measurement-free placeholder is replaced by the measurement-based circuit."""
+    """With ``compile_mcm=True`` the uncompute of the AND becomes a measurement and the gate costs four T gates."""
     ctrl = QuantumVariable(2)
     target = QuantumBool()
     mcx(ctrl, target, method="gidney_toffoli")
 
     qc = ctrl.qs.compile(compile_mcm=True)
-    assert "compiled_gidney_toffoli" in {instr.op.name for instr in qc.data}
+    assert "compiled_gidney_mcx_inv" in {instr.op.name for instr in qc.data}
     assert len(qc.clbits) == 1
+    assert qc.num_qubits() == 4
+
+    counts = qc.transpile().count_ops()
+    assert counts.get("t", 0) + counts.get("t_dg", 0) == T_COUNT
 
 
 # ---------------------------------------------------------------------------
