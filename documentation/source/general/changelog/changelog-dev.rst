@@ -291,6 +291,20 @@ Other New Features
   without simulating it
   (`PR #932 <https://github.com/eclipse-qrisp/Qrisp/pull/932>`_).
 
+- **Exact Gidney Toffoli as an** ``mcx`` **method**
+  :func:`~qrisp.mcx` now offers ``method="gidney_toffoli"``, an exact Toffoli
+  gate for two control qubits. Following the construction of
+  `Jones <https://arxiv.org/abs/1212.5069>`_, it computes the AND of the
+  controls into a fresh ancilla with Gidney's logical AND
+  (`arXiv:1709.06648 <https://arxiv.org/abs/1709.06648>`_), copies it onto the
+  target with a CNOT and uncomputes the ancilla with a mid-circuit
+  measurement. Unlike ``method="gidney"``, the target can be in any state. It
+  needs one ancilla, four T gates and T-depth 2, one ancilla less than
+  ``method="jones"`` at the price of one more T layer. It is available in
+  static mode, where the measurement is inserted when compiling with
+  ``compile_mcm=True``, and in Jasp mode, also for control states that are
+  only known at runtime and inside quantum control environments.
+
 .. Add other new features above this line
 
 Bug Fixes

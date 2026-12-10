@@ -121,7 +121,7 @@ def qompiler(
 
         from qrisp.alg_primitives.arithmetic import QuasiRZZ
         from qrisp.alg_primitives.logic_synthesis import LogicSynthGate
-        from qrisp.alg_primitives.mcx_algs import GidneyLogicalAND, JonesToffoli
+        from qrisp.alg_primitives.mcx_algs import GidneyLogicalAND, GidneyToffoli, JonesToffoli
 
         def allocation_level_transpile_predicate(op):
 
@@ -131,7 +131,7 @@ def qompiler(
                 if op.base_operation.name == "p" and op.num_qubits == 2:
                     return False
 
-            if isinstance(op, (LogicSynthGate, GidneyLogicalAND, JonesToffoli, QuasiRZZ)):
+            if isinstance(op, (LogicSynthGate, GidneyLogicalAND, GidneyToffoli, JonesToffoli, QuasiRZZ)):
                 return False
 
             if op.name == "rzz":
@@ -354,7 +354,7 @@ def qompiler(
                     )
                 update_depth_dic(qc.data[-1], depth_dic, depth_indicator=gate_speed)
 
-            elif isinstance(instr.op, JonesToffoli) and compile_mcm:
+            elif isinstance(instr.op, (JonesToffoli, GidneyToffoli)) and compile_mcm:
                 compile_qubits = [translation_dic[qb] for qb in instr.qubits]
                 qb_depth = max([depth_dic[qb] for qb in compile_qubits])
 
