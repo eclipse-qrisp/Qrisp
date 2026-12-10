@@ -303,7 +303,8 @@ Other New Features
   ``method="jones"`` at the price of one more T layer. It is available in
   static mode, where the measurement is inserted when compiling with
   ``compile_mcm=True``, and in Jasp mode, also for control states that are
-  only known at runtime and inside quantum control environments.
+  only known at runtime and inside quantum control environments
+  (`PR #1090 <https://github.com/eclipse-qrisp/Qrisp/pull/1090>`_).
 
 .. Add other new features above this line
 
@@ -760,7 +761,8 @@ Bug Fixes
 * Fixed the controlled :func:`~qrisp.gidney_adder` with a quantum summand,
   ``gidney_adder(a, b, ctrl=c)`` or ``with control(c): gidney_adder(a, b)``,
   giving wrong relative phases for inputs in superposition
-  (`issue #1087 <https://github.com/eclipse-qrisp/Qrisp/issues/1087>`_,
+  (`PR #1090 <https://github.com/eclipse-qrisp/Qrisp/pull/1090>`_,
+  `issue #1087 <https://github.com/eclipse-qrisp/Qrisp/issues/1087>`_,
   bug 2). As ``gidney_adder`` is the default in-place adder in Jasp mode,
   ``with control(c): b += a`` was affected there as well. The adder wrote its
   controlled sum bits onto ``b`` with ``mcx(..., method="gidney")``, a logical
@@ -770,7 +772,8 @@ Bug Fixes
 
 * Fixed ``mcx(..., method="jones")`` with ``compile_mcm=True`` applying an
   extra CZ on the two controls, so it was a Toffoli only up to a phase
-  (`issue #1022 <https://github.com/eclipse-qrisp/Qrisp/issues/1022>`_). The
+  (`PR #1090 <https://github.com/eclipse-qrisp/Qrisp/pull/1090>`_,
+  `issue #1022 <https://github.com/eclipse-qrisp/Qrisp/issues/1022>`_). The
   Selinger quasi-Toffoli it is built from had its :math:`T` and
   :math:`T^\dagger` gates swapped compared to the paper, so the :math:`S`
   correction on the ancilla doubled the leftover phase instead of removing
@@ -781,7 +784,8 @@ Bug Fixes
 
 * Fixed the Gidney logical AND, ``mcx(..., method="gidney")``, giving wrong
   relative phases inside a quantum ``control()`` environment in Jasp mode
-  (`issue #1079 <https://github.com/eclipse-qrisp/Qrisp/issues/1079>`_).
+  (`PR #1090 <https://github.com/eclipse-qrisp/Qrisp/pull/1090>`_,
+  `issue #1079 <https://github.com/eclipse-qrisp/Qrisp/issues/1079>`_).
   The generic control also controlled the basis change and the reset around
   the measurement of the uncomputation, so the measurement outcome depended
   on the control qubit. The logical AND now has an explicit controlled
