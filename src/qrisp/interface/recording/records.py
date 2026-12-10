@@ -18,14 +18,37 @@
 
 import copy
 import json
-import warnings
+import operator
+from collections.abc import Iterable, Set
 from dataclasses import asdict, dataclass
-from typing import Any, Literal
+from typing import Any, Literal, SupportsIndex
 
 from qrisp.circuit.quantum_circuit import QuantumCircuit
-from qrisp.interface.backend import Backend
 from qrisp.interface.job import Job, JobCancelledError, JobFailureError, JobStatus
 from qrisp.interface.recording.fingerprint import circuit_fingerprint
+
+
+def _normalize_shots(shots: SupportsIndex | Iterable[SupportsIndex] | None) -> int | list[int] | None:
+    """Return ``shots`` as an ``int`` or a new ``list[int]``, the types ``run_async`` declares.
+
+    Any other iterable of integers, such as a tuple, a NumPy array or a
+    generator, becomes a list, so a recording compares equal after a JSON round
+    trip and the caller's object is never stored.
+
+    Raises
+    ------
+    TypeError
+        If ``shots`` is a set, whose order would decide which circuit gets which
+        shot count, or if it or one of its items is not an integer.
+
+    """
+    if shots is None:
+        return None
+    if isinstance(shots, Set):
+        raise TypeError(f"'shots' must be an int or a list of ints, got a {type(shots).__name__}, which has no order.")
+    if isinstance(shots, Iterable):
+        return [operator.index(s) for s in shots]
+    return operator.index(shots)
 
 
 @dataclass(frozen=True)
@@ -39,34 +62,6 @@ class CircuitInfo:
     def from_circuit(cls, qc: QuantumCircuit) -> "CircuitInfo":
         """Fingerprint ``qc`` and count its clbits."""
         return cls(circuit_fingerprint(qc), len(qc.clbits))
-
-
-@dataclass(frozen=True)
-class HardwareSnapshot:
-    """The backend's hardware data at the start of a recording."""
-
-    backend_class: str
-    name: str
-    num_qubits: int | None
-    max_circuits: int | None
-    connectivity: object
-    gate_set: object
-    error_rates: object
-    info: object
-
-    @classmethod
-    def from_backend(cls, backend: Backend) -> "HardwareSnapshot":
-        """Copy ``backend``'s hardware properties, so later changes on the device don't leak in."""
-        return cls(
-            backend_class=type(backend).__name__,
-            name=backend.name,
-            num_qubits=backend.num_qubits,
-            max_circuits=backend.max_circuits,
-            connectivity=copy.deepcopy(backend.connectivity),
-            gate_set=copy.deepcopy(backend.gate_set),
-            error_rates=copy.deepcopy(backend.error_rates),
-            info=copy.deepcopy(backend.info),
-        )
 
 
 @dataclass
@@ -93,27 +88,55 @@ class FailedRecord:
     status: Literal[JobStatus.ERROR, JobStatus.CANCELLED]
 
 
-Record = DoneRecord | FailedRecord
+@dataclass
+class IncompleteRecord:
+    """A recorded ``run_async`` call whose result was not collected when the recording ended.
+
+    Its job had not finished when the ``with`` block was interrupted, or fetching
+    its result raised an unexpected error. It keeps the call's position, so the
+    records after it still replay in order.
+    """
+
+    shots: int | list[int] | None
+    circuits: list[CircuitInfo]
+
+    @property
+    def status(self) -> Literal[JobStatus.RUNNING]:
+        """Always :attr:`~JobStatus.RUNNING`: the job was never seen finishing."""
+        return JobStatus.RUNNING
+
+
+Record = DoneRecord | FailedRecord | IncompleteRecord
 
 FORMAT_VERSION = 1
 
 
-def _record_to_json(record: Record) -> dict[str, object]:
-    """Return the file representation of one record."""
-    data: dict[str, object] = {
-        "status": record.status.name,
-        "shots": record.shots,
-        "circuits": [asdict(info) for info in record.circuits],
-    }
+def _record_to_json(record: Record) -> tuple[dict[str, object], list[str]]:
+    """Return the file representation of one record, and the metadata keys left out of it."""
+    circuits = [asdict(info) for info in record.circuits]
+    if isinstance(record, IncompleteRecord):
+        # No "status" key: the job's final status is unknown, and JobStatus has no value for that.
+        return {"incomplete": True, "shots": record.shots, "circuits": circuits}, []
+    data = {"status": record.status.name, "shots": record.shots, "circuits": circuits}
+    dropped: list[str] = []
     if isinstance(record, DoneRecord):
+        for counts in record.counts:
+            # JSON turns every key into a string, so other keys would come back changed.
+            non_string = [key for key in counts if not isinstance(key, str)]
+            if non_string:
+                raise TypeError(
+                    f"Count keys must be strings to be saved, got {non_string[0]!r} ({type(non_string[0]).__name__})."
+                )
         data["counts"] = [dict(counts) for counts in record.counts]
-        data["metadata"] = _json_safe_metadata(record.metadata)
-    return data
+        data["metadata"], dropped = _json_safe_metadata(record.metadata)
+    return data, dropped
 
 
 def _record_from_json(data: dict[str, Any]) -> Record:
     """Rebuild one record from its file representation."""
     circuits = [CircuitInfo(**info) for info in data["circuits"]]
+    if "incomplete" in data:
+        return IncompleteRecord(shots=data["shots"], circuits=circuits)
     if data["status"] not in JobStatus.__members__:
         raise ValueError(f"Unknown job status {data['status']!r} in the recording.")
     status = JobStatus[data["status"]]
@@ -130,33 +153,24 @@ def _record_from_json(data: dict[str, Any]) -> Record:
     raise ValueError(f"A recorded job cannot have the non-final status {status.name!r}.")
 
 
-def _json_safe_metadata(metadata: dict[str, object]) -> dict[str, object]:
-    """Return the JSON-serializable entries of ``metadata``, warning about the others."""
+def _json_safe_metadata(metadata: dict[str, object]) -> tuple[dict[str, object], list[str]]:
+    """Split ``metadata`` into the entries JSON stores unchanged and the keys of the others.
+
+    An entry is left out if it is not JSON-serializable, or if it would load back
+    different, e.g. a dict with ``int`` keys or a tuple.
+    """
     safe: dict[str, object] = {}
+    dropped: list[str] = []
     for key, value in metadata.items():
         try:
-            json.dumps(value)
+            unchanged = json.loads(json.dumps(value)) == value
         except (TypeError, ValueError):
-            # QUESTION: How should stacklevel be chosen? 4 points at the caller of to_file only for the
-            # current call chain, and only on Python >= 3.12: on 3.11 the list comprehension in to_file
-            # adds its own frame, so 4 points at to_file instead.
-            warnings.warn(f"Metadata entry {key!r} is not JSON-serializable and is left out of the file.", stacklevel=4)
-            continue
-        safe[key] = value
-    return safe
-
-
-def _hardware_field_to_json(field: str, value: object) -> object:
-    """Return ``value`` for the file, or ``None`` with a warning if it is not JSON-serializable."""
-    try:
-        json.dumps(value)
-    except (TypeError, ValueError):
-        warnings.warn(
-            f"Hardware property {field!r} ({type(value).__name__}) is not JSON-serializable and is saved as None.",
-            stacklevel=3,
-        )
-        return None
-    return value
+            unchanged = False
+        if unchanged:
+            safe[key] = value
+        else:
+            dropped.append(key)
+    return safe, dropped
 
 
 @dataclass
@@ -175,4 +189,8 @@ class PendingRecord:
             return FailedRecord(self.shots, self.circuits, JobStatus.ERROR)
         except JobCancelledError:
             return FailedRecord(self.shots, self.circuits, JobStatus.CANCELLED)
-        return DoneRecord(self.shots, self.circuits, result.all_counts, result.metadata)
+        return DoneRecord(self.shots, self.circuits, copy.deepcopy(result.all_counts), dict(result.metadata))
+
+    def incomplete(self) -> IncompleteRecord:
+        """Turn this slot into an :class:`IncompleteRecord`, without waiting for the job."""
+        return IncompleteRecord(self.shots, self.circuits)

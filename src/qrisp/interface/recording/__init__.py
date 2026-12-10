@@ -16,11 +16,17 @@
 
 from qrisp.interface.recording.fingerprint import circuit_fingerprint
 from qrisp.interface.recording.recorder import BackendRecorder
-from qrisp.interface.recording.replay import RecordingExhaustedError, RecordingMismatchError, ReplayBackend
+from qrisp.interface.recording.replay import (
+    RecordingExhaustedError,
+    RecordingIncompleteError,
+    RecordingMismatchError,
+    ReplayBackend,
+)
 
 __all__ = [
     "BackendRecorder",
     "RecordingExhaustedError",
+    "RecordingIncompleteError",
     "RecordingMismatchError",
     "ReplayBackend",
     "circuit_fingerprint",

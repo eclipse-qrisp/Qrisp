@@ -16,14 +16,15 @@
 
 """The context manager that records the jobs a backend runs."""
 
-from collections.abc import Callable, Sequence
+import warnings
+from collections.abc import Callable, Iterable, Sequence
 from types import TracebackType
-from typing import Any
+from typing import Any, SupportsIndex
 
 from qrisp.circuit.quantum_circuit import QuantumCircuit
 from qrisp.interface.backend import Backend
-from qrisp.interface.job import Job
-from qrisp.interface.recording.records import CircuitInfo, HardwareSnapshot, PendingRecord
+from qrisp.interface.job import JOB_FINAL_STATES, Job
+from qrisp.interface.recording.records import CircuitInfo, PendingRecord, Record, _normalize_shots
 from qrisp.interface.recording.replay import ReplayBackend
 
 
@@ -42,16 +43,24 @@ class BackendRecorder:
     earlier are all recorded, and the backend's class needs no changes.
 
     There is one record per ``run_async`` call, in submission order. It keeps
-    the fingerprint and clbit count of each circuit, the resolved shots, the
+    the fingerprint and clbit count of each circuit, the resolved shots (see
+    the note on shot types below), the
     final job status, and the counts and metadata of the result. Jobs that
-    ended in ``ERROR`` or ``CANCELLED`` are recorded too. The backend's options
-    and hardware data are copied when the ``with`` block starts.
+    ended in ``ERROR`` or ``CANCELLED`` are recorded too. Of the backend
+    itself, only its class name, its name and its ``shots`` option at the
+    start of the ``with`` block are kept. The replay backend has no other
+    options, so an experiment that calls ``update_options`` with any other
+    key fails on replay with :exc:`AttributeError`.
 
     After the ``with`` block, an :attr:`recording` is created.
     :attr:`recording` is a :class:`ReplayBackend` that replays the recorded calls.
 
     Notes
     -----
+    - The recording reproduces only the results of ``run_async``, not the
+      backend's hardware properties, its options other than ``shots``, or
+      methods specific to its class; see :class:`ReplayBackend`. An experiment
+      whose logic or submitted circuits depend on these cannot be replayed.
     - Replay is only meaningful while the submitted circuits do not depend on
       the setting being changed, as with a VQE run using another optimizer.
     - Backends return counts, not individual shots. Results summed over all
@@ -59,6 +68,21 @@ class BackendRecorder:
       runs use ``backend_sampler(backend, seed=...)``.
     - If ``run_async`` itself raises, no job exists and nothing is recorded. An
       experiment that then retries a different call cannot be replayed.
+    - A job whose result could not be collected on exit, because fetching it
+      raised an unexpected error or the ``with`` block was stopped (e.g. by
+      ``KeyboardInterrupt``) before it finished, is kept as an incomplete
+      record, with a warning. Replaying it returns a job that stays ``RUNNING``
+      and whose ``result()`` raises :class:`RecordingIncompleteError`.
+    - Results are collected when the ``with`` block exits. If the experiment
+      changes a result's counts in place inside the block, for example during
+      post-selection, the record holds the changed counts. Changes made after
+      the block do not affect the record.
+    - Shots can be any integer or iterable of integers, such as a tuple or a
+      NumPy array. They are passed to the backend and stored normalized, as an
+      ``int`` or a new ``list[int]``, so the record does not necessarily keep
+      the caller's type. Sets, or any other unordered collection, raise
+      :exc:`TypeError`, since their order would decide which circuit gets
+      which shot count.
 
     Examples
     --------
@@ -75,8 +99,7 @@ class BackendRecorder:
     """
 
     _slots: list[PendingRecord]
-    _options_snapshot: dict[str, Any]
-    _hardware_snapshot: HardwareSnapshot
+    _default_shots: int | None
     _previous_run_async: Callable[..., Job]
     _recording: ReplayBackend
     _backend: Backend
@@ -100,12 +123,11 @@ class BackendRecorder:
         return self._recording
 
     def __enter__(self) -> "BackendRecorder":
-        """Snapshot the backend's options and hardware, then patch ``backend.run_async`` to record calls."""
+        """Note the backend's default shot count, then patch ``backend.run_async`` to record calls."""
         backend = self._backend
         vars(self).pop("_recording", None)
         self._slots = []
-        self._options_snapshot = dict(backend.options)
-        self._hardware_snapshot = HardwareSnapshot.from_backend(backend)
+        self._default_shots = backend.options.get("shots")
         # Something may already sit on the instance (a test mock, an outer recorder); __exit__ puts it back.
         if "run_async" in vars(backend):
             self._previous_run_async = vars(backend)["run_async"]
@@ -114,11 +136,14 @@ class BackendRecorder:
 
         def recording_run(
             circuits: QuantumCircuit | Sequence[QuantumCircuit],
-            shots: int | list[int] | None = None,
+            shots: SupportsIndex | Iterable[SupportsIndex] | None = None,
             **kwargs: Any,
         ) -> Job:
+            if not isinstance(circuits, QuantumCircuit):
+                circuits = list(circuits)
             circuit_seq = [circuits] if isinstance(circuits, QuantumCircuit) else circuits
             circuit_infos = [CircuitInfo.from_circuit(qc) for qc in circuit_seq]
+            shots = _normalize_shots(shots)
 
             # Vendor-specific keywords (e.g. IQM's use_timeslot) are passed through unchanged.
             job = original_run_async(circuits, shots, **kwargs)
@@ -136,7 +161,16 @@ class BackendRecorder:
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
-        """Remove the patch, then wait for every recorded job and build :attr:`recording`."""
+        """Remove the patch, then wait for every recorded job and build :attr:`recording`.
+
+        A job whose result cannot be collected is kept as an incomplete record, so
+        the records after it still replay in order.
+
+        On an exit that stops the program rather than reporting an error
+        (``KeyboardInterrupt``, ``SystemExit``, ``asyncio.CancelledError``),
+        nothing is waited for: only jobs already known to be finished are
+        collected, and the others are kept as incomplete records.
+        """
         backend = self._backend
         # Unpatch before waiting, so the patch is already removed if the wait is interrupted.
         if "_previous_run_async" in vars(self):
@@ -145,7 +179,39 @@ class BackendRecorder:
         else:
             del backend.run_async
 
-        records = [slot.collect() for slot in self._slots]
+        stopping = exc_type is not None and not issubclass(exc_type, Exception)
+        records: list[Record] = []
+        unfinished: list[int] = []
+        collection_errors: list[tuple[int, Exception]] = []
+        for index, slot in enumerate(self._slots):
+            # last_known_status is cached, so checking it does not query the backend.
+            if stopping and slot.job.last_known_status not in JOB_FINAL_STATES:
+                records.append(slot.incomplete())
+                unfinished.append(index)
+                continue
+            try:
+                records.append(slot.collect())
+            except Exception as error:
+                records.append(slot.incomplete())
+                collection_errors.append((index, error))
+
         self._recording = ReplayBackend(
-            records, self._hardware_snapshot, name=backend.name, options=self._options_snapshot
+            records,
+            backend_class=type(backend).__name__,
+            backend_name=backend.name,
+            default_shots=self._default_shots,
         )
+        if unfinished:
+            warnings.warn(
+                f"Recording stopped by {exc!r}: records {unfinished} had not finished and are kept "
+                "as incomplete records; replaying them raises RecordingIncompleteError.",
+                stacklevel=2,
+            )
+        if collection_errors:
+            first_index, first_error = collection_errors[0]
+            warnings.warn(
+                f"The results of records {[index for index, _ in collection_errors]} could not be collected and "
+                "are kept as incomplete records; replaying them raises RecordingIncompleteError. "
+                f"Record {first_index} failed with: {first_error!r}",
+                stacklevel=2,
+            )

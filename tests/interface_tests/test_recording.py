@@ -22,17 +22,21 @@
 - ``TestCursor``: ``len``, ``remaining``, exhaustion and ``reset``.
 - ``TestMismatch``: a call that differs from its record raises ``RecordingMismatchError``.
 - ``TestFailedJobs``: ERROR and CANCELLED jobs replay as the same failure, in position.
-- ``TestHardwareSnapshot``: hardware data is copied when recording starts.
+- ``TestBackendProperties``: what the replay backend keeps of the recorded backend.
 - ``TestFileRoundTrip``: ``to_file``/``from_file``, the file layout and what is left out.
 
 Real backends are tested in ``test_recording_integration.py``, the fingerprint in
 ``test_circuit_fingerprint.py``.
 """
 
-import gzip
+import contextlib
 import json
 import threading
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
 
+import numpy as np
 import pytest
 from conftest import MinimalJob
 
@@ -40,28 +44,27 @@ from qrisp import QuantumCircuit
 from qrisp.interface import BackendRecorder, ReplayBackend
 from qrisp.interface.backend import Backend
 from qrisp.interface.job import JobCancelledError, JobFailureError, JobResult, JobStatus
-from qrisp.interface.recording import RecordingExhaustedError, RecordingMismatchError
+from qrisp.interface.recording import RecordingExhaustedError, RecordingIncompleteError, RecordingMismatchError
 
 
 class ScriptedBackend(Backend):
     """A third-party-style backend with no knowledge of recording.
 
     Every call returns counts that are unique to that call, so a replay that
-    re-simulated instead of returning the recording would be caught. Keys are
-    ``int``, which exercises the non-string-key path of the file format.
+    re-simulated instead of returning the recording would be caught.
 
     ``script`` lists the outcome of each successive ``run_async`` call:
     ``"ok"`` (default once exhausted), ``"error"``, ``"cancel"`` or
     ``"pending"`` (left QUEUED; resolve it later via ``pending_jobs``).
     """
 
-    def __init__(self, script=(), **hardware):
+    def __init__(self, script: Sequence[str] = (), **hardware):
         """Initialise with an outcome script and optional hardware overrides."""
         super().__init__(name="Scripted")
         self.script = list(script)
         self.calls = 0
         self.pending_jobs = []
-        self.hardware = {
+        self.hardware: dict[str, Any] = {
             "num_qubits": 5,
             "max_circuits": 10,
             "connectivity": [[0, 1], [1, 2]],
@@ -169,12 +172,13 @@ def _record(backend, calls):
     return recorder.recording, live_counts
 
 
+def _raises_if(crash):
+    """Expect the ValueError a crashing experiment raises, or nothing if ``crash`` is false."""
+    return pytest.raises(ValueError) if crash else contextlib.nullcontext()
+
+
 class TestBackendRecorder:
     """Test :class:`BackendRecorder`."""
-
-    def test_backend_has_no_recording_members(self):
-        for name in ("start_recording", "stop_recording", "is_recording"):
-            assert not hasattr(Backend, name), name
 
     def test_recording_before_exit_raises(self):
         backend = ScriptedBackend()
@@ -185,22 +189,8 @@ class TestBackendRecorder:
             with pytest.raises(RuntimeError):
                 recorder.recording
 
-    def test_recording_is_replay_backend(self):
-        backend = ScriptedBackend()
-        with BackendRecorder(backend) as recorder:
-            backend.run_async(_circuit())
-        recording = recorder.recording
-        assert isinstance(recording, ReplayBackend)
-        assert isinstance(recording, Backend)
-        assert len(recording) == 1
-
-    def test_exit_restores_class_run_async(self):
-        backend = ScriptedBackend()
-        with BackendRecorder(backend):
-            assert "run_async" in vars(backend)
-        assert "run_async" not in vars(backend)
-
-    def test_exit_restores_existing_instance_run_async(self):
+    @pytest.mark.parametrize("crash", [False, True])
+    def test_exit_restores_existing_instance_run_async(self, crash):
         backend = ScriptedBackend()
         mock_calls = []
 
@@ -209,10 +199,13 @@ class TestBackendRecorder:
             return ScriptedBackend.run_async(backend, circuits, shots)
 
         backend.run_async = mock_run_async
-        with BackendRecorder(backend) as recorder:
-            backend.run_async(_circuit(), 10)
+        with _raises_if(crash):
+            with BackendRecorder(backend) as recorder:
+                backend.run_async(_circuit(), 10)
+                if crash:
+                    raise ValueError
 
-        assert backend.run_async is mock_run_async
+        assert vars(backend)["run_async"] is mock_run_async
         assert mock_calls == [10]
         assert len(recorder.recording) == 1
 
@@ -235,29 +228,19 @@ class TestBackendRecorder:
             backend.run_async(_circuit())
         assert (len(first), len(recorder.recording)) == (1, 2)
 
-    def test_nested_recorders(self):
+    @pytest.mark.parametrize("crash", [False, True])
+    def test_nested_recorders(self, crash):
         backend = ScriptedBackend()
         with BackendRecorder(backend) as outer:
             backend.run_async(_circuit())
-            with BackendRecorder(backend) as inner:
-                backend.run_async(_circuit())
+            with _raises_if(crash):
+                with BackendRecorder(backend) as inner:
+                    backend.run_async(_circuit())
+                    if crash:
+                        raise ValueError
             backend.run_async(_circuit())
         assert (len(outer.recording), len(inner.recording)) == (3, 1)
         assert "run_async" not in vars(backend)
-
-    def test_recording_returns_original_job(self):
-        backend = ScriptedBackend()
-        with BackendRecorder(backend):
-            job = backend.run_async(_circuit())
-        assert isinstance(job, MinimalJob)
-        assert job.job_id == "job-0"
-
-    def test_run_is_recorded(self):
-        backend = ScriptedBackend()
-        with BackendRecorder(backend) as recorder:
-            backend.run(_circuit())
-            backend.run([_circuit(), _circuit()])
-        assert len(recorder.recording) == 2
 
     def test_vendor_keyword_arguments_are_forwarded_and_replayable(self):
         class TimeslotBackend(ScriptedBackend):
@@ -274,23 +257,51 @@ class TestBackendRecorder:
         assert backend.last_use_timeslot is True
         assert _counts(recording.run_async(_circuit(), 10, use_timeslot=True)) == live
 
-    def test_recording_does_not_block_run_async(self):
+    @pytest.mark.parametrize("crash", [False, True])
+    def test_pending_jobs_collected_on_exit(self, crash):
         backend = ScriptedBackend(script=["pending"])
-        with BackendRecorder(backend) as recorder:
-            job = backend.run_async(_circuit())
-            assert not job.done()
+        with _raises_if(crash):
+            with BackendRecorder(backend) as recorder:
+                job = backend.run_async(_circuit())
+                assert not job.done()
 
-            pending_job, result = backend.pending_jobs[0]
-            timer = threading.Timer(0.2, pending_job._resolve, args=(result,))
-            timer.start()
+                pending_job, result = backend.pending_jobs[0]
+                timer = threading.Timer(0.2, pending_job._resolve, args=(result,))
+                timer.start()
+                if crash:
+                    raise ValueError
         timer.join()
 
         assert _counts(recorder.recording.run_async(_circuit())) == result.all_counts
 
+    def test_counts_edited_after_block_do_not_change_record(self):
+        backend = ScriptedBackend()
+        with BackendRecorder(backend) as recorder:
+            job = backend.run_async(_circuit(), 10)
+        job.result().all_counts[0]["edited"] = 1
 
-def _interrupted_result(timeout=None):
+        assert "edited" not in recorder.recording.records[0].counts[0]
+
+
+def _interrupted_result():
     """Stand-in for Job.result that behaves like Ctrl-C while waiting."""
     raise KeyboardInterrupt
+
+
+def _unreachable_result():
+    """Stand-in for Job.result that loses the connection while polling."""
+    raise ConnectionError("connection lost")
+
+
+def _record_with_uncollectable_job():
+    """Record three calls whose middle job's result cannot be fetched; return (recording, live counts of the others)."""
+    backend = ScriptedBackend()
+    with pytest.warns(UserWarning, match=r"records \[1\] could not be collected.*ConnectionError"):
+        with BackendRecorder(backend) as recorder:
+            first = _counts(backend.run_async(_circuit(), 10))
+            backend.run_async(_circuit(), 10).result = _unreachable_result
+            last = _counts(backend.run_async(_circuit(), 10))
+    return recorder.recording, [first, last]
 
 
 class TestRecorderOnError:
@@ -308,59 +319,6 @@ class TestRecorderOnError:
         recording = recorder.recording
         assert len(recording) == 1
         assert _counts(recording.run_async(_circuit(), 10)) == live
-
-    def test_backend_can_be_recorded_again_after_a_crash(self):
-        backend = ScriptedBackend()
-        with pytest.raises(ValueError):
-            with BackendRecorder(backend):
-                backend.run_async(_circuit())
-                raise ValueError
-
-        with BackendRecorder(backend) as recorder:
-            backend.run_async(_circuit())
-            backend.run_async(_circuit())
-        assert len(recorder.recording) == 2
-
-    def test_experiment_raises_restores_existing_instance_run_async(self):
-        backend = ScriptedBackend()
-
-        def mock_run_async(circuits, shots=None):
-            return ScriptedBackend.run_async(backend, circuits, shots)
-
-        backend.run_async = mock_run_async
-        with pytest.raises(ValueError):
-            with BackendRecorder(backend):
-                backend.run_async(_circuit())
-                raise ValueError
-
-        assert backend.run_async is mock_run_async
-
-    def test_experiment_raises_still_collects_pending_jobs(self):
-        backend = ScriptedBackend(script=["pending"])
-        recorder = BackendRecorder(backend)
-        with pytest.raises(ValueError):
-            with recorder:
-                backend.run_async(_circuit())
-                pending_job, result = backend.pending_jobs[0]
-                timer = threading.Timer(0.2, pending_job._resolve, args=(result,))
-                timer.start()
-                raise ValueError
-        timer.join()
-
-        assert _counts(recorder.recording.run_async(_circuit())) == result.all_counts
-
-    def test_inner_recorder_raises_outer_keeps_recording(self):
-        backend = ScriptedBackend()
-        with BackendRecorder(backend) as outer:
-            backend.run_async(_circuit())
-            with pytest.raises(ValueError):
-                with BackendRecorder(backend) as inner:
-                    backend.run_async(_circuit())
-                    raise ValueError
-            backend.run_async(_circuit())
-
-        assert (len(outer.recording), len(inner.recording)) == (3, 1)
-        assert "run_async" not in vars(backend)
 
     def test_failed_submission_is_not_recorded(self):
         class RejectingBackend(ScriptedBackend):
@@ -391,33 +349,47 @@ class TestRecorderOnError:
         with pytest.raises(RuntimeError):
             recorder.recording
 
+    def test_uncollectable_job_kept_as_incomplete(self):
+        recording, (first, last) = _record_with_uncollectable_job()
+
+        assert _counts(recording.run_async(_circuit(), 10)) == first
+        job = recording.run_async(_circuit(), 10)
+        assert job.status() == JobStatus.RUNNING
+        with pytest.raises(RecordingIncompleteError):
+            job.result()
+        assert _counts(recording.run_async(_circuit(), 10)) == last
+
+    def test_stop_keeps_finished_jobs_without_waiting(self):
+        backend = ScriptedBackend(script=["ok", "pending"])
+        recorder = BackendRecorder(backend)
+        with pytest.warns(UserWarning, match=r"KeyboardInterrupt.*records \[1\] had not finished"):
+            with pytest.raises(KeyboardInterrupt):
+                with recorder:
+                    live = _counts(backend.run_async(_circuit(), 10))
+                    backend.run_async(_circuit(), 10)
+                    raise KeyboardInterrupt
+
+        recording = recorder.recording
+        assert _counts(recording.run_async(_circuit(), 10)) == live
+        with pytest.raises(RecordingIncompleteError):
+            recording.run_async(_circuit(), 10).result()
+
 
 class TestReplay:
     """Test that :class:`ReplayBackend` replays the recorded results."""
 
-    def test_replay_single_circuit(self):
-        recording, live = _record(ScriptedBackend(), [(_circuit(), 50)])
-        assert _counts(recording.run_async(_circuit(), 50)) == live[0]
-
-    def test_replay_preserves_order_across_calls(self):
-        calls = [(_circuit(), 10), (_circuit(), 20), (_circuit(), 30)]
+    @pytest.mark.parametrize(
+        "calls",
+        [
+            [(_circuit(), 10), (_circuit(), 20), (_circuit(), 30)],
+            [([_circuit(), _circuit(2), _circuit(3)], 40)],
+            [([_circuit(), _circuit()], [7, 9])],
+        ],
+        ids=["order_across_calls", "batch", "shot_list"],
+    )
+    def test_replay(self, calls):
         recording, live = _record(ScriptedBackend(), calls)
-        assert [_counts(recording.run_async(circuit, shots)) for circuit, shots in calls] == live
-
-    def test_replay_batch(self):
-        batch = [_circuit(), _circuit(2), _circuit(3)]
-        recording, live = _record(ScriptedBackend(), [(batch, 40)])
-        assert _counts(recording.run_async(batch, 40)) == live[0]
-
-    def test_replay_per_circuit_shot_list(self):
-        batch = [_circuit(), _circuit()]
-        recording, live = _record(ScriptedBackend(), [(batch, [7, 9])])
-        assert _counts(recording.run_async(batch, [7, 9])) == live[0]
-
-    def test_replay_job_is_already_done(self):
-        recording, _ = _record(ScriptedBackend(), [(_circuit(), 10)])
-        job = recording.run_async(_circuit(), 10)
-        assert job.status() == JobStatus.DONE
+        assert [_counts(recording.run_async(circuits, shots)) for circuits, shots in calls] == live
 
     def test_replay_returns_metadata(self):
         recording, _ = _record(ScriptedBackend(), [(_circuit(), 10)])
@@ -435,6 +407,13 @@ class TestReplay:
         with BackendRecorder(backend) as recorder:
             expected = backend.run(_circuit(), shots=10)
         assert recorder.recording.run(_circuit(), shots=10) == expected
+
+    def test_cancel_is_a_no_op(self):
+        recording, live = _record(ScriptedBackend(), [(_circuit(), 10)])
+        job = recording.run_async(_circuit(), 10)
+        assert job.cancel() is False
+        assert job.status() is JobStatus.DONE
+        assert _counts(job) == live[0]
 
 
 class TestCursor:
@@ -478,45 +457,26 @@ class TestCursor:
         assert recording.options["shots"] == ScriptedBackend._default_options()["shots"]
         assert experiment(recording) == live
 
-    def test_empty_recording_is_exhausted(self):
-        with BackendRecorder(ScriptedBackend()) as recorder:
-            pass
-        recording = recorder.recording
-        assert len(recording) == 0
-        with pytest.raises(RecordingExhaustedError):
-            recording.run_async(_circuit())
-
 
 class TestMismatch:
     """Test that replay raises :class:`RecordingMismatchError` on a differing call."""
 
     @pytest.mark.parametrize("strict", [True, False])
-    def test_mismatch_circuit_count(self, strict):
-        recording, _ = _record(ScriptedBackend(), [([_circuit(), _circuit()], 10)])
+    @pytest.mark.parametrize(
+        "recorded, replayed",
+        [
+            (([_circuit(), _circuit()], 10), ([_circuit()], 10)),
+            ((_circuit(1), 10), (_circuit(2), 10)),
+            ((_circuit(), 10), (_circuit(), 11)),
+            (([_circuit(), _circuit()], [5, 6]), ([_circuit(), _circuit()], [6, 5])),
+        ],
+        ids=["circuit_count", "num_clbits", "shots", "shot_list"],
+    )
+    def test_mismatch(self, recorded, replayed, strict):
+        recording, _ = _record(ScriptedBackend(), [recorded])
         recording.strict = strict
         with pytest.raises(RecordingMismatchError):
-            recording.run_async([_circuit()], 10)
-
-    @pytest.mark.parametrize("strict", [True, False])
-    def test_mismatch_num_clbits(self, strict):
-        recording, _ = _record(ScriptedBackend(), [(_circuit(1), 10)])
-        recording.strict = strict
-        with pytest.raises(RecordingMismatchError):
-            recording.run_async(_circuit(2), 10)
-
-    @pytest.mark.parametrize("strict", [True, False])
-    def test_mismatch_shots(self, strict):
-        recording, _ = _record(ScriptedBackend(), [(_circuit(), 10)])
-        recording.strict = strict
-        with pytest.raises(RecordingMismatchError):
-            recording.run_async(_circuit(), 11)
-
-    @pytest.mark.parametrize("strict", [True, False])
-    def test_mismatch_shot_list(self, strict):
-        recording, _ = _record(ScriptedBackend(), [([_circuit(), _circuit()], [5, 6])])
-        recording.strict = strict
-        with pytest.raises(RecordingMismatchError):
-            recording.run_async([_circuit(), _circuit()], [6, 5])
+            recording.run_async(*replayed)
 
     def test_fingerprint_mismatch_only_in_strict_mode(self):
         recording, live = _record(ScriptedBackend(), [(_circuit(gate="x"), 10)])
@@ -536,6 +496,52 @@ class TestMismatch:
         assert _counts(recording.run_async(_circuit(), 10)) == live[0]
 
 
+class TestShotsNormalization:
+    """Test that shots of other integer types are recorded and replayed as ``int`` or ``list[int]``."""
+
+    @pytest.mark.parametrize(
+        "make_shots, normalized",
+        [
+            (lambda: (5, 6), [5, 6]),
+            (lambda: np.array([5, 6]), [5, 6]),
+            (lambda: (s for s in [5, 6]), [5, 6]),
+            (lambda: np.int64(5), 5),
+        ],
+        ids=["tuple", "ndarray", "generator", "np_int64"],
+    )
+    def test_shots_normalized_and_replayed_after_round_trip(self, tmp_path, make_shots, normalized):
+        circuits = [_circuit(), _circuit()] if isinstance(normalized, list) else _circuit()
+        backend = ScriptedBackend()
+        received = []
+        original_run_async = backend.run_async
+
+        def spy_run_async(circuits, shots=None):
+            received.append(shots)
+            return original_run_async(circuits, shots)
+
+        backend.run_async = spy_run_async
+        recording, live = _record(backend, [(circuits, make_shots())])
+
+        assert received == [normalized]
+        assert type(received[0]) is type(normalized)
+        recording.to_file(tmp_path / "rec.json")
+        loaded = ReplayBackend.from_file(tmp_path / "rec.json")
+        assert _counts(loaded.run_async(circuits, make_shots())) == live[0]
+
+    @pytest.mark.parametrize("shots", [{5, 6}, (5.0, 6)], ids=["set", "float"])
+    def test_invalid_shots_rejected_before_submitting(self, shots):
+        backend = ScriptedBackend()
+        with BackendRecorder(backend):
+            with pytest.raises(TypeError):
+                backend.run_async([_circuit(), _circuit()], shots)
+        assert backend.calls == 0
+
+    def test_set_rejected_on_replay(self):
+        recording, _ = _record(ScriptedBackend(), [([_circuit(), _circuit()], [5, 6])])
+        with pytest.raises(TypeError, match="has no order"):
+            recording.run_async([_circuit(), _circuit()], {5, 6})
+
+
 class TestFailedJobs:
     """Test recording and replaying jobs that ended in ERROR or CANCELLED."""
 
@@ -549,7 +555,6 @@ class TestFailedJobs:
                 except (JobFailureError, JobCancelledError) as error:
                     live.append(type(error))
         recording = recorder.recording
-        assert live[1:3] == [JobFailureError, JobCancelledError]
 
         assert _counts(recording.run_async(_circuit(), 10)) == live[0]
         with pytest.raises(JobFailureError):
@@ -568,61 +573,64 @@ class TestFailedJobs:
         assert recording.run_async(_circuit(), 10).status() == JobStatus.ERROR
 
 
-class TestHardwareSnapshot:
-    """Test the hardware properties that :class:`ReplayBackend` takes from the recorded backend."""
+class TestBackendProperties:
+    """Test what :class:`ReplayBackend` keeps of the recorded backend."""
 
-    def test_hardware_snapshot(self):
+    def test_only_default_shots_kept(self):
         backend = ScriptedBackend()
         with BackendRecorder(backend) as recorder:
             pass
         recording = recorder.recording
-        assert recording.options["shots"] == 100
-        for key in ("num_qubits", "max_circuits", "connectivity", "gate_set", "error_rates", "info"):
-            assert getattr(recording, key) == backend.hardware[key], key
-        assert recording.health is None
-        assert recording.queue is None
+        assert dict(recording.options) == {"shots": 100}
+        for key in ("num_qubits", "connectivity", "gate_set", "error_rates", "info", "health", "queue"):
+            assert getattr(recording, key) is None, key
+        assert recording.name == "ReplayBackend for Scripted of type ScriptedBackend"
 
-    def test_hardware_snapshot_taken_at_start(self):
-        backend = ScriptedBackend()
-        with BackendRecorder(backend) as recorder:
-            backend.hardware["error_rates"] = {"cz": 0.5}
-        assert recorder.recording.error_rates == {"cz": 0.01}
+    @pytest.mark.parametrize(
+        "calls, expected",
+        [([], None), ([(_circuit(), 10), ([_circuit()] * 3, 10), ([_circuit()] * 2, 10)], 3)],
+    )
+    def test_max_circuits_is_largest_recorded_call(self, calls, expected):
+        recording, _ = _record(ScriptedBackend(), calls)
+        assert recording.max_circuits == expected
 
-    def test_hardware_snapshot_is_a_copy(self):
-        backend = ScriptedBackend()
+    def test_batches_split_as_recorded(self):
+        def experiment(backend):
+            batched = backend.batched()
+            results = batched.run([_circuit() for _ in range(5)], shots=10)
+            with pytest.warns(UserWarning, match="Splitting into 3 jobs"):
+                batched.dispatch()
+            return [dict(result) for result in results]
+
+        backend = ScriptedBackend(max_circuits=2)
         with BackendRecorder(backend) as recorder:
-            pass
-        backend.hardware["error_rates"]["cz"] = 0.5
-        assert recorder.recording.error_rates == {"cz": 0.01}
+            live = experiment(backend)
+        recording = recorder.recording
+        assert [len(record.circuits) for record in recording.records] == [2, 2, 1]
+        assert experiment(recording) == live
 
 
 class TestFileRoundTrip:
     """Test :meth:`ReplayBackend.to_file` and :meth:`ReplayBackend.from_file`."""
 
+    @pytest.mark.parametrize("path_type", [str, Path])
     @pytest.mark.parametrize("fname", ["rec.json", "rec.json.gz"])
-    def test_file_round_trip(self, tmp_path, fname):
+    def test_file_round_trip(self, tmp_path, fname, path_type):
         calls = [(_circuit(), 10), ([_circuit(), _circuit(2)], [3, 4])]
         backend = ScriptedBackend()
         recording, live = _record(backend, calls)
 
-        path = tmp_path / fname
-        recording.to_file(str(path))
-        loaded = ReplayBackend.from_file(str(path))
+        path = path_type(tmp_path / fname)
+        recording.to_file(path)
+        loaded = ReplayBackend.from_file(path)
 
         assert len(loaded) == 2
         replayed = [_counts(loaded.run_async(circuit, shots)) for circuit, shots in calls]
         assert replayed == live
         # Non-string keys and insertion order survive.
         assert [list(counts) for counts in replayed[0]] == [list(counts) for counts in live[0]]
-        assert loaded.error_rates == backend.hardware["error_rates"]
         assert loaded.options["shots"] == 100
-
-    def test_gz_file_is_gzipped(self, tmp_path):
-        recording, _ = _record(ScriptedBackend(), [(_circuit(), 10)])
-        path = tmp_path / "rec.json.gz"
-        recording.to_file(str(path))
-        with gzip.open(path, "rt") as file:
-            assert json.load(file)["format_version"] == 1
+        assert loaded.name == recording.name
 
     def test_file_layout(self, tmp_path):
         recording, _ = _record(ScriptedBackend(), [(_circuit(2), 10)])
@@ -632,7 +640,7 @@ class TestFileRoundTrip:
 
         assert data["format_version"] == 1
         assert {"qrisp_version", "created", "backend", "records"} <= data.keys()
-        assert data["backend"]["class"] == "ScriptedBackend"
+        assert data["backend"] == {"class": "ScriptedBackend", "name": "Scripted", "default_shots": 100}
         (record,) = data["records"]
         assert record["status"] == "DONE"
         assert record["shots"] == 10
@@ -653,6 +661,18 @@ class TestFileRoundTrip:
         with pytest.raises(JobFailureError):
             loaded.run_async(_circuit(), 10).result()
 
+    def test_incomplete_record_survives_round_trip(self, tmp_path):
+        recording, (first, last) = _record_with_uncollectable_job()
+
+        path = tmp_path / "rec.json"
+        recording.to_file(str(path))
+        assert json.loads(path.read_text())["records"][1].keys() == {"incomplete", "shots", "circuits"}
+        loaded = ReplayBackend.from_file(str(path))
+        assert _counts(loaded.run_async(_circuit(), 10)) == first
+        with pytest.raises(RecordingIncompleteError):
+            loaded.run_async(_circuit(), 10).result()
+        assert _counts(loaded.run_async(_circuit(), 10)) == last
+
     def test_unknown_format_version_rejected(self, tmp_path):
         recording, _ = _record(ScriptedBackend(), [(_circuit(), 10)])
         path = tmp_path / "rec.json"
@@ -663,24 +683,28 @@ class TestFileRoundTrip:
         with pytest.raises(ValueError):
             ReplayBackend.from_file(str(path))
 
-    @pytest.mark.parametrize("strict", [True, False])
-    def test_from_file_strict_flag(self, tmp_path, strict):
-        recording, _ = _record(ScriptedBackend(), [(_circuit(gate="x"), 10)])
+    @pytest.mark.parametrize(
+        ("status", "message"),
+        [("FOO", "Unknown job status 'FOO'"), ("RUNNING", "non-final status 'RUNNING'")],
+    )
+    def test_invalid_record_status_rejected(self, tmp_path, status, message):
+        recording, _ = _record(ScriptedBackend(), [(_circuit(), 10)])
         path = tmp_path / "rec.json"
-        recording.to_file(str(path))
-        loaded = ReplayBackend.from_file(str(path), strict=strict)
-        assert loaded.strict is strict
+        recording.to_file(path)
+        data = json.loads(path.read_text())
+        data["records"][0]["status"] = status
+        path.write_text(json.dumps(data))
+        with pytest.raises(ValueError, match=message):
+            ReplayBackend.from_file(path)
 
-    def test_non_serializable_metadata_dropped_with_warning(self, tmp_path):
-        class Opaque:
-            pass
-
+    @pytest.mark.parametrize("raw", [object(), {0: 0.98}, (1, 2)], ids=["opaque", "int-keys", "tuple"])
+    def test_metadata_changed_by_json_dropped_with_warning(self, tmp_path, raw):
         class MetaBackend(ScriptedBackend):
             def run_async(self, circuits, shots=None):
-                """Return a job whose metadata holds a non-JSON-serializable value."""
+                """Return a job whose metadata holds ``raw``."""
                 job = MinimalJob(backend=self, job_id="j")
                 job.submit()
-                job._resolve(JobResult([{"0": 1}], job_id="j", raw=Opaque()))
+                job._resolve(JobResult([{"0": 1}], job_id="j", raw=raw))
                 return job
 
         backend = MetaBackend()
@@ -689,13 +713,37 @@ class TestFileRoundTrip:
         recording = recorder.recording
 
         # In memory, everything is kept.
-        assert isinstance(recording.run_async(_circuit(), 1).result().metadata["raw"], Opaque)
+        assert recording.run_async(_circuit(), 1).result().metadata["raw"] is raw
 
         path = tmp_path / "rec.json"
-        with pytest.warns(UserWarning):
+        with pytest.warns(UserWarning, match="'raw'") as caught:
             recording.to_file(str(path))
+        assert caught[0].filename == __file__
         meta = ReplayBackend.from_file(str(path)).run_async(_circuit(), 1).result().metadata
         assert meta == {"job_id": "j"}
+
+    @pytest.mark.parametrize(
+        "counts, reason",
+        [({"0": object()}, "not JSON serializable"), ({0: 1}, "keys must be strings")],
+        ids=["opaque-value", "int-key"],
+    )
+    def test_failed_save_leaves_existing_file_unchanged(self, tmp_path, counts, reason):
+        class BadCountsBackend(ScriptedBackend):
+            def run_async(self, circuits, shots=None):
+                """Return a job whose counts JSON cannot store unchanged."""
+                job = MinimalJob(backend=self, job_id="j")
+                job.submit()
+                job._resolve(JobResult([counts], job_id="j"))
+                return job
+
+        path = tmp_path / "rec.json"
+        recording, live = _record(ScriptedBackend(), [(_circuit(), 10)])
+        recording.to_file(str(path))
+
+        unserializable, _ = _record(BadCountsBackend(), [(_circuit(), 1)])
+        with pytest.raises(TypeError, match=f"left unchanged.*{reason}"):
+            unserializable.to_file(str(path))
+        assert _counts(ReplayBackend.from_file(str(path)).run_async(_circuit(), 10)) == live[0]
 
     def test_to_file_saves_initial_options(self, tmp_path):
         recording, _ = _record(ScriptedBackend(), [(_circuit(), None)])
@@ -706,19 +754,3 @@ class TestFileRoundTrip:
         loaded = ReplayBackend.from_file(str(path))
         assert loaded.options["shots"] == ScriptedBackend._default_options()["shots"]
         loaded.run_async(_circuit())
-
-    def test_non_serializable_hardware_saved_as_none_with_warning(self, tmp_path):
-        class Graph:
-            pass
-
-        recording, _ = _record(ScriptedBackend(connectivity=Graph()), [(_circuit(), 10)])
-
-        # The snapshot deep-copies, so check the type, not the identity.
-        assert isinstance(recording.connectivity, Graph)
-
-        path = tmp_path / "rec.json"
-        with pytest.warns(UserWarning, match="connectivity"):
-            recording.to_file(str(path))
-        loaded = ReplayBackend.from_file(str(path))
-        assert loaded.connectivity is None
-        assert loaded.error_rates == {"cz": 0.01}

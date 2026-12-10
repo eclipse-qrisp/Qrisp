@@ -78,11 +78,16 @@ New Features
   can be rerun offline, e.g. with a different decoder.
 
   * Recordings are saved with ``to_file`` and loaded with ``from_file`` as JSON,
-    gzipped for ``.gz`` names, together with the backend's options and its
-    hardware data from the start of the recording.
+    gzipped for ``.gz`` names. Of the backend, only its class name, its name
+    and its default shot count are kept; replay reproduces only the results of
+    ``run_async``, not the backend's hardware properties or other options.
   * Replay checks that each call matches the recorded one (circuit count,
     clbits, shots and, with ``strict=True``, the circuit itself) and raises
-    otherwise.
+    otherwise. Shots given as any iterable of integers, such as a tuple or a
+    NumPy array, are stored as a list; sets are rejected.
+  * A job whose result could not be collected, because fetching it failed or
+    the ``with`` block was interrupted (e.g. by ``KeyboardInterrupt``), is kept
+    as an incomplete record, so the other records still replay in order.
   * :func:`~qrisp.jasp.backend_sampler` takes a ``seed`` for the order of the
     shots it expands from the counts, so a replay gives the same shots in the
     same order.

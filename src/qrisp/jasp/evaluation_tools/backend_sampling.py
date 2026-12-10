@@ -66,6 +66,9 @@ Architecture
     result = main(1)  # JAX array, shape (100,), routed through backend
 """
 
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any, ParamSpec
+
 import numpy as np
 from jax import ShapeDtypeStruct, jit
 from jax.experimental import io_callback
@@ -88,7 +91,12 @@ from qrisp.jasp.interpreter_tools.interpreters.traced_control_flow_interpretatio
     evaluate_while_loop_under_trace,
 )
 
+if TYPE_CHECKING:
+    from qrisp.interface.backend import Backend
+
 __all__ = ["backend_sampler"]
+
+P = ParamSpec("P")
 
 
 # ===========================================================================
@@ -192,7 +200,7 @@ def _make_backend_eqn_evaluator(backend, error_box, shuffle):
 # ===========================================================================
 
 
-def backend_sampler(backend, seed=None):
+def backend_sampler(backend: "Backend", seed: int | None = None) -> Callable[[Callable[P, Any]], Callable[P, Any]]:
     r"""Route :func:`~qrisp.jasp.sample` and :func:`~qrisp.jasp.expectation_value` to a backend.
 
     Calls to these functions are executed on a real backend instead of the
@@ -376,14 +384,14 @@ _CONTROL_FLOW_HANDLERS = {
 }
 
 
-def _make_backend_sampler_wrapper(func, backend, seed):
+def _make_backend_sampler_wrapper(func: Callable[P, Any], backend: "Backend", seed: int | None) -> Callable[P, Any]:
     """Return a callable that wraps *func* with backend-sampling."""
     # One generator per decorated function, so successive calls continue one
     # stream instead of reusing the same permutation.  Without a seed, the
     # global NumPy state is used, so np.random.seed still applies.
     shuffle = np.random.shuffle if seed is None else np.random.default_rng(seed).shuffle
 
-    def wrapper(*args, **kwargs):
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> Any:
         # ── Trace the decorated function ────────────────────────────
         # Use make_jaxpr (not make_jaspr) — we do NOT want a quantum
         # tracing context for the outer orchestration function.
