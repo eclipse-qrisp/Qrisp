@@ -304,6 +304,8 @@ Qrisp ships with implementations of major quantum algorithms, all built on the a
      - Constraint-satisfaction problems (3-SAT, TSP)
    * - :ref:`QITE <QITE>`
      - Quantum imaginary-time evolution
+   * - :ref:`QCGD <QCGD>`
+     - Quantum conjugate gradient descent
    * - :ref:`QIRO <QIRO>`
      - Combinatorial optimization with quantum-informed updates
    * - :ref:`Shor's Algorithm <Shor>`

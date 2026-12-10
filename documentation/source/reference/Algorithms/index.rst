@@ -62,6 +62,8 @@ Beyond simulation, this section includes advanced solvers for linear systems of 
      - Finding the ground state energy of a Hamiltonian.
    * - :ref:`QITE <QITE>`
      - Performing quantum imaginary-time evolution for ground state preparation.
+   * - :ref:`QCGD <QCGD>`
+     - Performing quantum conjugate gradient descent for ground state preparation.
    * - :ref:`Lanczos Algorithm <lanczos_alg>`
      - Finding the ground state energy of a Hamiltonian.
    * - :ref:`CKS Algorithm <CKS>`
@@ -90,6 +92,7 @@ We encourage you to explore these algorithms, delve into their documentation, an
 
    vqe/VQE
    QITE
+   QCGD
    Lanczos
    CKS
    GQSP
