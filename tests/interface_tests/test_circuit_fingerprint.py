@@ -20,6 +20,9 @@ import os
 import subprocess
 import sys
 
+import pytest
+from sympy import Symbol
+
 from qrisp import QuantumCircuit
 from qrisp.circuit import Clbit, Qubit
 from qrisp.interface.recording import circuit_fingerprint
@@ -97,6 +100,26 @@ class TestCircuitFingerprint:
             _circuit(gate="rx", angle=0.6)
         )
 
+    def test_fingerprint_complex_params(self):
+        assert circuit_fingerprint(_circuit(gate="rx", angle=1 + 0j)) == circuit_fingerprint(
+            _circuit(gate="rx", angle=complex(1, 0))
+        )
+        assert circuit_fingerprint(_circuit(gate="rx", angle=1 + 0j)) != circuit_fingerprint(
+            _circuit(gate="rx", angle=1 + 1j)
+        )
+
+    def test_fingerprint_symbolic_params(self):
+        theta = circuit_fingerprint(_circuit(gate="rx", angle=Symbol("theta")))
+        assert theta == circuit_fingerprint(_circuit(gate="rx", angle=Symbol("theta")))
+        assert theta != circuit_fingerprint(_circuit(gate="rx", angle=Symbol("phi")))
+
+    def test_fingerprint_rejects_unsupported_params(self):
+        # Operation already rejects such parameters, so place one directly.
+        qc = _circuit(gate="rx")
+        qc.data[0].op.params[0] = "theta"
+        with pytest.raises(TypeError, match="Cannot fingerprint gate parameter of type str"):
+            circuit_fingerprint(qc)
+
     def test_fingerprint_recurses_into_definitions(self):
         """Two composite gates with the same name but different bodies differ."""
 
@@ -109,6 +132,21 @@ class TestCircuitFingerprint:
             return qc
 
         assert circuit_fingerprint(wrap("x")) != circuit_fingerprint(wrap("z"))
+
+    def test_fingerprint_ignores_composite_gate_names(self):
+        """Unnamed gates get a fresh generated name each time, which must not change the fingerprint."""
+
+        def wrap():
+            inner = QuantumCircuit(1)
+            inner.x(0)
+            qc = QuantumCircuit(1, 1)
+            qc.append(inner.to_gate(), [0])
+            qc.measure(0, 0)
+            return qc
+
+        first, second = wrap(), wrap()
+        assert first.data[0].op.name != second.data[0].op.name
+        assert circuit_fingerprint(first) == circuit_fingerprint(second)
 
     def test_fingerprint_stable_across_processes(self):
         """The fingerprint is equal across processes with different PYTHONHASHSEED values."""

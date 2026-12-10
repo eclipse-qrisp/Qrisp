@@ -19,7 +19,7 @@
 import hashlib
 import json
 import numbers
-from typing import Any
+from typing import Any, NamedTuple
 
 from sympy import Expr, srepr
 
@@ -30,6 +30,8 @@ def circuit_fingerprint(qc: QuantumCircuit) -> str:
     """Return a SHA-256 fingerprint of ``qc`` that is stable across processes.
 
     Note: Qubit and clbit names are ignored; only their positions in the circuit matter.
+    Composite gates are identified by their definition, not their name, since Qrisp
+    generates a new name for each unnamed gate.
 
     Parameters
     ----------
@@ -46,24 +48,41 @@ def circuit_fingerprint(qc: QuantumCircuit) -> str:
     return "sha256:" + hashlib.sha256(canonical.encode()).hexdigest()
 
 
-def _canonical_form(qc: QuantumCircuit) -> list:
+class _CanonicalInstruction(NamedTuple):
+    """One instruction of a :class:`_CanonicalCircuit`."""
+
+    # The gate name for a primitive gate, the definition for a composite gate.
+    op: "str | _CanonicalCircuit"
+    params: list[str]
+    qubits: list[int]
+    clbits: list[int]
+
+
+class _CanonicalCircuit(NamedTuple):
+    """A circuit description that ignores bit names."""
+
+    num_qubits: int
+    num_clbits: int
+    instructions: list[_CanonicalInstruction]
+
+
+def _canonical_form(qc: QuantumCircuit) -> _CanonicalCircuit:
     """Return a JSON-serializable description of ``qc`` that ignores bit names."""
     qubit_index = {qb: i for i, qb in enumerate(qc.qubits)}
     clbit_index = {cb: i for i, cb in enumerate(qc.clbits)}
-    return [
-        len(qc.qubits),
-        len(qc.clbits),
-        [
-            [
-                instr.op.name,
-                [_canonical_param(p) for p in instr.op.params],
-                [qubit_index[qb] for qb in instr.qubits],
-                [clbit_index[cb] for cb in instr.clbits],
-                None if instr.op.definition is None else _canonical_form(instr.op.definition),
-            ]
+    return _CanonicalCircuit(
+        num_qubits=len(qc.qubits),
+        num_clbits=len(qc.clbits),
+        instructions=[
+            _CanonicalInstruction(
+                op=instr.op.name if instr.op.definition is None else _canonical_form(instr.op.definition),
+                params=[_canonical_param(p) for p in instr.op.params],
+                qubits=[qubit_index[qb] for qb in instr.qubits],
+                clbits=[clbit_index[cb] for cb in instr.clbits],
+            )
             for instr in qc.data
         ],
-    ]
+    )
 
 
 def _canonical_param(param: Any) -> str:
