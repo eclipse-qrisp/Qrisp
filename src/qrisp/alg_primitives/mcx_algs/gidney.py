@@ -26,6 +26,7 @@ from qrisp.alg_primitives.mcx_algs.circuit_library import (
     gidney_toffoli_qc,
     margolus_qc,
 )
+from qrisp.alg_primitives.mcx_algs.khattar import gidney_CCCX
 from qrisp.circuit import Operation, QuantumCircuit
 from qrisp.jasp import qache
 
@@ -114,12 +115,45 @@ def gidney_mcx_inv_impl(a, b, c):
         x(c)
 
 
+@qache
+def controlled_gidney_mcx_inv_impl(ctrl, a, b, c):
+    """Uncompute ``c = ctrl AND a AND b`` by measurement, the inverse of the controlled Gidney logical AND.
+
+    The basis change, the measurement and the reset stay uncontrolled. Only the phase correction depends on
+    ``ctrl``: the CZ of the uncontrolled uncompute becomes a CCZ, built from a Gidney logical AND (T-count 4).
+    """
+    h(c)
+    bl = measure(c)
+    with control(bl):
+        ccz_anc = QuantumBool(name="gidney_ccz_anc*")
+        gidney_mcx_impl(ctrl, a, ccz_anc[0])
+        cz(ccz_anc[0], b)
+        gidney_mcx_inv_impl(ctrl, a, ccz_anc[0])
+        ccz_anc.delete()
+        x(c)
+
+
+# custom_control has to be the inner decorator: it treats inv as a static argument, so the inverse traced by
+# custom_inversion carries its own controlled version (the measurement-based one above).
 @custom_inversion
-def jasp_gidney_mcx(a, b, c, inv=False):
-    if not inv:
-        gidney_mcx_impl(a, b, c)
+@custom_control
+def jasp_gidney_mcx(a, b, c, inv=False, ctrl=None):
+    """Jasp version of the Gidney logical AND of ``a`` and ``b`` into the clean qubit ``c``.
+
+    ``inv=True`` uncomputes it by measurement. Under a quantum control ``ctrl``, a generic control would also
+    control the measurement, so the controlled versions are given explicitly: the AND gets ``ctrl`` as a third
+    input via :func:`gidney_CCCX` (T-count 6), and the uncompute is :func:`controlled_gidney_mcx_inv_impl`.
+    """
+    if ctrl is None:
+        if not inv:
+            gidney_mcx_impl(a, b, c)
+        else:
+            gidney_mcx_inv_impl(a, b, c)
     else:
-        gidney_mcx_inv_impl(a, b, c)
+        if not inv:
+            gidney_CCCX([ctrl, a, b], [c])
+        else:
+            controlled_gidney_mcx_inv_impl(ctrl, a, b, c)
 
 
 class GidneyToffoli(Operation):

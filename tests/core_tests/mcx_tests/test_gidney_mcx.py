@@ -66,3 +66,50 @@ def test_gidney_mcx():
         assert ctrl.get_measurement(compilation_kwargs=compilation_kwargs) == {i: 1}
 
     print(target.qs.compile(**compilation_kwargs).transpile())
+
+
+# Jasp tests for the Gidney logical AND under quantum control (issue #1079)
+
+from qrisp.jasp import terminal_sampling
+
+
+def test_gidney_mcx_jasp_uncompute_under_quantum_control():
+    """Computing and uncomputing the logical AND inside a quantum control environment is the identity."""
+
+    @terminal_sampling
+    def main():
+        c = QuantumBool()
+        x_var = QuantumFloat(2)
+        h(c)
+        h(x_var)
+        with control(c):
+            anc = QuantumBool()
+            mcx([x_var[0], x_var[1]], anc[0], method="gidney")
+            with invert():
+                mcx([x_var[0], x_var[1]], anc[0], method="gidney")
+            anc.delete()
+        h(x_var)
+        h(c)
+        return c, x_var
+
+    assert main() == {(False, 0): 1.0}
+
+
+def test_gidney_mcx_jasp_compute_under_quantum_control():
+    """Under a quantum control the logical AND computes ``c AND a AND b``."""
+    for c_val in [0, 1]:
+        for x_val in range(4):
+
+            @terminal_sampling
+            def main():
+                c = QuantumBool()
+                x_var = QuantumFloat(2)
+                anc = QuantumBool()
+                if c_val:
+                    c.flip()
+                x_var[:] = x_val
+                with control(c):
+                    mcx([x_var[0], x_var[1]], anc[0], method="gidney")
+                return anc
+
+            assert main() == {bool(c_val and x_val == 3): 1.0}

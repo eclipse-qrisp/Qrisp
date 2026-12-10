@@ -779,6 +779,17 @@ Bug Fixes
   example in the controlled ``ft_swap`` and therefore in the controlled
   ``semi_cl_inpl_mult``. T-count and T-depth are unchanged.
 
+* Fixed the Gidney logical AND, ``mcx(..., method="gidney")``, giving wrong
+  relative phases inside a quantum ``control()`` environment in Jasp mode
+  (`issue #1079 <https://github.com/eclipse-qrisp/Qrisp/issues/1079>`_).
+  The generic control also controlled the basis change and the reset around
+  the measurement of the uncomputation, so the measurement outcome depended
+  on the control qubit. The logical AND now has an explicit controlled
+  version: the computation becomes a three-input AND with the control
+  (``gidney_CCCX``, T-count 6), and the uncomputation keeps the measurement
+  uncontrolled and only turns its classically controlled CZ correction into a
+  CCZ (T-count 4, only applied when the measurement gives 1).
+
 Compatibility
 -------------
 
