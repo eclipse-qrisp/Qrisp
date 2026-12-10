@@ -768,6 +768,17 @@ Bug Fixes
   uses ``method="gidney_toffoli"``. Inputs in basis states always gave the
   right result.
 
+* Fixed ``mcx(..., method="jones")`` with ``compile_mcm=True`` applying an
+  extra CZ on the two controls, so it was a Toffoli only up to a phase
+  (`issue #1022 <https://github.com/eclipse-qrisp/Qrisp/issues/1022>`_). The
+  Selinger quasi-Toffoli it is built from had its :math:`T` and
+  :math:`T^\dagger` gates swapped compared to the paper, so the :math:`S`
+  correction on the ancilla doubled the leftover phase instead of removing
+  it. Pairs of Jones Toffolis, such as a computation and its uncomputation,
+  were not affected because their phases cancel. A single one was, for
+  example in the controlled ``ft_swap`` and therefore in the controlled
+  ``semi_cl_inpl_mult``. T-count and T-depth are unchanged.
+
 Compatibility
 -------------
 
