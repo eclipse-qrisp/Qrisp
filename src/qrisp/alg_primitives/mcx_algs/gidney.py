@@ -14,7 +14,9 @@
 # * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
 # ********************************************************************************
 
-"""Implements Gidney's logical AND gate (T-count-optimal Toffoli) and its measurement-based uncomputation."""
+"""Implements Gidney's logical AND gate, its measurement-based uncomputation and an exact Toffoli built from it."""
+
+import jax.numpy as jnp
 
 from qrisp.alg_primitives.mcx_algs.circuit_library import (
     ctrl_state_wrap,
@@ -22,6 +24,7 @@ from qrisp.alg_primitives.mcx_algs.circuit_library import (
     gidney_qc_inv,
     margolus_qc,
 )
+from qrisp.alg_primitives.mcx_algs.khattar import gidney_CCCX
 from qrisp.circuit import Operation, QuantumCircuit
 from qrisp.jasp import qache
 
@@ -79,8 +82,9 @@ class GidneyLogicalAND(Operation):
 
 
 from qrisp import custom_inversion
-from qrisp.core import cx, cz, h, measure, s, t, t_dg, x
-from qrisp.environments import control
+from qrisp.core import cx, cz, h, mcx, measure, s, t, t_dg, x
+from qrisp.environments import conjugate, control, custom_control
+from qrisp.qtypes import QuantumBool
 
 
 @qache
@@ -109,9 +113,86 @@ def gidney_mcx_inv_impl(a, b, c):
         x(c)
 
 
+@qache
+def controlled_gidney_mcx_inv_impl(ctrl, a, b, c):
+    """Uncompute ``c = ctrl AND a AND b`` by measurement, the inverse of the controlled Gidney logical AND.
+
+    The basis change, the measurement and the reset stay uncontrolled. Only the phase correction depends on
+    ``ctrl``: the CZ of the uncontrolled uncompute becomes a CCZ, built from a Gidney logical AND (T-count 4).
+    """
+    h(c)
+    bl = measure(c)
+    with control(bl):
+        ccz_anc = QuantumBool(name="gidney_ccz_anc*")
+        gidney_mcx_impl(ctrl, a, ccz_anc[0])
+        cz(ccz_anc[0], b)
+        gidney_mcx_inv_impl(ctrl, a, ccz_anc[0])
+        ccz_anc.delete()
+        x(c)
+
+
+# custom_control has to be the inner decorator: it treats inv as a static argument, so the inverse traced by
+# custom_inversion carries its own controlled version (the measurement-based one above).
 @custom_inversion
-def jasp_gidney_mcx(a, b, c, inv=False):
-    if not inv:
-        gidney_mcx_impl(a, b, c)
+@custom_control
+def jasp_gidney_mcx(a, b, c, inv=False, ctrl=None):
+    """Jasp version of the Gidney logical AND of ``a`` and ``b`` into the clean qubit ``c``.
+
+    ``inv=True`` uncomputes it by measurement. Under a quantum control ``ctrl``, a generic control would also
+    control the measurement, so the controlled versions are given explicitly: the AND gets ``ctrl`` as a third
+    input via :func:`gidney_CCCX` (T-count 6), and the uncompute is :func:`controlled_gidney_mcx_inv_impl`.
+    """
+    if ctrl is None:
+        if not inv:
+            gidney_mcx_impl(a, b, c)
+        else:
+            gidney_mcx_inv_impl(a, b, c)
+    elif not inv:
+        gidney_CCCX([ctrl, a, b], [c])
     else:
-        gidney_mcx_inv_impl(a, b, c)
+        controlled_gidney_mcx_inv_impl(ctrl, a, b, c)
+
+
+@custom_control
+def gidney_toffoli_impl(a, b, target, ctrl=None):
+    r"""Exact Toffoli with controls ``a``, ``b`` onto an arbitrary ``target``, using one ancilla and T-count 4.
+
+    Follows the construction of `Jones <https://arxiv.org/abs/1212.5069>`_, but computes the AND into the ancilla
+    with the logical AND of `Gidney <https://arxiv.org/abs/1709.06648>`_ instead of a T-depth-1 quasi-Toffoli. This
+    saves one ancilla at the price of T-depth 2.
+
+    Under a quantum control ``ctrl`` the gate is simply an X with the controls ``ctrl``, ``a`` and ``b``, so it is
+    delegated to ``khattar``, which applies :func:`gidney_CCCX` (T-count 6) in Jasp mode and ``balauca`` in static mode.
+    """
+    if ctrl is not None:
+        mcx([ctrl, a, b], target, method="khattar")
+        return
+
+    anc = QuantumBool(name="gidney_toffoli_anc*")
+    mcx([a, b], anc[0], method="gidney")
+    cx(anc[0], target)
+    mcx([a, b], anc[0], method="gidney_inv")
+    anc.delete()
+
+
+def _flip_inactive_controls(ctrls, ctrl_state):
+    """Apply X to every control whose bit in the integer ``ctrl_state`` is 0 (bit ``i`` belongs to ``ctrls[i]``)."""
+    for i, qb in enumerate(ctrls):
+        if isinstance(ctrl_state, int):
+            if not (ctrl_state >> i) & 1:
+                x(qb)
+        else:
+            with control(~jnp.bool((ctrl_state >> i) & 1)):
+                x(qb)
+
+
+def gidney_toffoli(a, b, target, ctrl_state=-1):
+    """Apply an exact Toffoli with controls ``a``, ``b`` onto ``target`` via :func:`gidney_toffoli_impl`.
+
+    ``ctrl_state`` can be a string such as ``"01"`` (character ``i`` belongs to control ``i``), an integer (bit ``i``
+    belongs to control ``i``, ``-1`` means all ones) or, in Jasp mode, a traced integer.
+    """
+    if isinstance(ctrl_state, str):
+        ctrl_state = int(ctrl_state[::-1], 2)
+    with conjugate(_flip_inactive_controls)([a, b], ctrl_state):
+        gidney_toffoli_impl(a, b, target)

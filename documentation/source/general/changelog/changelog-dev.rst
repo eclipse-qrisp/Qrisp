@@ -291,6 +291,21 @@ Other New Features
   without simulating it
   (`PR #932 <https://github.com/eclipse-qrisp/Qrisp/pull/932>`_).
 
+- **Exact Gidney Toffoli as an** ``mcx`` **method**
+  :func:`~qrisp.mcx` now offers ``method="gidney_toffoli"``, an exact Toffoli
+  gate for two control qubits. Following the construction of
+  `Jones <https://arxiv.org/abs/1212.5069>`_, it computes the AND of the
+  controls into a fresh ancilla with Gidney's logical AND
+  (`arXiv:1709.06648 <https://arxiv.org/abs/1709.06648>`_), copies it onto the
+  target with a CNOT and uncomputes the ancilla with a mid-circuit
+  measurement. Unlike ``method="gidney"``, the target can be in any state. It
+  needs one ancilla, four T gates and T-depth 2, one ancilla less than
+  ``method="jones"`` at the price of one more T layer. It is available in
+  static mode, where the measurement is inserted when compiling with
+  ``compile_mcm=True``, and in Jasp mode, also for control states that are
+  only known at runtime and inside quantum control environments
+  (`PR #1090 <https://github.com/eclipse-qrisp/Qrisp/pull/1090>`_).
+
 .. Add other new features above this line
 
 Bug Fixes
@@ -742,6 +757,42 @@ Bug Fixes
   ``RYYGate`` was not registered for import, so it was imported as a generic
   gate that lost its angle.
   (`PR #1059 <https://github.com/eclipse-qrisp/Qrisp/pull/1059>`_).
+
+* Fixed the controlled :func:`~qrisp.gidney_adder` with a quantum summand,
+  ``gidney_adder(a, b, ctrl=c)`` or ``with control(c): gidney_adder(a, b)``,
+  giving wrong relative phases for inputs in superposition
+  (`PR #1090 <https://github.com/eclipse-qrisp/Qrisp/pull/1090>`_,
+  `issue #1087 <https://github.com/eclipse-qrisp/Qrisp/issues/1087>`_,
+  bug 2). As ``gidney_adder`` is the default in-place adder in Jasp mode,
+  ``with control(c): b += a`` was affected there as well. The adder wrote its
+  controlled sum bits onto ``b`` with ``mcx(..., method="gidney")``, a logical
+  AND that is only exact for a target starting in :math:`\ket{0}`; it now
+  uses ``method="gidney_toffoli"``. Inputs in basis states always gave the
+  right result.
+
+* Fixed ``mcx(..., method="jones")`` with ``compile_mcm=True`` applying an
+  extra CZ on the two controls, so it was a Toffoli only up to a phase
+  (`PR #1090 <https://github.com/eclipse-qrisp/Qrisp/pull/1090>`_,
+  `issue #1022 <https://github.com/eclipse-qrisp/Qrisp/issues/1022>`_). The
+  Selinger quasi-Toffoli it is built from had its :math:`T` and
+  :math:`T^\dagger` gates swapped compared to the paper, so the :math:`S`
+  correction on the ancilla doubled the leftover phase instead of removing
+  it. Pairs of Jones Toffolis, such as a computation and its uncomputation,
+  were not affected because their phases cancel. A single one was, for
+  example in the controlled ``ft_swap`` and therefore in the controlled
+  ``semi_cl_inpl_mult``. T-count and T-depth are unchanged.
+
+* Fixed the Gidney logical AND, ``mcx(..., method="gidney")``, giving wrong
+  relative phases inside a quantum ``control()`` environment in Jasp mode
+  (`PR #1090 <https://github.com/eclipse-qrisp/Qrisp/pull/1090>`_,
+  `issue #1079 <https://github.com/eclipse-qrisp/Qrisp/issues/1079>`_).
+  The generic control also controlled the basis change and the reset around
+  the measurement of the uncomputation, so the measurement outcome depended
+  on the control qubit. The logical AND now has an explicit controlled
+  version: the computation becomes a three-input AND with the control
+  (``gidney_CCCX``, T-count 6), and the uncomputation keeps the measurement
+  uncontrolled and only turns its classically controlled CZ correction into a
+  CCZ (T-count 4, only applied when the measurement gives 1).
 
 Compatibility
 -------------
