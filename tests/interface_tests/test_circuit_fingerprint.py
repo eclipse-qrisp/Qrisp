@@ -25,6 +25,7 @@ from sympy import Symbol
 
 from qrisp import QuantumCircuit
 from qrisp.circuit import Clbit, Qubit
+from qrisp.circuit.standard_operations import XGate
 from qrisp.interface.recording import circuit_fingerprint
 
 
@@ -132,6 +133,23 @@ class TestCircuitFingerprint:
             return qc
 
         assert circuit_fingerprint(wrap("x")) != circuit_fingerprint(wrap("z"))
+
+    @pytest.mark.parametrize("composite", [False, True], ids=["primitive", "composite"])
+    def test_fingerprint_sees_classical_condition(self, composite):
+        def conditioned(state):
+            if composite:
+                inner = QuantumCircuit(1)
+                inner.x(0)
+                op = inner.to_gate(name="blob")
+            else:
+                op = XGate()
+            qc = QuantumCircuit(1, 1)
+            qc.measure(0, 0)
+            qc.append(op.c_if(1, state), qc.qubits, qc.clbits)
+            return qc
+
+        assert circuit_fingerprint(conditioned(0)) != circuit_fingerprint(conditioned(1))
+        assert circuit_fingerprint(conditioned(1)) == circuit_fingerprint(conditioned(1))
 
     def test_fingerprint_ignores_composite_gate_names(self):
         """Unnamed gates get a fresh generated name each time, which must not change the fingerprint."""

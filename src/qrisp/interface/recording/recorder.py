@@ -96,6 +96,17 @@ class BackendRecorder:
     >>> rec = ReplayBackend.from_file("memory_d3.json.gz")
     >>> run_memory_experiment(rec, decoder="bposd")  # same shots as above
 
+    An interrupt such as Ctrl-C still stops the program after the recording is
+    built, so code after the ``with`` block does not run. To save what was
+    recorded in that case too, save in a ``finally`` block:
+
+    >>> recorder = BackendRecorder(backend)
+    >>> try:
+    ...     with recorder:
+    ...         run_memory_experiment(backend)
+    ... finally:
+    ...     recorder.recording.to_file("memory_d3.json.gz")
+
     """
 
     _slots: list[PendingRecord]
@@ -169,7 +180,9 @@ class BackendRecorder:
         On an exit that stops the program rather than reporting an error
         (``KeyboardInterrupt``, ``SystemExit``, ``asyncio.CancelledError``),
         nothing is waited for: only jobs already known to be finished are
-        collected, and the others are kept as incomplete records.
+        collected, and the others are kept as incomplete records. The same
+        happens when such an interrupt arrives while this method waits for a
+        job; the interrupt is raised again once :attr:`recording` is built.
         """
         backend = self._backend
         # Unpatch before waiting, so the patch is already removed if the wait is interrupted.
@@ -180,6 +193,8 @@ class BackendRecorder:
             del backend.run_async
 
         stopping = exc_type is not None and not issubclass(exc_type, Exception)
+        stopped_by = exc
+        interrupt: BaseException | None = None
         records: list[Record] = []
         unfinished: list[int] = []
         collection_errors: list[tuple[int, Exception]] = []
@@ -194,6 +209,12 @@ class BackendRecorder:
             except Exception as error:
                 records.append(slot.incomplete())
                 collection_errors.append((index, error))
+            except BaseException as error:
+                # Interrupted while waiting here: stop waiting, as for an interrupt in the with block.
+                records.append(slot.incomplete())
+                unfinished.append(index)
+                stopping = True
+                stopped_by = interrupt = error
 
         self._recording = ReplayBackend(
             records,
@@ -203,7 +224,7 @@ class BackendRecorder:
         )
         if unfinished:
             warnings.warn(
-                f"Recording stopped by {exc!r}: records {unfinished} had not finished and are kept "
+                f"Recording stopped by {stopped_by!r}: records {unfinished} had not finished and are kept "
                 "as incomplete records; replaying them raises RecordingIncompleteError.",
                 stacklevel=2,
             )
@@ -215,3 +236,5 @@ class BackendRecorder:
                 f"Record {first_index} failed with: {first_error!r}",
                 stacklevel=2,
             )
+        if interrupt is not None:
+            raise interrupt

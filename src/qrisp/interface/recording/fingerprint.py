@@ -23,6 +23,7 @@ from typing import Any, NamedTuple
 
 from sympy import Expr, srepr
 
+from qrisp.circuit.operation import ClControlledOperation, Operation
 from qrisp.circuit.quantum_circuit import QuantumCircuit
 
 
@@ -51,8 +52,8 @@ def circuit_fingerprint(qc: QuantumCircuit) -> str:
 class _CanonicalInstruction(NamedTuple):
     """One instruction of a :class:`_CanonicalCircuit`."""
 
-    # The gate name for a primitive gate, the definition for a composite gate.
-    op: "str | _CanonicalCircuit"
+    # The gate name for a primitive gate (with the classical condition for c_if), the definition for a composite gate.
+    op: "str | tuple[str, str] | _CanonicalCircuit"
     params: list[str]
     qubits: list[int]
     clbits: list[int]
@@ -75,7 +76,7 @@ def _canonical_form(qc: QuantumCircuit) -> _CanonicalCircuit:
         num_clbits=len(qc.clbits),
         instructions=[
             _CanonicalInstruction(
-                op=instr.op.name if instr.op.definition is None else _canonical_form(instr.op.definition),
+                op=_canonical_op(instr.op),
                 params=[_canonical_param(p) for p in instr.op.params],
                 qubits=[qubit_index[qb] for qb in instr.qubits],
                 clbits=[clbit_index[cb] for cb in instr.clbits],
@@ -83,6 +84,20 @@ def _canonical_form(qc: QuantumCircuit) -> _CanonicalCircuit:
             for instr in qc.data
         ],
     )
+
+
+def _canonical_op(op: Operation) -> "str | tuple[str, str] | _CanonicalCircuit":
+    """Return what identifies ``op``: its definition if it has one, otherwise its name.
+
+    A classically controlled gate keeps its condition only in ``ctrl_state``, so
+    ``c_if(1, 0)`` and ``c_if(1, 1)`` of the same gate share a name; the condition
+    is added to tell them apart.
+    """
+    if op.definition is not None:
+        return _canonical_form(op.definition)
+    if isinstance(op, ClControlledOperation):
+        return (op.name, op.ctrl_state)
+    return op.name
 
 
 def _canonical_param(param: Any) -> str:

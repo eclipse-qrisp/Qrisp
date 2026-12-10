@@ -337,17 +337,24 @@ class TestRecorderOnError:
         assert len(recorder.recording) == 1
         assert "run_async" not in vars(backend)
 
-    def test_interrupted_wait_on_exit_still_unpatches(self):
-        backend = ScriptedBackend(script=["pending"])
+    def test_interrupted_wait_on_exit_keeps_recording(self):
+        backend = ScriptedBackend(script=["ok", "pending", "pending", "ok"])
         recorder = BackendRecorder(backend)
-        with pytest.raises(KeyboardInterrupt):
-            with recorder:
-                job = backend.run_async(_circuit())
-                job.result = _interrupted_result
+        with pytest.warns(UserWarning, match=r"KeyboardInterrupt.*records \[1, 2\] had not finished"):
+            with pytest.raises(KeyboardInterrupt):
+                with recorder:
+                    first = _counts(backend.run_async(_circuit(), 10))
+                    backend.run_async(_circuit(), 10).result = _interrupted_result
+                    backend.run_async(_circuit(), 10)
+                    last = _counts(backend.run_async(_circuit(), 10))
 
         assert "run_async" not in vars(backend)
-        with pytest.raises(RuntimeError):
-            recorder.recording
+        recording = recorder.recording
+        assert _counts(recording.run_async(_circuit(), 10)) == first
+        for _ in range(2):
+            with pytest.raises(RecordingIncompleteError):
+                recording.run_async(_circuit(), 10).result()
+        assert _counts(recording.run_async(_circuit(), 10)) == last
 
     def test_uncollectable_job_kept_as_incomplete(self):
         recording, (first, last) = _record_with_uncollectable_job()
