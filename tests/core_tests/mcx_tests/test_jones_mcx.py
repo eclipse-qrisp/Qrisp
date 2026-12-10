@@ -78,6 +78,7 @@ def test_jones_mcx():
 # phase on the controls cancels. The tests below compare a single one against
 # an exact reference instead.
 
+
 def _prepare_phases(qubits):
     """Put every qubit into (|0> + i|1>)/sqrt(2), so that a wrong relative phase on any basis state is visible."""
     for qb in qubits:

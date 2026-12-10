@@ -184,9 +184,18 @@ def mcx(controls, target, method="auto", ctrl_state=-1, num_ancilla=1):
         *   - ``jones``
             - Similar to ``amy`` but uses two ancilla qubits, and has a T-depth of 1. Read about it `here <https://arxiv.org/abs/1212.5069>`__.
         *   - ``gidney_toffoli``
-            - An exact Toffoli (ie. only two control qubits are possible) built from the ``gidney`` logical AND, following the construction of `Jones <https://arxiv.org/abs/1212.5069>`__: the AND is computed into a fresh ancilla, copied onto the target with a CNOT and uncomputed with a measurement. Unlike ``gidney``, the target can be in any state. Requires one ancilla and has a T-count of 4 and a T-depth of 2, ie. it saves one ancilla compared to ``jones`` at the price of one more T layer.
+            - An exact Toffoli (ie. only two control qubits are possible) built from the ``gidney`` logical AND,
+              following the construction of `Jones <https://arxiv.org/abs/1212.5069>`__: the AND is computed into a
+              fresh ancilla, copied onto the target with a CNOT and uncomputed with a measurement. Unlike ``gidney``,
+              the target can be in any state. Requires one ancilla and has a T-count of 4 and a T-depth of 2, ie. it
+              saves one ancilla compared to ``jones`` at the price of one more T layer.
         *   - ``gidney``
-            - A very unique way for synthesizing a logical AND. The Gidney Logical AND performs a circuit with T-depth 1 to compute the truth value and performs another circuit involving a measurement and a classically controlled CZ gate for uncomputation. The uncomputation circuit has T-depth 0, such that the combined T-depth is 1. Requires no ancillae. More details `here <https://arxiv.org/abs/1709.06648>`__. Works only for two control qubits. The target has to be in the :math:`\ket{0}` state, otherwise the result carries a wrong relative phase; for a target in an arbitrary state use ``gidney_toffoli``.
+            - A very unique way for synthesizing a logical AND. The Gidney Logical AND performs a circuit with T-depth 1
+              to compute the truth value and performs another circuit involving a measurement and a classically
+              controlled CZ gate for uncomputation. The uncomputation circuit has T-depth 0, such that the combined
+              T-depth is 1. Requires no ancillae. More details `here <https://arxiv.org/abs/1709.06648>`__. Works only
+              for two control qubits. The target has to be in the :math:`\ket{0}` state, otherwise the result carries a
+              wrong relative phase; for a target in an arbitrary state use ``gidney_toffoli``.
         *   - ``hybrid``
             - A flexible method which combines the other available methods, such that the amount of used ancillae is customizable. After several ``balauca``-layers, the recursion is canceled by either a ``yong``, ``maslov`` or ``gray`` mcx, depending on what fits the most.
         *   - ``auto``
@@ -613,7 +622,7 @@ def mcx(controls, target, method="auto", ctrl_state=-1, num_ancilla=1):
         jones_toffoli(qubits_0, qubits_1, ctrl_state=ctrl_state)
 
     elif method == "gidney_toffoli":
-        if len(qubits_0) != 2:
+        if len(qubits_0) != 2:  # noqa: PLR2004 -- a Toffoli has exactly two controls
             raise Exception(f"Tried to call Gidney Toffoli with {len(qubits_0)} controls instead of two")
         gidney_toffoli(qubits_0[0], qubits_0[1], qubits_1[0], ctrl_state=ctrl_state)
 

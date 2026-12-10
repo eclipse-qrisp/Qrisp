@@ -147,11 +147,10 @@ def jasp_gidney_mcx(a, b, c, inv=False, ctrl=None):
             gidney_mcx_impl(a, b, c)
         else:
             gidney_mcx_inv_impl(a, b, c)
+    elif not inv:
+        gidney_CCCX([ctrl, a, b], [c])
     else:
-        if not inv:
-            gidney_CCCX([ctrl, a, b], [c])
-        else:
-            controlled_gidney_mcx_inv_impl(ctrl, a, b, c)
+        controlled_gidney_mcx_inv_impl(ctrl, a, b, c)
 
 
 @custom_control
