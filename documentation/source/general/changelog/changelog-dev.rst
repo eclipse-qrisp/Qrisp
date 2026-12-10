@@ -757,6 +757,17 @@ Bug Fixes
   gate that lost its angle.
   (`PR #1059 <https://github.com/eclipse-qrisp/Qrisp/pull/1059>`_).
 
+* Fixed the controlled :func:`~qrisp.gidney_adder` with a quantum summand,
+  ``gidney_adder(a, b, ctrl=c)`` or ``with control(c): gidney_adder(a, b)``,
+  giving wrong relative phases for inputs in superposition
+  (`issue #1087 <https://github.com/eclipse-qrisp/Qrisp/issues/1087>`_,
+  bug 2). As ``gidney_adder`` is the default in-place adder in Jasp mode,
+  ``with control(c): b += a`` was affected there as well. The adder wrote its
+  controlled sum bits onto ``b`` with ``mcx(..., method="gidney")``, a logical
+  AND that is only exact for a target starting in :math:`\ket{0}`; it now
+  uses ``method="gidney_toffoli"``. Inputs in basis states always gave the
+  right result.
+
 Compatibility
 -------------
 
