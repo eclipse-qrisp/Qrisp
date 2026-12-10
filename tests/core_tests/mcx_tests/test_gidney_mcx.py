@@ -70,14 +70,21 @@ def test_gidney_mcx():
 
 # Jasp tests for the Gidney logical AND under quantum control (issue #1079)
 
-from qrisp.jasp import terminal_sampling
+import numpy as np
+
+from qrisp.jasp import jaspify, sample, terminal_sampling
 
 
 def test_gidney_mcx_jasp_uncompute_under_quantum_control():
-    """Computing and uncomputing the logical AND inside a quantum control environment is the identity."""
+    """Computing and uncomputing the logical AND inside a quantum control environment is the identity.
 
-    @terminal_sampling
-    def main():
+    The uncompute measures the ancilla and only applies its phase correction for the outcome 1. A single
+    ``terminal_sampling`` run fixes one outcome, so the program is executed shot by shot with :func:`sample`, and
+    every shot has to return to the input. Without the correction, about one shot in five fails, so 100 shots miss it
+    with probability below 1e-9. Sampling inside one ``jaspify`` call keeps the cost per shot at a few milliseconds.
+    """
+
+    def kernel():
         c = QuantumBool()
         x_var = QuantumFloat(2)
         h(c)
@@ -92,7 +99,13 @@ def test_gidney_mcx_jasp_uncompute_under_quantum_control():
         h(c)
         return c, x_var
 
-    assert main() == {(False, 0): 1.0}
+    @jaspify
+    def main():
+        return sample(kernel, shots=100)()
+
+    c_res, x_res = main()
+    assert np.all(np.asarray(c_res) == 0)
+    assert np.all(np.asarray(x_res) == 0)
 
 
 def test_gidney_mcx_jasp_compute_under_quantum_control():
