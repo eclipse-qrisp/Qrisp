@@ -160,14 +160,13 @@ def gidney_toffoli_impl(a, b, target, ctrl=None):
 
     Follows the construction of `Jones <https://arxiv.org/abs/1212.5069>`_, but computes the AND into the ancilla
     with the logical AND of `Gidney <https://arxiv.org/abs/1709.06648>`_ instead of a T-depth-1 quasi-Toffoli. This
-    saves one ancilla at the price of T-depth 2. Works in static and in Jasp mode: in static mode, the
-    measurement-based uncompute of the AND is inserted when compiling with ``compile_mcm=True``.
+    saves one ancilla at the price of T-depth 2.
 
     Under a quantum control ``ctrl`` the gate is simply an X with the controls ``ctrl``, ``a`` and ``b``, so it is
-    delegated to ``balauca``.
+    delegated to ``khattar``, which applies :func:`gidney_CCCX` (T-count 6) in Jasp mode and ``balauca`` in static mode.
     """
     if ctrl is not None:
-        mcx([ctrl, a, b], target, method="balauca")
+        mcx([ctrl, a, b], target, method="khattar")
         return
 
     anc = QuantumBool(name="gidney_toffoli_anc*")
