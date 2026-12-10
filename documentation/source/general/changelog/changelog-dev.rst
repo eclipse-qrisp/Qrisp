@@ -296,6 +296,12 @@ Other New Features
 Bug Fixes
 ---------
 
+* Fixed ``static_argnames`` being traced when building the controlled or
+  inverted Jaspr in :func:`~qrisp.custom_control` and
+  :func:`~qrisp.custom_inversion` (and normalized single-string
+  ``static_argnames``)
+  (`PR #1073 <https://github.com/eclipse-qrisp/Qrisp/pull/1073>`_).
+
 * Fixed :meth:`QubitOperator.expectation_value <qrisp.operators.qubit.QubitOperator.expectation_value>`
   in Jasp mode for quantum types whose decoder does not return the measured
   integer, such as a :ref:`QuantumFloat` with a non-zero exponent or a signed
