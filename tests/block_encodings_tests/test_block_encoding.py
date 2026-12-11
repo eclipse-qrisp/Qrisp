@@ -133,6 +133,18 @@ def test_block_encoding_from_array(matrix, expected_hermitian):
     _assert_block_encoding_matches_matrix(B, dense, b)
 
 
+def test_block_encoding_from_array_hermitian_exact():
+    """Exact sampling regression check for a Hermitian BlockEncoding.from_array."""
+    M = np.array([[0, 1, 0, 1], [1, 0, 0, 0], [0, 0, 1, 0], [1, 0, 0, 0]])
+    B = BlockEncoding.from_array(M)
+
+    @terminal_sampling
+    def main():
+        return B.apply_rus(lambda: QuantumFloat(2))()
+
+    assert main() == {1.0: 0.5, 3.0: 0.5}
+
+
 def test_block_encoding_from_array_large_scale_hermitian():
     """Verify relative tolerance detects large-scale Hermitian arrays as Hermitian."""
     rng = np.random.default_rng(0)
@@ -222,6 +234,18 @@ def test_block_encoding_from_operator(operator, expected_hermitian):
     M = _operator_to_le_matrix(operator, num_qubits=2)
     b = np.array([1.0, 0.5, -0.5, 1.0])
     _assert_block_encoding_matches_matrix(B, M, b)
+
+
+def test_block_encoding_from_operator_hermitian_exact():
+    """Exact sampling regression check for a Hermitian BlockEncoding.from_operator."""
+    H = X(0) * X(1) + 0.2 * Y(0) * Y(1)
+    B = BlockEncoding.from_operator(H)
+
+    @terminal_sampling
+    def main():
+        return B.apply_rus(lambda: QuantumFloat(2))()
+
+    assert main() == {3.0: 1.0}
 
 
 def test_block_encoding_from_operator_single_term_phase():
