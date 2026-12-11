@@ -47,13 +47,6 @@ from qrisp.jasp import q_switch, qache
 from qrisp.jasp.tracing_logic import QuantumVariableTemplate
 
 
-def _conj(value: ArrayLike) -> ArrayLike:
-    """Return the complex conjugate of a scalar while preserving Python/NumPy scalar types."""
-    if isinstance(value, (jax.core.Tracer, jax.Array)):
-        return jnp.conj(value)
-    return value.conjugate()
-
-
 def _validate_lcu_terms(terms: Sequence[_LCUTerm]) -> _LCUTerms:
     """Validate LCU ``(coefficient, block_encoding)`` pairs, flatten nested LCUs, and detach 0-d NumPy scalars."""
     checked: list[_LCUTerm] = []
@@ -271,7 +264,7 @@ class LinearCombinationBlockEncoding(BlockEncoding):
     def dagger(self) -> LinearCombinationBlockEncoding:
         """Return the linear-combination dagger with conjugated coefficients and child encodings."""
         return LinearCombinationBlockEncoding(
-            tuple((_conj(coefficient), block_encoding.dagger()) for coefficient, block_encoding in self.terms)
+            tuple((coefficient.conjugate(), block_encoding.dagger()) for coefficient, block_encoding in self.terms)
         )
 
     def tree_flatten(self) -> tuple[tuple[Any, ...], tuple[Any, ...]]:
