@@ -160,6 +160,11 @@ class LinearCombinationBlockEncoding(BlockEncoding):
         )
 
     @property
+    def _xp(self) -> Any:
+        """Return ``jnp`` when any term is traced, else ``np``."""
+        return jnp if self._has_traced_coefficients else np
+
+    @property
     def _lcu_selector_size(self) -> int:
         """Return the number of qubits addressing the SELECT branches."""
         return (len(self.terms) - 1).bit_length()
@@ -172,40 +177,30 @@ class LinearCombinationBlockEncoding(BlockEncoding):
     @property
     def _lcu_coefficients(self) -> ArrayLike:
         r"""Return $\alpha_i c_i$ as a NumPy array when concrete, or a JAX array when traced."""
-        if self._has_traced_coefficients:
-            return jnp.array(
-                [coefficient * block_encoding.alpha for coefficient, block_encoding in self.terms],
-                dtype=complex,
-            )
-
-        return np.array(
-            [np.asarray(coefficient) * np.asarray(block_encoding.alpha) for coefficient, block_encoding in self.terms],
+        xp = self._xp
+        return xp.array(
+            [xp.asarray(coefficient) * xp.asarray(block_encoding.alpha) for coefficient, block_encoding in self.terms],
             dtype=complex,
         )
 
     @property
     def _lcu_amplitudes(self) -> ArrayLike:
         """Return magnitude-only PREP amplitudes padded to the selector dimension."""
-        coefficients = self._lcu_coefficients
-        xp = np if isinstance(coefficients, np.ndarray) else jnp
-
-        padded = xp.pad(coefficients, (0, (1 << self._lcu_selector_size) - len(self.terms)))
+        xp = self._xp
+        padded = xp.pad(self._lcu_coefficients, (0, (1 << self._lcu_selector_size) - len(self.terms)))
         magnitudes = xp.abs(padded)
         return xp.sqrt(magnitudes / xp.sum(magnitudes))
 
     @property
     def _lcu_phases(self) -> ArrayLike:
         r"""Return $\arg(c_i \alpha_i)$ for every term."""
-        coefficients = self._lcu_coefficients
-        xp = np if isinstance(coefficients, np.ndarray) else jnp
-        return xp.angle(coefficients)
+        return self._xp.angle(self._lcu_coefficients)
 
     @property
     def alpha(self) -> ArrayLike:
         """Return the normalization derived from the weighted child encodings."""
-        coefficients = self._lcu_coefficients
-        xp = np if isinstance(coefficients, np.ndarray) else jnp
-        return xp.sum(xp.abs(coefficients))
+        xp = self._xp
+        return xp.sum(xp.abs(self._lcu_coefficients))
 
     @property
     def _anc_templates(self) -> list[QuantumVariableTemplate]:
@@ -221,16 +216,13 @@ class LinearCombinationBlockEncoding(BlockEncoding):
     def _build_unitary(self) -> Callable[..., None]:
         """Build the qached PREP-SELECT-PREP unitary once per instance."""
         if len(self.terms) == 1:
-            coefficient, block_encoding = self.terms[0]
+            _, block_encoding = self.terms[0]
 
             @qache
             def unitary(*args):
                 block_encoding.unitary(*args)
-                effective_coefficient = coefficient * block_encoding.alpha
-                if isinstance(effective_coefficient, jax.core.Tracer):
-                    gphase(jnp.angle(effective_coefficient), args[-1][0])
-                elif not _is_non_negative_real(effective_coefficient):
-                    gphase(float(np.angle(effective_coefficient)), args[-1][0])
+                if self._has_traced_coefficients or not _is_non_negative_real(self._lcu_coefficients[0]):
+                    gphase(self._lcu_phases[0], args[-1][0])
 
             return unitary
 
@@ -238,23 +230,20 @@ class LinearCombinationBlockEncoding(BlockEncoding):
         def unitary(selector, *args):
             layouts = self._lcu_layouts
             has_workspace = _as_static_size(_maximum_layout_size(layouts)) != 0
+            coefficients = self._lcu_coefficients
             phases = self._lcu_phases
+            traced = self._has_traced_coefficients
 
-            branches: list[Callable[..., None]] = []
-            for term_index, ((coefficient, block_encoding), layout) in enumerate(zip(self.terms, layouts)):
-                effective_coefficient = coefficient * block_encoding.alpha
-                applies_phase = isinstance(effective_coefficient, jax.core.Tracer) or not _is_non_negative_real(
-                    effective_coefficient
+            branches = [
+                _make_lcu_branch(
+                    block_encoding.unitary,
+                    layout,
+                    has_workspace,
+                    phases[term_index],
+                    traced or not _is_non_negative_real(coefficients[term_index]),
                 )
-                branches.append(
-                    _make_lcu_branch(
-                        block_encoding.unitary,
-                        layout,
-                        has_workspace,
-                        phases[term_index],
-                        applies_phase,
-                    )
-                )
+                for term_index, ((_, block_encoding), layout) in enumerate(zip(self.terms, layouts))
+            ]
 
             with conjugate(prepare)(selector, self._lcu_amplitudes):
                 q_switch(selector, branches, *args)
