@@ -76,7 +76,7 @@ def reflection(
         ``reflection_indices=[0,1,2,3]`` corresponds to the first four variables in the array.
         By default, the reflection is performed with respect to all variables in ``qargs``.
     method : str, optional
-        The method for the multi-controlled phase gate, passed to 
+        The method for the multi-controlled phase gate, passed to
         `mcp` (e.g. `"khattar"`). The default is ``"auto"`` which picks ``"gray"`` for any qubit count less than 4 and ``"balauca"``
         otherwise.
 

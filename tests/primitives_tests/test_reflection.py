@@ -16,6 +16,8 @@
 
 """Tests for the reflection primitive with various input types, including under Jasp."""
 
+import numpy as np
+
 from qrisp import (
     OutcomeArray,
     QuantumArray,
@@ -31,7 +33,6 @@ from qrisp import (
     x,
 )
 from qrisp.jasp import jrange, terminal_sampling
-import numpy as np
 
 
 def ghz(*args):
@@ -162,6 +163,7 @@ def test_jasp_reflection():
 
     res = main()
     assert res == {0: 1.0}
+
 
 def test_reflection_method_khattar():
     """method="khattar" builds the same operator as the default "auto"."""
