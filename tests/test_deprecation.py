@@ -80,6 +80,12 @@ def test_warn_deprecated_message(kwargs, pattern):
             r"The default of 'atol' will change from 0\.01 to 0\.001 in v0\.12\. "
             r"Pass atol=0\.01 to keep the current behavior\.",
         ),
+        (
+            warn_changed_default,
+            ("method", "exact", "approx"),
+            r"The default of 'method' will change from 'exact' to 'approx' in "
+            r"v0\.12\. Pass method='exact' to keep the current behavior\.",
+        ),
     ],
 )
 def test_warn_type_specific_helpers(helper, args, pattern):

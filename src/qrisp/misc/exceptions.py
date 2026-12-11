@@ -152,8 +152,8 @@ def warn_changed_default(
 
     """
     message = (
-        f"The default of '{argument}' will change from {old_default} to "
-        f"{new_default} in v{removal_version(deprecated_in)}. "
-        f"Pass {argument}={old_default} to keep the current behavior."
+        f"The default of '{argument}' will change from {old_default!r} to "
+        f"{new_default!r} in v{removal_version(deprecated_in)}. "
+        f"Pass {argument}={old_default!r} to keep the current behavior."
     )
     _emit(message, stacklevel)

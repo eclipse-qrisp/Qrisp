@@ -21,12 +21,12 @@ removed in the release after that:
 
    * - Version
      - Status of the feature
-   * - ``v0.0.a``
+   * - ``v0.a``
      - Deprecated. It still works but emits a warning naming the replacement
        and the removal version.
-   * - ``v0.0.a+1``
+   * - ``v0.(a+1)``
      - Still works. The warning remains.
-   * - ``v0.0.a+2``
+   * - ``v0.(a+2)``
      - Removed. Using it now fails.
 
 For example, a feature deprecated in Qrisp 0.10 keeps working in 0.11 and is
@@ -119,8 +119,8 @@ migration hint instead of trying to fit it into the standard sentence (see
     filter Qrisp deprecations specifically.
 
 ``stacklevel`` controls which line the warning points to. Think of it as the
-number of frames Python looks up: ``1`` points inside the helper, ``2`` points
-at the function that called it, and so on.
+number of frames Python looks up: ``1`` points at the line that calls the
+helper, ``2`` points at the code that called that function, and so on.
 
 The default is ``stacklevel=2``, so the warning points at the code that called
 the public function, which is what users should see. Follow these rules:
@@ -370,7 +370,7 @@ Before opening a pull request that deprecates something:
 - Warning filters are per-test, or module-wide only in modules dedicated to the
   deprecated feature.
 - An issue to remove the feature has been opened and added to the milestone
-  for the removal release (``v0.0.a+2``, e.g. the 0.12 milestone for a feature
+  for the removal release (``v0.(a+2)``, e.g. the 0.12 milestone for a feature
   deprecated in 0.10). Link this issue in the deprecation's pull request and
   changelog entry so the removal is not forgotten.
 - The removal is scheduled for two releases after the deprecation.
