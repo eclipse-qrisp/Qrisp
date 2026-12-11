@@ -137,10 +137,35 @@ problem entirely.
 Warn once per call
 ------------------
 
-If a deprecated function calls another deprecated function, the user gets two
-warnings for a single call. That is noisy and makes tests harder to write. Warn
-only at the public entry point, and let the internal steps call private
-functions that do not warn.
+A single user call can reach more than one deprecated function. If both emit a
+warning, the user sees two warnings for one call, which is noisy and makes tests
+harder to write.
+
+The usual fix is to warn only at the public entry point and let internal steps
+call private helpers that do not warn. This removes duplicates that cross a
+public/private boundary. It cannot remove duplicates when two **public** API
+functions call each other, because each is a legitimate entry point and should
+warn when called directly:
+
+.. code-block:: python
+
+    def old_a(...):
+        warn_deprecated("old_a", "new_a", deprecated_in="0.10")
+        return old_b(...)  # old_b warns too: two warnings are acceptable
+
+
+    def old_b(...):
+        warn_deprecated("old_b", "new_b", deprecated_in="0.10")
+
+In that case, accept the duplicate. Two warnings are better than none for a user
+who called the nested function directly. This is the one situation where
+breaking the "warn once per call" rule is fine.
+
+Do not try to suppress these duplicates by overriding ``warnings.showwarning``
+and tracking stack depth. That state is global, fragile, and hard to test, and
+it can hide a warning the user should see. If a test triggers an accepted
+duplicate, match the warning you care about with ``pytest.warns`` and ignore the
+other as needed.
 
 .. _DevGuideDeprecationChangingBehavior:
 
@@ -277,8 +302,9 @@ mentioned:
             old_api(...)
 
 If the old feature is used by other tests, silence the warning there rather
-than letting it leak into unrelated output. The easiest way is to mark just
-those tests:
+than letting it leak into unrelated output. Choose the narrowest filter that
+works. For a test that deliberately exercises the deprecated feature, mark only
+that test:
 
 .. code-block:: python
 
@@ -291,8 +317,20 @@ those tests:
     def test_something_that_uses_old_api():
         ...
 
-Avoid a module-level ``warnings.simplefilter("ignore", ...)``. It turns the
-warning off for the whole file, so a real unhandled deprecation can sneak by.
+A module-level ``warnings.simplefilter("ignore", ...)`` is sometimes tempting:
+a module that tests a deprecated feature can produce many warnings. It is
+acceptable only when the whole module is dedicated to that deprecated feature
+and every warning in it is expected. Keep such a filter clearly marked and
+remove it together with the feature.
+
+Avoid a module-level ignore in ordinary test modules. It can hide an indirect
+deprecation, for example when a test for ``A`` calls a deprecated ``B``. That
+warning is useful: it shows that ``A`` should be migrated before ``B`` is
+removed. Prefer per-test filtering so new indirect deprecations still surface.
+
+A workable policy is to allow file-wide ignores only in modules dedicated to a
+deprecated feature and require inline ignores elsewhere. A lint check in CI can
+help keep that exception rare and explicit.
 
 Finally, make sure the replacement's tests still pass without any deprecation
 warning. Turn the warning into an error for that check so a stray warning fails
@@ -311,8 +349,10 @@ the test:
             new_api(...)
 
 This keeps the new API clean and confirms that the old code path is only
-reached when the deprecated feature is used. See :ref:`WritingTests` for the
-general testing conventions.
+reached when the deprecated feature is used. When the feature is removed, delete
+its tests as well: the deprecation-warning test, any module-level filter, and
+any other test that only exercises the removed feature. See :ref:`WritingTests`
+for the general testing conventions.
 
 Checklist
 ---------
@@ -320,12 +360,15 @@ Checklist
 Before opening a pull request that deprecates something:
 
 - The old feature still works and the new one is documented.
-- ``QrispDeprecationWarning`` is emitted once, with a ``stacklevel`` that
-  points at the user's code.
+- ``QrispDeprecationWarning`` is emitted once per entry point (two public APIs
+  calling each other may each warn), with a ``stacklevel`` that points at the
+  user's code.
 - The message names the replacement and the removal version.
 - A ``.. deprecated::`` directive is in the docstring.
 - The deprecation is in the development changelog.
 - A ``pytest.warns`` test covers the warning.
+- Warning filters are per-test, or module-wide only in modules dedicated to the
+  deprecated feature.
 - An issue to remove the feature has been opened and added to the milestone
   for the removal release (``v0.0.a+2``, e.g. the 0.12 milestone for a feature
   deprecated in 0.10). Link this issue in the deprecation's pull request and
