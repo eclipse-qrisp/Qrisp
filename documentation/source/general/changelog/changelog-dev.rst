@@ -103,17 +103,16 @@ New Features
 Improvements
 ------------
 
-- **Efficient block-encoding arithmetic**
-  Block-encoding linear combinations now lower to a single LCU construction
-  (supporting real, complex, and traced coefficients) instead of recursively
-  nested binary combinations, and mutually exclusive LCU branches share one
-  ancilla workspace even for heterogeneous ancilla layouts. Products retain an
-  immutable flattened factor list and default to a qubit-efficient
-  shared-workspace construction using a logarithmic counter to separate
-  garbage between factors, while keeping the separate-ancilla method
-  available explicitly. Linear combinations and products can also be built
-  directly via :meth:`~qrisp.block_encodings.BlockEncoding.linear_combination`
-  and :meth:`~qrisp.block_encodings.BlockEncoding.product`
+- **Fewer qubits for block-encoding arithmetic**
+  Adding and multiplying multiple :class:`~qrisp.block_encodings.BlockEncoding`
+  objects now requires significantly fewer ancilla qubits: instead of
+  allocating fresh ancillas for every ``+`` or ``@`` operation, sums and
+  products reuse a single shared ancilla workspace across all terms and
+  factors. Linear combinations and products can also be built directly from
+  lists via :meth:`~qrisp.block_encodings.BlockEncoding.linear_combination`
+  and :meth:`~qrisp.block_encodings.BlockEncoding.product` (with
+  ``method="separate"`` available if distinct ancillas per factor are
+  preferred)
   (`PR #1041 <https://github.com/eclipse-qrisp/Qrisp/pull/1041>`_).
 
 - **Cheaper tracing for** :func:`q_switch <qrisp.q_switch>`
@@ -739,12 +738,11 @@ Compatibility
   (`PR #912 <https://github.com/eclipse-qrisp/Qrisp/pull/912>`_).
 
 * :meth:`BlockEncoding.dagger <qrisp.block_encodings.BlockEncoding.dagger>`
-  now guarantees only that the result encodes the Hermitian conjugate
-  :math:`A^\dagger` with the same normalization; its unitary is no longer
-  guaranteed to be the inverse of the original unitary. For products and
-  linear combinations, ``dagger()`` builds the structural dagger (reversed,
-  conjugated factors for products; conjugated coefficients and terms for
-  linear combinations)
+  now only guarantees that the returned encoding represents the Hermitian
+  conjugate :math:`A^\dagger` with the same normalization, rather than
+  inverting the original block-encoding unitary directly. For sums and
+  products, ``dagger()`` conjugates each term or reverses and conjugates the
+  factors
   (`PR #1041 <https://github.com/eclipse-qrisp/Qrisp/pull/1041>`_).
 
 * For :class:`~qrisp.block_encodings.BlockEncoding` linear combinations and
