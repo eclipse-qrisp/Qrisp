@@ -72,10 +72,7 @@ def warn_deprecated(
         Extra migration details appended to the standard sentence.
 
     """
-    message = (
-        f"'{old}' is deprecated and will be removed in "
-        f"v{removal_version(deprecated_in)}."
-    )
+    message = f"'{old}' is deprecated and will be removed in v{removal_version(deprecated_in)}."
     if replacement is not None:
         message += f" Use '{replacement}' instead."
     if detail is not None:
