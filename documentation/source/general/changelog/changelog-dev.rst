@@ -743,6 +743,12 @@ Bug Fixes
   gate that lost its angle.
   (`PR #1059 <https://github.com/eclipse-qrisp/Qrisp/pull/1059>`_).
 
+* Fixed wrong phases in the controlled :func:`~qrisp.gidney_adder` with a
+  quantum summand. No extra ancillas are added; T-count is unchanged except
+  when the target register is a single qubit (+2)
+  (`Issue #1087 <https://github.com/eclipse-qrisp/Qrisp/issues/1087>`_, bug 2;
+  `PR #1092 <https://github.com/eclipse-qrisp/Qrisp/pull/1092>`_).
+
 Compatibility
 -------------
 
