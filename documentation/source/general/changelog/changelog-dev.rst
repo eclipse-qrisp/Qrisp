@@ -834,6 +834,10 @@ New Tutorials/ Updated Documentation
   pass tables
   (`PR #1070 <https://github.com/eclipse-qrisp/Qrisp/pull/1070>`_).
 
+* Added a :ref:`deprecation guide <DevGuideDeprecation>` to the Development
+  Guide, covering the deprecation cycle, warnings, documentation, and tests
+  (`PR #1071 <https://github.com/eclipse-qrisp/Qrisp/pull/1071>`_,
+  `issue #1066 <https://github.com/eclipse-qrisp/Qrisp/issues/1066>`_).
 * Added a light/dark theme switcher to the documentation and fixed
   light-only colors on the front page for dark mode
   (`PR #1003 <https://github.com/eclipse-qrisp/Qrisp/pull/1003>`_).
