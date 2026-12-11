@@ -65,26 +65,12 @@ This emits:
 
     'old_api' is deprecated and will be removed in v0.12. Use 'new_api' instead.
 
-``deprecated_in`` is the release that introduces the deprecation, and the
-removal version is derived from it once, when the deprecation ships:
-
-.. mermaid::
-
-   flowchart TD
-       A["Feature deprecated in v0.10"]
-       A --> B["removal_version('0.10') = '0.12'<br/>fixed when the deprecation ships"]
-       B --> C["v0.11: still works<br/>v0.12: removed"]
-       A -.-> D["qrisp.__version__ at runtime"]
-       D -.-> E["on v0.11 it would claim v0.13<br/>and shift every release"]
-
-       classDef correct stroke:#2e7d32,stroke-width:2px
-       classDef avoid stroke:#c62828,stroke-width:2px,stroke-dasharray:5 5
-       class B,C correct
-       class D,E avoid
-
-The removal version is fixed historical data, not a function of the version the
-user has installed. Deriving it from ``qrisp.__version__`` would announce a
-different removal version in every subsequent release.
+``deprecated_in`` is the release that introduces the deprecation.
+:func:`~qrisp.removal_version` adds two to its minor version, so the warning
+never hardcodes the removal version. Do not derive it from the running version
+(``qrisp.__version__``): the removal version is fixed when the deprecation
+ships, and computing it at runtime would announce a different removal version
+in every subsequent release.
 
 Different kinds of deprecations use different helpers so the wording stays
 consistent. Each takes ``deprecated_in`` and computes the removal version
