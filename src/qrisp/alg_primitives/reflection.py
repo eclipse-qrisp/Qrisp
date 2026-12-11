@@ -222,4 +222,5 @@ def reflection(
     else:
         inner_reflection(qubits, phase)
 
-    gphase(np.pi, qargs[0][0])
+    # One qubit only: gphase broadcasts over a QuantumVariable, which would apply the phase once per qubit
+    gphase(np.pi, flattened_qargs[0][0])

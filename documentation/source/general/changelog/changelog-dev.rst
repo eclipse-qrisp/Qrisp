@@ -266,7 +266,9 @@ Other New Features
 
 - :func:`~qrisp.reflection` now accepts a ``method`` keyword argument that is
   passed to the multi-controlled phase gate (e.g. ``method="khattar"``). The
-  default ``"auto"`` keeps the previous behaviour
+  default ``"auto"`` keeps the previous behaviour. Its global-phase correction now
+  acts on a single qubit, which fixes a wrong relative phase in controlled
+  reflections of :ref:`QuantumArray` arguments
   (`PR #1091 <https://github.com/eclipse-qrisp/Qrisp/pull/1091>`_).
 
 - Added an ``RYYGate`` for Ising-YY couplings to accompany the existing ``RXXGate``

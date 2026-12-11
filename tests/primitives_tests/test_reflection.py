@@ -180,3 +180,16 @@ def test_reflection_method_khattar():
     assert np.allclose(sv_auto, sv_khattar, atol=1e-6)
     # The reduced state is normalised, so nothing is left on the ancillas.
     assert np.isclose(np.linalg.norm(sv_khattar), 1, atol=1e-5)
+
+
+def test_reflection_quantum_array_global_phase():
+    """A QuantumArray input gives the same operator as one flat QuantumVariable, including the global phase."""
+
+    def unitary(make_qarg):
+        qarg = make_qarg()
+        reflection(qarg, ghz, phase=0.7)
+        return qarg.qs.compile().get_unitary()
+
+    u_array = unitary(lambda: QuantumArray(QuantumVariable(2), shape=(2,)))
+    u_flat = unitary(lambda: QuantumVariable(4))
+    assert np.allclose(u_array, u_flat, atol=1e-6)
