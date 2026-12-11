@@ -21,7 +21,7 @@ import pytest
 
 from qrisp import LCU, QuantumVariable, prepare, terminal_sampling
 from qrisp.misc.exceptions import QrispDeprecationWarning
-from qrisp.operators import A, C, X, Y, Z
+from qrisp.operators import A, C, QubitOperator, X, Y, Z
 
 
 def test_operators_LCU():
@@ -100,3 +100,16 @@ def test_operators_unitaries_deprecated():
     # (A(0) + C(0)) / 2 = 0.5 * X(0)
     assert len(unitaries_nh) == 1
     assert np.allclose(coeffs_nh, [0.5])
+
+
+def test_operators_lcu_decomposition_relative_tolerance():
+    """Verify lcu_decomposition() uses relative tolerance for large-scale Hermitian operators."""
+    rng = np.random.default_rng(0)
+    M = rng.standard_normal((16, 16)) + 1j * rng.standard_normal((16, 16))
+    H = 0.5 * (M + M.conj().T)
+
+    op_herm = QubitOperator.from_matrix(1e6 * H)
+    assert op_herm.lcu_decomposition().is_hermitian is True
+
+    op_non_herm = QubitOperator.from_matrix(1e6 * (H + 1e-8j * H))
+    assert op_non_herm.lcu_decomposition().is_hermitian is False

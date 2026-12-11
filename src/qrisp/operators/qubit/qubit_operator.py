@@ -62,8 +62,9 @@ if TYPE_CHECKING:
 
 # Cutoff below which term coefficients are pruned as zero during operator arithmetic.
 threshold = 1e-9
-# Tolerance for treating imaginary parts of Pauli coefficients as zero in lcu_decomposition().
-_TOLERANCE = 1e-12
+# Relative tolerance (scaled by the largest |coefficient|) for treating imaginary parts of
+# Pauli coefficients as zero in lcu_decomposition().
+_TOLERANCE = 1e-10
 
 
 class LCUDecomposition(NamedTuple):
@@ -2403,19 +2404,18 @@ class QubitOperator(Hamiltonian):
         True
 
         """
-        pauli_op = self.to_pauli()
+        items = [(term, complex(coeff)) for term, coeff in self.to_pauli().terms_dict.items()]
+        scale = max((abs(c) for _, c in items), default=0.0)
+        is_hermitian = all(abs(c.imag) <= _TOLERANCE * scale for _, c in items)
 
         coefficients = []
         unitaries = []
-        is_hermitian = True
 
-        for term, coeff in pauli_op.terms_dict.items():
-            c = complex(coeff)
-            if abs(c.imag) < _TOLERANCE:
+        for term, c in items:
+            if is_hermitian:
                 unitaries.append(term.unitary(sign=(c.real < 0)))
                 coefficients.append(abs(c.real))
             else:
-                is_hermitian = False
                 unitaries.append(term.unitary(phase=float(np.angle(c))))
                 coefficients.append(abs(c))
 

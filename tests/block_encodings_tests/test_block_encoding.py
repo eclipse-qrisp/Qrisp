@@ -133,6 +133,16 @@ def test_block_encoding_from_array(matrix, expected_hermitian):
     _assert_block_encoding_matches_matrix(B, dense, b)
 
 
+def test_block_encoding_from_array_large_scale_hermitian():
+    """Verify relative tolerance detects large-scale Hermitian arrays as Hermitian."""
+    rng = np.random.default_rng(0)
+    M = rng.standard_normal((16, 16)) + 1j * rng.standard_normal((16, 16))
+    H = 0.5 * (M + M.conj().T)
+
+    assert BlockEncoding.from_array(1e6 * H).is_hermitian is True
+    assert BlockEncoding.from_array(1e6 * (H + 1e-8j * H)).is_hermitian is False
+
+
 def test_block_encoding_from_array_dagger():
     """Verify dagger() of a non-Hermitian BlockEncoding.from_array encodes the conjugate transpose."""
     M = np.array(
