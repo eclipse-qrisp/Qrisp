@@ -41,15 +41,14 @@ change and must be agreed with the maintainers first (see
 Emitting the warning
 --------------------
 
-Use Qrisp's deprecation helper,
-:func:`warn_deprecated <qrisp.misc.exceptions.warn_deprecated>`. It emits a
-:class:`QrispDeprecationWarning <qrisp.misc.exceptions.QrispDeprecationWarning>`
+Use Qrisp's public deprecation helper, :func:`~qrisp.warn_deprecated`. It emits
+a :class:`QrispDeprecationWarning <qrisp.misc.exceptions.QrispDeprecationWarning>`
 with the standard wording and computes the removal version, which is two minor
 releases after the version that deprecates the feature:
 
 .. code-block:: python
 
-    from qrisp.misc.exceptions import warn_deprecated
+    from qrisp import warn_deprecated
 
 
     def new_api(...):
@@ -67,11 +66,11 @@ This emits:
     'old_api' is deprecated and will be removed in v0.12. Use 'new_api' instead.
 
 ``deprecated_in`` is the release that introduces the deprecation.
-:func:`removal_version <qrisp.misc.exceptions.removal_version>` adds two to its
-minor version, so the warning never hardcodes the removal version. Do not derive
-it from the running version (``qrisp.__version__``): the removal version is
-fixed when the deprecation ships, and computing it at runtime would announce a
-different removal version in every subsequent release.
+:func:`~qrisp.removal_version` adds two to its minor version, so the warning
+never hardcodes the removal version. Do not derive it from the running version
+(``qrisp.__version__``): the removal version is fixed when the deprecation
+ships, and computing it at runtime would announce a different removal version
+in every subsequent release.
 
 The message should be a single, standard sentence that names:
 
@@ -301,6 +300,17 @@ Before opening a pull request that deprecates something:
   deprecated in 0.10). Link this issue in the deprecation's pull request and
   changelog entry so the removal is not forgotten.
 - The removal is scheduled for two releases after the deprecation.
+
+Deprecation helper API
+----------------------
+
+Both helpers are public and can be imported directly from :mod:`qrisp`.
+
+.. currentmodule:: qrisp
+
+.. autofunction:: warn_deprecated
+
+.. autofunction:: removal_version
 
 Useful references
 -----------------
