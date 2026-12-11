@@ -110,7 +110,7 @@ Improvements
   ancilla workspace even for heterogeneous ancilla layouts. Products retain an
   immutable flattened factor list and default to a qubit-efficient
   shared-workspace construction using a logarithmic counter to separate
-  garbage between factors, while keeping the separate-ancilla strategy
+  garbage between factors, while keeping the separate-ancilla method
   available explicitly. Linear combinations and products can also be built
   directly via :meth:`~qrisp.block_encodings.BlockEncoding.linear_combination`
   and :meth:`~qrisp.block_encodings.BlockEncoding.product`

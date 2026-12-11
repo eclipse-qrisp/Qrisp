@@ -24,7 +24,7 @@ import jax
 import numpy as np
 from jax.typing import ArrayLike
 
-from qrisp.block_encodings.block_encoding_base import BlockEncoding, _LCUTerm, _ProductStrategy
+from qrisp.block_encodings.block_encoding_base import BlockEncoding, _LCUTerm, _ProductMethod
 from qrisp.block_encodings.block_encoding_linear_combination import LinearCombinationBlockEncoding
 from qrisp.block_encodings.block_encoding_product import ProductBlockEncoding
 from qrisp.typing import NDArrayLike, ScalarLike
@@ -116,7 +116,7 @@ def build_product(  # noqa: D417
     cls,
     block_encodings: Sequence[BlockEncoding],
     *,
-    strategy: _ProductStrategy = "qubit_efficient",
+    method: _ProductMethod = "qubit_efficient",
 ) -> BlockEncoding:
     r"""Returns a BlockEncoding of the product of operators.
 
@@ -129,8 +129,8 @@ def build_product(  # noqa: D417
     block_encodings : Sequence[BlockEncoding]
         Block-encodings of operators in mathematical order, acting on the same
         operands.
-    strategy : {"qubit_efficient", "separate"}, optional
-        Unitary implementation strategy. ``"qubit_efficient"`` (default)
+    method : {"qubit_efficient", "separate"}, optional
+        Unitary implementation method. ``"qubit_efficient"`` (default)
         lets factors share an ancilla workspace when it saves qubits;
         ``"separate"`` keeps distinct ancillas per factor (no extra gate
         overhead). *Experimental*: may be replaced by compiler-driven
@@ -144,7 +144,7 @@ def build_product(  # noqa: D417
     Raises
     ------
     ValueError
-        If no block-encodings are supplied, ``strategy`` is unknown, or operand
+        If no block-encodings are supplied, ``method`` is unknown, or operand
         counts differ.
     TypeError
         If an item is not a BlockEncoding.
@@ -172,7 +172,7 @@ def build_product(  # noqa: D417
         # {0.0: 0.5, 1.0: 0.5}
 
     """
-    product = ProductBlockEncoding(block_encodings, strategy=strategy)
+    product = ProductBlockEncoding(block_encodings, method=method)
     if len(product.factors) == 1:
         return product.factors[0]
     return product

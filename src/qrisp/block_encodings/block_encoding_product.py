@@ -32,7 +32,7 @@ from qrisp.block_encodings.ancilla_layout import (
 from qrisp.block_encodings.block_encoding_base import (
     BlockEncoding,
     _ProductFactors,
-    _ProductStrategy,
+    _ProductMethod,
 )
 from qrisp.core import mcx
 from qrisp.environments import conjugate, control
@@ -53,18 +53,18 @@ class ProductBlockEncoding(BlockEncoding):
 
     Factors are stored in mathematical order. The unitary applies them in
     reverse order, so ``A @ B`` applies ``B`` before ``A``. By default, the
-    qubit-efficient strategy packs the factor ancillas into one shared
+    qubit-efficient method packs the factor ancillas into one shared
     workspace and uses a counter to separate the garbage generated at
     successive steps (the compression gadget of Low and Wiebe,
-    arXiv:1805.00675). The separate strategy retains distinct ancillas for
+    arXiv:1805.00675). The separate method retains distinct ancillas for
     every factor.
 
     Parameters
     ----------
     factors : Sequence[BlockEncoding]
         Block-encoding factors in mathematical order.
-    strategy : {"separate", "qubit_efficient"}, optional
-        Unitary implementation strategy. ``"qubit_efficient"`` (default) shares
+    method : {"separate", "qubit_efficient"}, optional
+        Unitary implementation method. ``"qubit_efficient"`` (default) shares
         a workspace with a counter, falling back to separate ancillas when
         sharing would not save qubits. ``"separate"`` keeps distinct ancillas
         per factor.
@@ -74,11 +74,11 @@ class ProductBlockEncoding(BlockEncoding):
     def __init__(
         self,
         factors: Sequence[BlockEncoding],
-        strategy: _ProductStrategy = "qubit_efficient",
+        method: _ProductMethod = "qubit_efficient",
     ) -> None:
-        """Initialize a product block encoding with the given factors and strategy."""
-        if strategy not in ("separate", "qubit_efficient"):
-            raise ValueError(f"Unknown product strategy: {strategy}")
+        """Initialize a product block encoding with the given factors and method."""
+        if method not in ("separate", "qubit_efficient"):
+            raise ValueError(f"Unknown product method: {method}")
 
         flattened_factors: list[BlockEncoding] = []
         for factor in factors:
@@ -94,12 +94,12 @@ class ProductBlockEncoding(BlockEncoding):
             raise ValueError("All product factors must have the same number of operands.")
 
         self._factors = tuple(flattened_factors)
-        self._strategy = strategy
+        self._method = method
         self.unitary = self._build_unitary()
 
     def __setattr__(self, name: str, value: Any) -> None:
         """Prevent reassignment of the authoritative factor representation."""
-        if name in {"_factors", "_strategy", "unitary"} and hasattr(self, name):
+        if name in {"_factors", "_method", "unitary"} and hasattr(self, name):
             raise AttributeError("Product representation is immutable.")
         object.__setattr__(self, name, value)
 
@@ -109,9 +109,9 @@ class ProductBlockEncoding(BlockEncoding):
         return self._factors
 
     @property
-    def strategy(self) -> _ProductStrategy:
-        """The unitary implementation strategy used by the product."""
-        return self._strategy
+    def method(self) -> _ProductMethod:
+        """The unitary implementation method used by the product."""
+        return self._method
 
     @property
     def alpha(self) -> ArrayLike:
@@ -135,7 +135,7 @@ class ProductBlockEncoding(BlockEncoding):
     def _uses_shared_workspace(self) -> bool:
         """Return whether factor ancillas are packed into a shared workspace with a counter."""
         num_factors_with_ancillas = self._num_factors_with_ancillas
-        if self.strategy != "qubit_efficient" or num_factors_with_ancillas <= 1:
+        if self.method != "qubit_efficient" or num_factors_with_ancillas <= 1:
             return False
 
         only_quantum_bools = all(
@@ -156,7 +156,7 @@ class ProductBlockEncoding(BlockEncoding):
         return [template for factor in self.factors for template in factor._anc_templates]
 
     def _build_unitary(self) -> Callable[..., None]:
-        """Build the unitary selected by the product implementation strategy."""
+        """Build the unitary selected by the product implementation method."""
         return self._build_unitary_qubit_efficient() if self._uses_shared_workspace else self._build_unitary_separate()
 
     def _build_unitary_separate(self) -> Callable[..., None]:
@@ -218,7 +218,7 @@ class ProductBlockEncoding(BlockEncoding):
 
     @property
     def num_ancs(self) -> int:
-        """Return the number of ancilla variables used by the strategy."""
+        """Return the number of ancilla variables used by the method."""
         return len(self._anc_templates)
 
     @property
@@ -233,18 +233,18 @@ class ProductBlockEncoding(BlockEncoding):
         """Return the product dagger with reversed, individually Hermitian conjugated factors."""
         return ProductBlockEncoding(
             tuple(factor.dagger() for factor in reversed(self.factors)),
-            strategy=self.strategy,
+            method=self.method,
         )
 
-    def tree_flatten(self) -> tuple[_ProductFactors, _ProductStrategy]:
+    def tree_flatten(self) -> tuple[_ProductFactors, _ProductMethod]:
         """Flatten the authoritative product factors for JAX pytree handling."""
-        return self.factors, self.strategy
+        return self.factors, self.method
 
     @classmethod
     def tree_unflatten(
         cls: type[ProductBlockEncoding],
-        aux_data: _ProductStrategy,
+        aux_data: _ProductMethod,
         children: tuple[BlockEncoding, ...],
     ) -> ProductBlockEncoding:
         """Reconstruct a product from flattened factors."""
-        return cls(children, strategy=aux_data)
+        return cls(children, method=aux_data)

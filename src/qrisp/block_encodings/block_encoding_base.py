@@ -1104,4 +1104,4 @@ class BlockEncoding:
 _LCUTerm = tuple[ArrayLike, BlockEncoding]
 _LCUTerms = tuple[_LCUTerm, ...]
 _ProductFactors = tuple[BlockEncoding, ...]
-_ProductStrategy = Literal["separate", "qubit_efficient"]
+_ProductMethod = Literal["separate", "qubit_efficient"]
