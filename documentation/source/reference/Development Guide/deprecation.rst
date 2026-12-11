@@ -65,19 +65,44 @@ This emits:
 
     'old_api' is deprecated and will be removed in v0.12. Use 'new_api' instead.
 
-``deprecated_in`` is the release that introduces the deprecation.
-:func:`~qrisp.removal_version` adds two to its minor version, so the warning
-never hardcodes the removal version. Do not derive it from the running version
-(``qrisp.__version__``): the removal version is fixed when the deprecation
-ships, and computing it at runtime would announce a different removal version
-in every subsequent release.
+``deprecated_in`` is the release that introduces the deprecation, and the
+removal version is derived from it once, when the deprecation ships:
 
-Distinct kinds of deprecations have their own helpers so the wording stays
-consistent: :func:`~qrisp.warn_renamed_argument` for a renamed argument and
-:func:`~qrisp.warn_changed_default` for a changed default (see
-:ref:`the section on changing behavior <DevGuideDeprecationChangingBehavior>`).
-Like ``warn_deprecated``, they take ``deprecated_in`` and compute the removal
-version themselves.
+.. mermaid::
+
+   flowchart TD
+       A["Feature deprecated in v0.10"]
+       A --> B["removal_version('0.10') = '0.12'<br/>fixed when the deprecation ships"]
+       B --> C["v0.11: still works<br/>v0.12: removed"]
+       A -.-> D["qrisp.__version__ at runtime"]
+       D -.-> E["on v0.11 it would claim v0.13<br/>and shift every release"]
+
+       classDef correct stroke:#2e7d32,stroke-width:2px
+       classDef avoid stroke:#c62828,stroke-width:2px,stroke-dasharray:5 5
+       class B,C correct
+       class D,E avoid
+
+The removal version is fixed historical data, not a function of the version the
+user has installed. Deriving it from ``qrisp.__version__`` would announce a
+different removal version in every subsequent release.
+
+Different kinds of deprecations use different helpers so the wording stays
+consistent. Each takes ``deprecated_in`` and computes the removal version
+itself; the examples are in :ref:`the section on changing behavior
+<DevGuideDeprecationChangingBehavior>`.
+
+.. list-table::
+   :widths: 30 70
+   :header-rows: 1
+
+   * - Kind of deprecation
+     - Helper
+   * - Deprecated feature
+     - :func:`~qrisp.warn_deprecated`
+   * - Renamed argument
+     - :func:`~qrisp.warn_renamed_argument`
+   * - Changed default
+     - :func:`~qrisp.warn_changed_default`
 
 The message should be a single, standard sentence that names:
 
@@ -107,14 +132,21 @@ migration hint instead of trying to fit it into the standard sentence (see
     :class:`DeprecationWarning`. Use the Qrisp class so that users and tests can
     filter Qrisp deprecations specifically.
 
-The helper forwards ``stacklevel`` to :func:`warnings.warn` after adding one
-frame for the helper itself. The default ``stacklevel=2`` points at the caller
-of the function that emits the warning, so raise the warning in the public
-function the user called. If you raise it inside a **helper**, the user sees a
-Qrisp line instead of their own. Add one for each extra function between the
-user and the warning helper: **a helper called by a public function usually
-needs** ``stacklevel=3``. The easiest fix is to raise the warning in the public
-function itself.
+``stacklevel`` controls which line the warning points to. Think of it as the
+number of frames Python looks up: ``1`` points inside the helper, ``2`` points
+at the function that called it, and so on.
+
+The default is ``stacklevel=2``, so the warning points at the code that called
+the public function, which is what users should see. Follow these rules:
+
+- Raise the warning in the public function the user called, and keep the default.
+- If the warning is raised in an internal helper, add one for each extra function
+  between the user and that helper. A helper called from a public function
+  usually needs ``stacklevel=3``.
+
+If the warning points at a Qrisp source line instead of the user's code, the
+value is one too low. Raising the warning in the public function avoids the
+problem entirely.
 
 Warn once per call
 ------------------
@@ -234,7 +266,9 @@ and the promised removal version.
 **Removal.** When the feature is actually removed, add a second changelog
 entry in the same release section. This tells users that the removal has
 happened and points at the migration path. Do not silently drop the old entry
-from the changelog.
+from the changelog. Also delete the deprecation warning, the ``pytest.warns``
+test added for it, and any other tests that only exercise the removed feature,
+so the suite does not keep testing code that no longer exists.
 
 Testing the warning
 -------------------
@@ -311,6 +345,9 @@ Before opening a pull request that deprecates something:
   deprecated in 0.10). Link this issue in the deprecation's pull request and
   changelog entry so the removal is not forgotten.
 - The removal is scheduled for two releases after the deprecation.
+- When the feature is removed, delete its tests as well: the ``pytest.warns``
+  test for the deprecation and any other tests that only exercise the removed
+  feature.
 
 Deprecation helper API
 ----------------------

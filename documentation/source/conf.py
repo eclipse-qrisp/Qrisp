@@ -78,8 +78,14 @@ extensions = [
     "sphinx_copybutton",
     "sphinx_design",
     "sphinx_thebe",
+    "sphinxcontrib.mermaid",
     "tutorial_authors",
 ]
+
+# Mermaid renders client-side; these themes are chosen to stay readable in both
+# the light and dark versions of the documentation.
+mermaid_light_theme = "neutral"
+mermaid_dark_theme = "dark"
 
 # Configure sphinx-copybutton to only copy input lines (with >>> prompts) and strip the prompts
 copybutton_prompt_text = r">>> |\.\.\. "
