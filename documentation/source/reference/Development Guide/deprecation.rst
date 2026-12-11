@@ -72,6 +72,13 @@ never hardcodes the removal version. Do not derive it from the running version
 ships, and computing it at runtime would announce a different removal version
 in every subsequent release.
 
+Distinct kinds of deprecations have their own helpers so the wording stays
+consistent: :func:`~qrisp.warn_renamed_argument` for a renamed argument and
+:func:`~qrisp.warn_changed_default` for a changed default (see
+:ref:`the section on changing behavior <DevGuideDeprecationChangingBehavior>`).
+Like ``warn_deprecated``, they take ``deprecated_in`` and compute the removal
+version themselves.
+
 The message should be a single, standard sentence that names:
 
 - the old feature,
@@ -105,7 +112,7 @@ frame for the helper itself. The default ``stacklevel=2`` points at the caller
 of the function that emits the warning, so raise the warning in the public
 function the user called. If you raise it inside a **helper**, the user sees a
 Qrisp line instead of their own. Add one for each extra function between the
-user and ``warn_deprecated``: **a helper called by a public function usually
+user and the warning helper: **a helper called by a public function usually
 needs** ``stacklevel=3``. The easiest fix is to raise the warning in the public
 function itself.
 
@@ -116,6 +123,8 @@ If a deprecated function calls another deprecated function, the user gets two
 warnings for a single call. That is noisy and makes tests harder to write. Warn
 only at the public entry point, and let the internal steps call private
 functions that do not warn.
+
+.. _DevGuideDeprecationChangingBehavior:
 
 Changing behavior
 -----------------
@@ -137,11 +146,20 @@ that no caller can pass by accident:
 
     _NO_VALUE = object()  # means "the caller did not pass this argument"
 
+    _OLD_DEFAULT = 0.01
+    _NEW_DEFAULT = 0.001
+    _DEPRECATED_IN = "0.10"
+
 ``object()`` creates a new object that is equal only to itself, so
 ``atol is _NO_VALUE`` is true only when the caller left ``atol`` out. Any value
 the caller passes, even ``None``, is a different object. Because the signature
 now shows the placeholder instead of the real default, state the real default
 in the docstring.
+
+Keep the values in named constants and let the type-specific warning helpers
+build the message. The helpers take ``deprecated_in`` and compute the removal
+version from it, so the examples below never repeat the version or the numbers
+by hand.
 
 **Renamed argument.** Suppose ``precision`` is renamed to ``atol`` and the
 default stays ``0.01``. Warn whenever ``precision`` is passed, and reject calls
@@ -153,38 +171,31 @@ that pass both names:
         if precision is not _NO_VALUE:
             if atol is not _NO_VALUE:
                 raise ValueError("Pass only one of 'precision' or 'atol'.")
-            warnings.warn(
-                "'precision' is deprecated and will be removed in v0.12. "
-                "Use 'atol' instead.",
-                QrispDeprecationWarning,
-                stacklevel=2,
-            )
+            warn_renamed_argument("precision", "atol", deprecated_in=_DEPRECATED_IN)
             atol = precision
         if atol is _NO_VALUE:
-            atol = 0.01  # the real default
+            atol = _OLD_DEFAULT  # the real default
         ...
 
-**Changed default.** Suppose the default of ``atol`` changes from ``0.01`` to
-``0.001``. You cannot just write ``def run(atol=0.001)``, because everyone who
-calls ``run()`` would silently get the new value. Keep the old default for now
-and warn when ``atol`` is left out:
+**Changed default.** Suppose the default of ``atol`` changes from
+``_OLD_DEFAULT`` to ``_NEW_DEFAULT``. You cannot just write
+``def run(atol=_NEW_DEFAULT)``, because everyone who calls ``run()`` would
+silently get the new value. Keep the old default for now and warn when ``atol``
+is left out:
 
 .. code-block:: python
 
     def run(atol=_NO_VALUE):
         if atol is _NO_VALUE:
-            warnings.warn(
-                "The default of 'atol' will change from 0.01 to 0.001 in v0.12. "
-                "Pass atol=0.01 to keep the current behavior.",
-                QrispDeprecationWarning,
-                stacklevel=2,
+            warn_changed_default(
+                "atol", _OLD_DEFAULT, _NEW_DEFAULT, deprecated_in=_DEPRECATED_IN
             )
-            atol = 0.01  # old default, kept until v0.12
+            atol = _OLD_DEFAULT  # old default, kept until the removal release
         ...
 
 **After the cycle**, delete the placeholder and the warning, and write the
-final signature directly: ``def run(atol=0.01)`` for the renamed argument,
-``def run(atol=0.001)`` for the changed default.
+final signature directly: ``def run(atol=_OLD_DEFAULT)`` for the renamed
+argument, ``def run(atol=_NEW_DEFAULT)`` for the changed default.
 
 Documentation
 -------------
@@ -304,11 +315,15 @@ Before opening a pull request that deprecates something:
 Deprecation helper API
 ----------------------
 
-Both helpers are public and can be imported directly from :mod:`qrisp`.
+The helpers are public and can be imported directly from :mod:`qrisp`.
 
 .. currentmodule:: qrisp
 
 .. autofunction:: warn_deprecated
+
+.. autofunction:: warn_renamed_argument
+
+.. autofunction:: warn_changed_default
 
 .. autofunction:: removal_version
 

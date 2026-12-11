@@ -23,52 +23,80 @@ import pytest
 from qrisp.misc.exceptions import (
     QrispDeprecationWarning,
     removal_version,
+    warn_changed_default,
     warn_deprecated,
+    warn_renamed_argument,
 )
 
 
 @pytest.mark.parametrize(
-    ("deprecated_in", "expected"),
-    [("0.10", "0.12"), ("0.9", "0.11"), ("1.0", "1.2"), ("0.9.10", "0.11")],
+    ("deprecated_in", "offset", "expected"),
+    [
+        ("0.10", 2, "0.12"),
+        ("0.9", 2, "0.11"),
+        ("1.0", 2, "1.2"),
+        ("0.9.10", 2, "0.11"),
+        ("0.10", 3, "0.13"),
+    ],
 )
-def test_removal_version_defaults_to_two_minor_releases(deprecated_in, expected):
-    """A feature is removed two minor releases after it is deprecated."""
-    assert removal_version(deprecated_in) == expected
+def test_removal_version(deprecated_in, offset, expected):
+    """The removal version is computed from the deprecation version and offset."""
+    assert removal_version(deprecated_in, offset=offset) == expected
 
 
-def test_removal_version_honors_offset():
-    """The offset can be overridden for special cases."""
-    assert removal_version("0.10", offset=3) == "0.13"
+@pytest.mark.parametrize(
+    ("kwargs", "pattern"),
+    [
+        (
+            {"replacement": "new_api"},
+            r"'old_api' is deprecated and will be removed in v0\.12\. "
+            r"Use 'new_api' instead\.",
+        ),
+        (
+            {"detail": "No replacement yet."},
+            r"'old_api' is deprecated and will be removed in v0\.12\. "
+            r"No replacement yet\.",
+        ),
+    ],
+)
+def test_warn_deprecated_message(kwargs, pattern):
+    """The helper emits the standard sentence and appends optional details."""
+    with pytest.warns(QrispDeprecationWarning, match=pattern):
+        warn_deprecated("old_api", deprecated_in="0.10", **kwargs)
 
 
-def _deprecated_call():
+@pytest.mark.parametrize(
+    ("helper", "args", "pattern"),
+    [
+        (
+            warn_renamed_argument,
+            ("precision", "atol"),
+            r"The 'precision' argument is deprecated and will be removed in "
+            r"v0\.12\. Use 'atol' instead\.",
+        ),
+        (
+            warn_changed_default,
+            ("atol", 0.01, 0.001),
+            r"The default of 'atol' will change from 0\.01 to 0\.001 in v0\.12\. "
+            r"Pass atol=0\.01 to keep the current behavior\.",
+        ),
+    ],
+)
+def test_warn_type_specific_helpers(helper, args, pattern):
+    """The argument helpers generate the message for their deprecation type."""
+    with pytest.warns(QrispDeprecationWarning, match=pattern):
+        helper(*args, deprecated_in="0.10")
+
+
+def _emit_deprecation():
     warn_deprecated("old_api", "new_api", deprecated_in="0.10")
-
-
-def test_warn_deprecated_standard_message():
-    """The helper emits the standard old/replacement/removal sentence."""
-    with pytest.warns(
-        QrispDeprecationWarning,
-        match=r"'old_api' is deprecated and will be removed in v0\.12\. "
-        r"Use 'new_api' instead\.",
-    ):
-        _deprecated_call()
-
-
-def test_warn_deprecated_without_replacement_uses_detail():
-    """A deprecation without a replacement appends the detail text."""
-    with pytest.warns(
-        QrispDeprecationWarning,
-        match=r"'old_api' .* v0\.12\. No replacement yet\.",
-    ):
-        warn_deprecated("old_api", deprecated_in="0.10", detail="No replacement yet.")
 
 
 def test_warn_deprecated_stacklevel_points_at_caller():
     """The helper adds its own frame so the default points at the caller."""
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        _deprecated_call()
+        _emit_deprecation()
 
     assert len(caught) == 1
     assert caught[0].filename == __file__
