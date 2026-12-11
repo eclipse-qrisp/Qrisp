@@ -45,6 +45,7 @@ def reflection(
     kwargs: dict[str, Any] | None = None,
     phase: FloatLike = np.pi,
     reflection_indices: list[int] | None = None,
+    method: str = "auto",
 ):
     r"""Applies a reflection around a state $\ket{\psi}$ of (multiple) QuantumVariables, i.e., applies the operator
 
@@ -74,6 +75,10 @@ def reflection(
         Indices correspond to the flattened ``qargs``, e.g., if ``qargs = QuantumArray(QuantumFloat(3), (6,))``,
         ``reflection_indices=[0,1,2,3]`` corresponds to the first four variables in the array.
         By default, the reflection is performed with respect to all variables in ``qargs``.
+    method : str, optional
+        The method for the multi-controlled phase gate, passed to
+        `mcp` (e.g. `"khattar"`). The default is ``"auto"`` which picks ``"gray"`` for any qubit count less than 4 and ``"balauca"``
+        otherwise.
 
     Examples
     --------
@@ -204,7 +209,7 @@ def reflection(
             x(qubits[-1])
 
         with control(phase != np.pi):
-            mcp(phase, qubits, ctrl_state=0)
+            mcp(phase, qubits, ctrl_state=0, method=method)
 
     if state_function is not None:
 
@@ -217,4 +222,5 @@ def reflection(
     else:
         inner_reflection(qubits, phase)
 
-    gphase(np.pi, qargs[0][0])
+    # One qubit only: gphase broadcasts over a QuantumVariable, which would apply the phase once per qubit
+    gphase(np.pi, flattened_qargs[0][0])

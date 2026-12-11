@@ -50,6 +50,7 @@ for i in [
     "quantum_counting",
     "vqe",
     "qite",
+    "qcgd",
     "qmci",
     "cks",
     "lanczos",
