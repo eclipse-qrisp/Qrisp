@@ -41,16 +41,15 @@ change and must be agreed with the maintainers first (see
 Emitting the warning
 --------------------
 
-Use Python's :mod:`warnings` module with Qrisp's own warning class,
-:class:`QrispDeprecationWarning <qrisp.misc.exceptions.QrispDeprecationWarning>`.
-Pass ``stacklevel=2`` so the warning points at the caller's code rather than at
-the Qrisp source file:
+Use Qrisp's deprecation helper,
+:func:`warn_deprecated <qrisp.misc.exceptions.warn_deprecated>`. It emits a
+:class:`QrispDeprecationWarning <qrisp.misc.exceptions.QrispDeprecationWarning>`
+with the standard wording and computes the removal version, which is two minor
+releases after the version that deprecates the feature:
 
 .. code-block:: python
 
-    import warnings
-
-    from qrisp.misc.exceptions import QrispDeprecationWarning
+    from qrisp.misc.exceptions import warn_deprecated
 
 
     def new_api(...):
@@ -58,13 +57,21 @@ the Qrisp source file:
 
 
     def old_api(...):
-        warnings.warn(
-            "'old_api' is deprecated and will be removed in v0.12. "
-            "Use 'new_api' instead.",
-            QrispDeprecationWarning,
-            stacklevel=2,
-        )
+        warn_deprecated("old_api", "new_api", deprecated_in="0.10")
         return new_api(...)
+
+This emits:
+
+.. code-block:: text
+
+    'old_api' is deprecated and will be removed in v0.12. Use 'new_api' instead.
+
+``deprecated_in`` is the release that introduces the deprecation.
+:func:`removal_version <qrisp.misc.exceptions.removal_version>` adds two to its
+minor version, so the warning never hardcodes the removal version. Do not derive
+it from the running version (``qrisp.__version__``): the removal version is
+fixed when the deprecation ships, and computing it at runtime would announce a
+different removal version in every subsequent release.
 
 The message should be a single, standard sentence that names:
 
@@ -72,11 +79,20 @@ The message should be a single, standard sentence that names:
 - the replacement,
 - the version in which the old feature will be removed.
 
-Write the removal version explicitly (``v0.12``), not vaguely (``a future
-release``), so users and maintainers both know when the removal is due. If the
-replacement is not a one-to-one rename, briefly explain the migration in the
-docstring instead of trying to fit it into the warning (see
-:ref:`the docstring guidance <DevGuideDeprecationDocstring>`).
+If the replacement is not a one-to-one rename, pass ``detail`` with a brief
+migration hint instead of trying to fit it into the standard sentence (see
+:ref:`the docstring guidance <DevGuideDeprecationDocstring>`):
+
+.. code-block:: python
+
+    warn_deprecated(
+        "The QCLA adder (qcla)",
+        deprecated_in="0.10",
+        detail=(
+            "Removing it is part of the plan to introduce a new quantum adder "
+            "interface."
+        ),
+    )
 
 .. note::
 
@@ -85,11 +101,12 @@ docstring instead of trying to fit it into the warning (see
     :class:`DeprecationWarning`. Use the Qrisp class so that users and tests can
     filter Qrisp deprecations specifically.
 
-The example uses ``stacklevel=2`` because the warning is raised in the function
-the user called, so Python points the warning at the caller's line. If you raise
-the warning inside a **helper**, the count starts at the **helper**, and the user
-sees a Qrisp line instead of their own. Add one for each extra function between
-the user and ``warnings.warn``. **A helper called by a public function usually
+The helper forwards ``stacklevel`` to :func:`warnings.warn` after adding one
+frame for the helper itself. The default ``stacklevel=2`` points at the caller
+of the function that emits the warning, so raise the warning in the public
+function the user called. If you raise it inside a **helper**, the user sees a
+Qrisp line instead of their own. Add one for each extra function between the
+user and ``warn_deprecated``: **a helper called by a public function usually
 needs** ``stacklevel=3``. The easiest fix is to raise the warning in the public
 function itself.
 
