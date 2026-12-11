@@ -57,6 +57,9 @@ def build_from_array(cls: type[BlockEncoding], A: MatrixType) -> BlockEncoding:
       Pauli unitary so that the LCU uses real non-negative weights $|\alpha_i|$.
     - If $A$ is Hermitian (all Pauli coefficients are real up to numerical precision), the resulting
       :class:`BlockEncoding` has ``is_hermitian=True``; otherwise ``is_hermitian=False``.
+    - For non-Hermitian $A$, transformations based on qubitization (such as :meth:`~BlockEncoding.poly` and
+      :meth:`~BlockEncoding.sim`) act on the Hermitian part $(A + A^{\dagger})/2$ with an additional ancilla and
+      larger normalization $\alpha$; pass ``0.5 * (A + A.conj().T)`` explicitly if only the Hermitian part is needed.
     - **Normalization**: The block-encoding normalization factor is $\alpha = \sum_i |\alpha_i|$.
 
     Examples
