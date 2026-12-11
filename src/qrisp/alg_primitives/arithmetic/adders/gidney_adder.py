@@ -38,7 +38,7 @@ if TYPE_CHECKING:  # noqa
         BigInteger,
     )  # noqa
 from qrisp.circuit import Qubit
-from qrisp.core import QuantumVariable, cx, mcx, x
+from qrisp.core import QuantumVariable, cx, cz, mcx, s_dg, t, t_dg, x
 from qrisp.environments import control, custom_control
 from qrisp.jasp import DynamicQubitArray, check_for_tracing_mode, jlen, jrange
 from qrisp.qtypes import QuantumBool
@@ -127,6 +127,39 @@ def _apply_x_bit(target, ctrl=None):
         cx(ctrl, target)
     else:
         x(target)
+
+
+def _gidney_write_anc(ctrl, a, b, anc):
+    """Apply ``b ^= ctrl & a`` with Gidney's logical AND on a supplied clean ancilla.
+
+    The logical AND is only exact for a target in ``|0>``.  Computing it into
+    the clean ancilla, copying the result onto ``b`` with a CNOT and uncomputing
+    the ancilla (T-count 0 with ``gidney_inv``) is exact for any state of ``b``.
+    """
+    mcx([ctrl, a], anc, method="gidney")
+    cx(anc, b)
+    mcx([ctrl, a], anc, method="gidney_inv")
+
+
+def _gidney_write_dirty(ctrl, a, b):
+    """Apply ``b ^= ctrl & a`` with Gidney's logical AND directly on ``b``.
+
+    On a target that can be in ``|1>`` the logical AND is the ideal Toffoli
+    times a relative phase.  The extra Clifford/``S`` correction removes that
+    phase, so this is exact without requiring an extra ancilla.
+    """
+    from qrisp.alg_primitives.mcx_algs.gidney import gidney_mcx_impl
+
+    gidney_mcx_impl(ctrl, a, b)
+    # CS(ctrl, a) = phase i when both controls are 1.
+    t(ctrl)
+    t(a)
+    cx(ctrl, a)
+    t_dg(a)
+    cx(ctrl, a)
+    s_dg(b)
+    cz(ctrl, b)
+    cz(a, b)
 
 
 def _apply_classical_carry_chain(gidney_anc, b_qbs, n, a_int, ctrl):
@@ -271,9 +304,16 @@ def _apply_quantum_carry_chain(gidney_anc, a_qbs, b_qbs, n, c_in_qb, c_out_qb, c
     # MSB carry-out and sum.
     # The carry from position n-2 toggles b_qbs[n-1].
     if ctrl is not None:
-        mcx([ctrl, gidney_anc[n - 2]], b_qbs[n - 1], method="gidney")
         if c_out_qb is None:
-            mcx([ctrl, a_qbs[n - 1]], b_qbs[n - 1], method="gidney")
+            # Fold the carry into a[n-1] so one exact Toffoli replaces the two
+            # logical ANDs, then restore a[n-1].  This is exact on the dirty
+            # b[n-1] and costs 7 T instead of 2 * 4 T.
+            cx(gidney_anc[n - 2], a_qbs[n - 1])
+            _gidney_write_dirty(ctrl, a_qbs[n - 1], b_qbs[n - 1])
+            cx(gidney_anc[n - 2], a_qbs[n - 1])
+        else:
+            # b_qbs[n-1] is the clean carry-out qubit, so the logical AND is exact.
+            mcx([ctrl, gidney_anc[n - 2]], b_qbs[n - 1], method="gidney")
     # When c_out_qb is None:  b_qbs[n-1] is b's MSB
     #   — both the carry and a_qbs[n-1] contribute (full b += a).
     # When c_out_qb is not None:  c_out_qb was appended to b_qbs,
@@ -292,9 +332,9 @@ def _apply_quantum_carry_chain(gidney_anc, a_qbs, b_qbs, n, c_in_qb, c_out_qb, c
         cx(gidney_anc[i - 1], gidney_anc[i])
         mcx([a_qbs[i], b_qbs[i]], gidney_anc[i], method="gidney_inv")
         if ctrl is not None:
-            # ctrl is already in the qubit list, so CustomControlEnvironment
-            # takes the targeting_control=True path (no double-add).
-            mcx([ctrl, a_qbs[i]], b_qbs[i], method="gidney")
+            # gidney_anc[i] was just uncomputed to |0>, so reuse it here
+            # instead of allocating a fresh ancilla.
+            _gidney_write_anc(ctrl, a_qbs[i], b_qbs[i], gidney_anc[i])
             cx(gidney_anc[i - 1], a_qbs[i])
             cx(gidney_anc[i - 1], b_qbs[i])
         else:
@@ -488,7 +528,7 @@ def gidney_adder(
     if c_in_qb is not None:
         with control(n <= 1):
             if ctrl is not None:
-                mcx([ctrl, c_in_qb], b_qbs[0], method="gidney")
+                _gidney_write_dirty(ctrl, c_in_qb, b_qbs[0])
             else:
                 cx(c_in_qb, b_qbs[0])
 
@@ -496,14 +536,18 @@ def gidney_adder(
     with control(n > 1):
         gidney_anc = QuantumVariable(n - 1, name="gidney_anc*")
         _apply_quantum_carry_chain(gidney_anc, a_qbs, b_qbs, n, c_in_qb, c_out_qb, ctrl)
+        # Final LSB sum: b[0] ^= a[0].  gidney_anc[0] is clean again after
+        # the carry-chain cleanup, so reuse it instead of a fresh ancilla.
+        if ctrl is not None:
+            _gidney_write_anc(ctrl, a_qbs[0], b_qbs[0], gidney_anc[0])
+        else:
+            cx(a_qbs[0], b_qbs[0])
         gidney_anc.delete()
 
-    # Final LSB sum: b[0] ^= a[0].
-    # The carry chain handles positions 1 .. n-1; the least-significant
-    # bit is the only remaining XOR not yet performed.
-    if ctrl is not None:
-        mcx([ctrl, a_qbs[0]], b_qbs[0], method="gidney")
-    else:
-        cx(a_qbs[0], b_qbs[0])
+    with control(n <= 1):
+        if ctrl is not None:
+            _gidney_write_dirty(ctrl, a_qbs[0], b_qbs[0])
+        else:
+            cx(a_qbs[0], b_qbs[0])
 
     a_ext.delete()
