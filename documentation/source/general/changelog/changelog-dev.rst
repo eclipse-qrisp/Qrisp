@@ -22,7 +22,8 @@ New Features
   the entire history of search directions, generalising DB-QITE
   (:func:`~qrisp.qite.QITE`). Setting all memory angles to zero recovers DB-QITE.
   The implementation currently supports static mode only
-  (`arXiv:2610.21782 <https://arxiv.org/abs/2610.21782>`_).
+  (`arXiv:2610.21782 <https://arxiv.org/abs/2610.21782>`_,
+  `PR #1091 <https://github.com/eclipse-qrisp/Qrisp/pull/1091>`_).
 
 - **Pytree-aware return signatures for** ``sample()`` **and**
   ``expectation_value()``
@@ -265,7 +266,8 @@ Other New Features
 
 - :func:`~qrisp.reflection` now accepts a ``method`` keyword argument that is
   passed to the multi-controlled phase gate (e.g. ``method="khattar"``). The
-  default ``"auto"`` keeps the previous behaviour.
+  default ``"auto"`` keeps the previous behaviour
+  (`PR #1091 <https://github.com/eclipse-qrisp/Qrisp/pull/1091>`_).
 
 - Added an ``RYYGate`` for Ising-YY couplings to accompany the existing ``RXXGate``
   and ``RZZGate``
