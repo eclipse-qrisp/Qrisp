@@ -60,11 +60,11 @@ def test_operators_LCU():
 def test_operators_lcu_decomposition():
     """Verify QubitOperator.lcu_decomposition() for Hermitian and non-Hermitian operators."""
     op = (1 + 2j) * X(0) * X(1) - 1j * Z(0) * Z(1)
-    decomp = op.lcu_decomposition()
-    assert decomp.is_hermitian is False
-    assert (A(0) + C(0)).lcu_decomposition().is_hermitian is True
-    assert (A(0) - 0.5j * Y(0)).lcu_decomposition().is_hermitian is True
-    assert A(0).lcu_decomposition().is_hermitian is False
+    _, _, is_hermitian = op.lcu_decomposition()
+    assert is_hermitian is False
+    assert (A(0) + C(0)).lcu_decomposition()[2] is True
+    assert (A(0) - 0.5j * Y(0)).lcu_decomposition()[2] is True
+    assert A(0).lcu_decomposition()[2] is False
 
     @terminal_sampling
     def main():
@@ -109,7 +109,7 @@ def test_operators_lcu_decomposition_relative_tolerance():
     H = 0.5 * (M + M.conj().T)
 
     op_herm = QubitOperator.from_matrix(1e6 * H)
-    assert op_herm.lcu_decomposition().is_hermitian is True
+    assert op_herm.lcu_decomposition()[2] is True
 
     op_non_herm = QubitOperator.from_matrix(1e6 * (H + 1e-8j * H))
-    assert op_non_herm.lcu_decomposition().is_hermitian is False
+    assert op_non_herm.lcu_decomposition()[2] is False

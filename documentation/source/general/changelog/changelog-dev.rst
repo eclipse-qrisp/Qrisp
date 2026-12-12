@@ -769,7 +769,7 @@ Compatibility
 * :meth:`QubitOperator.unitaries <qrisp.operators.qubit.QubitOperator.unitaries>`
   is deprecated (emits ``QrispDeprecationWarning``) in favor of
   :meth:`QubitOperator.lcu_decomposition <qrisp.operators.qubit.QubitOperator.lcu_decomposition>`,
-  which returns ``LCUDecomposition(coeffs, unitaries, is_hermitian)`` without
+  which returns ``(coeffs, unitaries, is_hermitian)`` without
   hermitizing. Note the swapped return order compared to ``unitaries()``, which
   returned ``(unitaries, coeffs)``
   (`PR #1047 <https://github.com/eclipse-qrisp/Qrisp/pull/1047>`_).

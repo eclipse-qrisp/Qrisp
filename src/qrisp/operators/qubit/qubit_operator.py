@@ -21,7 +21,7 @@ from __future__ import annotations
 import warnings
 from collections.abc import Callable
 from itertools import product
-from typing import TYPE_CHECKING, Any, Literal, NamedTuple
+from typing import TYPE_CHECKING, Any, Literal
 
 import jax
 import jax.numpy as jnp
@@ -65,15 +65,6 @@ threshold = 1e-9
 # Relative tolerance (scaled by the largest |coefficient|) for treating imaginary parts of
 # Pauli coefficients as zero in lcu_decomposition().
 _TOLERANCE = 1e-10
-
-
-class LCUDecomposition(NamedTuple):
-    """Result of decomposing an operator into a Linear Combination of Unitaries (LCU)."""
-
-    coeffs: npt.NDArray[np.floating[Any]]
-    unitaries: list[Callable[..., Any]]
-    is_hermitian: bool
-
 
 #
 # QubitOperator
@@ -2368,7 +2359,7 @@ class QubitOperator(Hamiltonian):
     # LCU
     #
 
-    def lcu_decomposition(self) -> LCUDecomposition:
+    def lcu_decomposition(self) -> tuple[npt.NDArray[np.floating[Any]], list[Callable[..., Any]], bool]:
         r"""Decomposes the operator into a Linear Combination of Unitaries (LCU).
 
         The Pauli representation reads
@@ -2384,14 +2375,14 @@ class QubitOperator(Hamiltonian):
 
         Returns
         -------
-        LCUDecomposition
-            A named tuple ``(coeffs, unitaries, is_hermitian)`` where:
-
-            * ``coeffs`` (:class:`numpy.ndarray`): Real nonnegative coefficients $|\alpha_i|$.
-            * ``unitaries`` (``list[Callable]``): Callables applying each phased Pauli unitary
-              $e^{i \theta_i} P_i$ to a :ref:`QuantumVariable`.
-            * ``is_hermitian`` (``bool``): ``True`` if every emitted unitary is Hermitian
-              (all Pauli coefficients are real up to numerical precision), ``False`` otherwise.
+        coeffs : numpy.ndarray
+            Real nonnegative coefficients $|\alpha_i|$.
+        unitaries : list[Callable]
+            Callables applying each phased Pauli unitary $e^{i \theta_i} P_i$ to a
+            :ref:`QuantumVariable`.
+        is_hermitian : bool
+            ``True`` if every emitted unitary is Hermitian (all Pauli coefficients are real up to
+            numerical precision), ``False`` otherwise.
 
         Examples
         --------
@@ -2419,11 +2410,7 @@ class QubitOperator(Hamiltonian):
                 unitaries.append(term.unitary(phase=float(np.angle(c))))
                 coefficients.append(abs(c))
 
-        return LCUDecomposition(
-            coeffs=np.array(coefficients, dtype=float),
-            unitaries=unitaries,
-            is_hermitian=is_hermitian,
-        )
+        return np.array(coefficients, dtype=float), unitaries, is_hermitian
 
     def unitaries(self):
         r"""Returns unitiaries and coefficients for the Pauli representation of the operator.
