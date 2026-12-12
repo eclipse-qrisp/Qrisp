@@ -133,6 +133,38 @@ def test_block_encoding_from_array(matrix, expected_hermitian):
     _assert_block_encoding_matches_matrix(B, dense, b)
 
 
+def test_block_encoding_from_array_hermitian_exact():
+    """Exact sampling regression check for a Hermitian BlockEncoding.from_array."""
+    M = np.array([[0, 1, 0, 1], [1, 0, 0, 0], [0, 0, 1, 0], [1, 0, 0, 0]])
+    B = BlockEncoding.from_array(M)
+
+    @terminal_sampling
+    def main():
+        return B.apply_rus(lambda: QuantumFloat(2))()
+
+    assert main() == {1.0: 0.5, 3.0: 0.5}
+
+
+def test_block_encoding_from_array_large_scale_hermitian():
+    """Verify relative tolerance detects large-scale Hermitian arrays as Hermitian."""
+    rng = np.random.default_rng(0)
+    M = rng.standard_normal((16, 16)) + 1j * rng.standard_normal((16, 16))
+    H = 0.5 * (M + M.conj().T)
+
+    assert BlockEncoding.from_array(1e6 * H).is_hermitian is True
+    assert BlockEncoding.from_array(1e6 * (H + 1e-8j * H)).is_hermitian is False
+
+
+def test_block_encoding_from_array_single_term_phase():
+    """Verify the absorbed phase of a 0-ancilla single-Pauli array encoding via relative interference."""
+    M1 = np.array([[0, 1j, 0, 0], [1j, 0, 0, 0], [0, 0, 0, -1j], [0, 0, -1j, 0]], dtype=complex)
+    M2 = np.diag([1.0, -1.0, 1.0, -1.0])
+    BE = BlockEncoding.from_array(M1) + BlockEncoding.from_array(M2)
+
+    b = np.array([1.0, 0.5, -0.5, 1.0])
+    _assert_block_encoding_matches_matrix(BE, M1 + M2, b)
+
+
 def test_block_encoding_from_array_dagger():
     """Verify dagger() of a non-Hermitian BlockEncoding.from_array encodes the conjugate transpose."""
     M = np.array(
@@ -202,6 +234,28 @@ def test_block_encoding_from_operator(operator, expected_hermitian):
     M = _operator_to_le_matrix(operator, num_qubits=2)
     b = np.array([1.0, 0.5, -0.5, 1.0])
     _assert_block_encoding_matches_matrix(B, M, b)
+
+
+def test_block_encoding_from_operator_hermitian_exact():
+    """Exact sampling regression check for a Hermitian BlockEncoding.from_operator."""
+    H = X(0) * X(1) + 0.2 * Y(0) * Y(1)
+    B = BlockEncoding.from_operator(H)
+
+    @terminal_sampling
+    def main():
+        return B.apply_rus(lambda: QuantumFloat(2))()
+
+    assert main() == {3.0: 1.0}
+
+
+def test_block_encoding_from_operator_single_term_phase():
+    """Verify the absorbed phase of a 0-ancilla single-term operator encoding via relative interference."""
+    op = (1 + 1j) * X(0) * Z(1)
+    BE = BlockEncoding.from_operator(op) + BlockEncoding.from_operator(Z(0))
+
+    M = _operator_to_le_matrix(op + Z(0), num_qubits=2)
+    b = np.array([1.0, 0.5, -0.5, 1.0])
+    _assert_block_encoding_matches_matrix(BE, M, b)
 
 
 def test_block_encoding_from_operator_dagger():

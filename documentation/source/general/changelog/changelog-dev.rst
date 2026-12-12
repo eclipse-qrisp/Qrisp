@@ -770,26 +770,35 @@ Compatibility
   also be imported from ``qrisp.circuit.standard_operations``
   (`PR #949 <https://github.com/eclipse-qrisp/Qrisp/pull/949>`_).
 
-* :meth:`QubitOperator.unitaries <qrisp.operators.qubit.QubitOperator.unitaries>`,
-  :meth:`BlockEncoding.from_array <qrisp.block_encodings.BlockEncoding.from_array>`,
-  and :meth:`BlockEncoding.from_operator <qrisp.block_encodings.BlockEncoding.from_operator>`
-  no longer implicitly hermitize non-Hermitian inputs to $(O + O^{\dagger})/2$
-  (or $(A + A^{\dagger})/2$). They now decompose and block-encode the given
-  operator or array directly, absorbing complex coefficient phases into the
-  Pauli unitaries while keeping real nonnegative LCU weights.
-  ``BlockEncoding.from_array`` and ``BlockEncoding.from_operator`` set
-  ``is_hermitian=True`` only when the input is Hermitian (all Pauli
-  coefficients real up to numerical precision) and ``is_hermitian=False``
-  otherwise. Hermitian inputs are unaffected; callers that want the Hermitian
-  part of a non-Hermitian input should pass ``O.hermitize()`` or
-  ``0.5 * (A + A.conj().T)`` explicitly.
-
 * The QCLA adder (``qcla``, ``cq_qcla`` and ``qq_qcla``) is deprecated and will
   be removed in Qrisp v0.12. Calling any of these still works but emits a
   ``QrispDeprecationWarning``. Removing it is part of the plan to introduce a
   new quantum adder interface that will provide a single, unified way to select
   an in-place adder
   (`PR #1028 <https://github.com/eclipse-qrisp/Qrisp/pull/1028>`_).
+
+* :meth:`BlockEncoding.from_array <qrisp.block_encodings.BlockEncoding.from_array>`
+  and :meth:`BlockEncoding.from_operator <qrisp.block_encodings.BlockEncoding.from_operator>`
+  no longer implicitly hermitize non-Hermitian inputs. They now encode the given
+  array or operator directly via
+  :meth:`QubitOperator.lcu_decomposition <qrisp.operators.qubit.QubitOperator.lcu_decomposition>`,
+  setting ``is_hermitian=False`` for non-Hermitian inputs. Hermitian inputs are
+  unaffected. For non-Hermitian inputs, ``.inv()`` now inverts the operator
+  itself (rather than its Hermitian part), while qubitization-based
+  transformations (``.sim()``, ``.poly()``) still act on the Hermitian part
+  $(A + A^{\dagger})/2$ but with a larger normalization $\alpha$, an extra
+  ancilla, and lower accuracy at fixed truncation order; pass
+  ``0.5 * (A + A.conj().T)`` or ``O.hermitize()`` explicitly if the Hermitian
+  part is desired
+  (`PR #1047 <https://github.com/eclipse-qrisp/Qrisp/pull/1047>`_).
+
+* :meth:`QubitOperator.unitaries <qrisp.operators.qubit.QubitOperator.unitaries>`
+  is deprecated (emits ``QrispDeprecationWarning``) in favor of
+  :meth:`QubitOperator.lcu_decomposition <qrisp.operators.qubit.QubitOperator.lcu_decomposition>`,
+  which returns ``(coeffs, unitaries, is_hermitian)`` without
+  hermitizing. Note the swapped return order compared to ``unitaries()``, which
+  returned ``(unitaries, coeffs)``
+  (`PR #1047 <https://github.com/eclipse-qrisp/Qrisp/pull/1047>`_).
 
 .. Add compatibility notes above this line
 
