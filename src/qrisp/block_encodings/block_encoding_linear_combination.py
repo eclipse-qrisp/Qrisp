@@ -99,42 +99,35 @@ def _make_lcu_branch(
 class LinearCombinationBlockEncoding(BlockEncoding):
     r"""Internal block encoding of a linear combination (via ``+``, ``-``, ``*``, or ``linear_combination``).
 
-    Each term is a ``(coefficient, block_encoding)`` pair. If the child
-    block-encoding represents $A_i / \alpha_i$, the combined LCU uses
-    ``coefficient * child.alpha`` as the coefficient of its child unitary.
-    The resulting normalization is therefore
-    ``sum(abs(coefficient * child.alpha))``.
-
-    The child ancillas are packed into one shared workspace after one
-    selector variable. The workspace is sized to the largest child layout,
-    and each selected branch reconstructs its typed ancillas as views into
-    that workspace. Since the selector chooses exactly one child unitary,
-    nested sums are lowered to one preparation/select/preparation sequence.
-    The terms are retained as the immutable authoritative representation;
-    the compiled unitary and metadata are derived from them.
+    Each term is a ``(coefficient, block_encoding)`` pair; nested linear
+    combinations are flattened into a single PREP--SELECT--PREP sequence with
+    normalization ``sum(abs(coefficient * child.alpha))``. Child ancillas are
+    packed into one shared workspace after the selector variable, and each
+    SELECT branch reconstructs its typed ancillas as views into that workspace.
 
     Parameters
     ----------
-    terms : tuple[tuple[ArrayLike, BlockEncoding], ...]
-        Weighted block-encoding terms. The terms must be non-empty, and all
-        child block-encodings must have the same number of operands.
+    terms : Sequence[tuple[ArrayLike, BlockEncoding]]
+        Weighted block-encoding terms. Must be non-empty, with all child
+        block-encodings having the same number of operands.
 
     Raises
     ------
     ValueError
-        If no terms are supplied or the child operand counts differ.
+        If no terms are supplied, a coefficient is not a scalar, or child
+        operand counts differ.
     TypeError
         If a term does not contain a BlockEncoding.
 
     """
 
     def __init__(self, terms: Sequence[_LCUTerm]) -> None:
-        r"""Initialize a linear-combination block encoding from weighted terms."""
+        """Initialize a linear-combination block encoding from weighted terms."""
         self._terms = _validate_lcu_terms(terms)
         self.unitary = self._build_unitary()
 
     def __setattr__(self, name: str, value: Any) -> None:
-        """Prevent reassignment of the authoritative term representation."""
+        """Prevent reassignment of the immutable term representation."""
         if name in {"_terms", "unitary"} and hasattr(self, name):
             raise AttributeError("Linear-combination representation is immutable.")
         object.__setattr__(self, name, value)

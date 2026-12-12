@@ -49,25 +49,33 @@ _MAX_SEPARATE_QUANTUM_BOOL_FACTORS = 5
 
 @register_pytree_node_class
 class ProductBlockEncoding(BlockEncoding):
-    """Internal block encoding of a product of factors, built via ``@`` or ``BlockEncoding.product``.
+    """Internal block encoding of a product of factors (via ``@`` or ``product``).
 
-    Factors are stored in mathematical order. The unitary applies them in
-    reverse order, so ``A @ B`` applies ``B`` before ``A``. By default, the
-    qubit-efficient method packs the factor ancillas into one shared
-    workspace and uses a counter to separate the garbage generated at
-    successive steps (the compression gadget of Low and Wiebe,
-    arXiv:1805.00675). The separate method retains distinct ancillas for
-    every factor.
+    Factors are stored in mathematical order and applied in reverse order, so
+    ``A @ B`` applies ``B`` before ``A``; nested products are flattened. By
+    default, ``method="qubit_efficient"`` packs factor ancillas into one shared
+    workspace with a counter separating garbage across steps (the compression
+    gadget of Low and Wiebe, arXiv:1805.00675). ``method="separate"`` retains
+    distinct ancillas for every factor.
 
     Parameters
     ----------
     factors : Sequence[BlockEncoding]
-        Block-encoding factors in mathematical order.
-    method : {"separate", "qubit_efficient"}, optional
+        Block-encoding factors in mathematical order. Must be non-empty, with
+        all factors having the same number of operands.
+    method : {"qubit_efficient", "separate"}, optional
         Unitary implementation method. ``"qubit_efficient"`` (default) shares
         a workspace with a counter, falling back to separate ancillas when
         sharing would not save qubits. ``"separate"`` keeps distinct ancillas
         per factor.
+
+    Raises
+    ------
+    ValueError
+        If no factors are supplied, ``method`` is unknown, or factor operand
+        counts differ.
+    TypeError
+        If a factor is not a BlockEncoding.
 
     """
 
@@ -98,7 +106,7 @@ class ProductBlockEncoding(BlockEncoding):
         self.unitary = self._build_unitary()
 
     def __setattr__(self, name: str, value: Any) -> None:
-        """Prevent reassignment of the authoritative factor representation."""
+        """Prevent reassignment of the immutable factor representation."""
         if name in {"_factors", "_method", "unitary"} and hasattr(self, name):
             raise AttributeError("Product representation is immutable.")
         object.__setattr__(self, name, value)
