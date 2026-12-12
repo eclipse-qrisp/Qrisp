@@ -16,6 +16,8 @@
 
 """Tests the 1-sparse decomposition block encoding (BlockEncoding.from_one_sparse, arXiv:2610.27915)."""
 
+import warnings
+
 import numpy as np
 import pytest
 from scipy.sparse import csr_array
@@ -384,6 +386,16 @@ def test_qroam(mbu):
     BE = BlockEncoding.from_one_sparse(A, rotations="list", mbu=mbu, qroam_k=1)
     _check_rus(BE, A, seed=7, atol=2e-3)
     _check_rus(BE - 0.5 * BE, 0.5 * A, seed=8, atol=2e-3)
+
+
+def test_qroam_k_without_effect_warns():
+    # With direct rotations the loading lookup holds the rotations and MBU erases by measurement.
+    with pytest.warns(UserWarning, match="qroam_k has no effect"):
+        BlockEncoding.from_one_sparse(LAP8, mbu=True, qroam_k=2)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        BlockEncoding.from_one_sparse(LAP8, rotations="list", mbu=True, qroam_k=2)
+        BlockEncoding.from_one_sparse(LAP8, mbu=False, qroam_k=2)
 
 
 def test_invalid_inputs():

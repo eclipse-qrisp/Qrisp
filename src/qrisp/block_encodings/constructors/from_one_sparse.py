@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import warnings
 from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Literal
@@ -482,8 +483,14 @@ def build_from_one_sparse(  # noqa: PLR0913, PLR0915
         Load the lookup tables by SelectSwap (QROAM,
         :func:`qrisp.alg_primitives.data_loading.qroam`) with $2^{\text{qroam\_k}}$ temporary
         registers: about $2SN/2^k + b(2^k-1)$ Toffolis per lookup instead of about $SN$, for
-        $b$-bit table words, at the cost of $b(2^k-1)$ more qubits.
-        Requires the data-loading module; ignored otherwise. Default is ``None`` (plain lookups).
+        $b$-bit table words, at the cost of $b(2^k-1)$ more qubits. For a $64\times 64$ mesh
+        matrix with ``rotations="list", digits=8, mbu=True``, ``qroam_k=2`` saves about 30% of
+        the T gates for 37 more qubits; ``qroam_k=0`` costs more than the plain lookup.
+        QROAM only replaces lookups that run unitarily. With ``rotations="direct"`` the rotations
+        sit in the leaves of the loading lookup, so only the erasing lookup can use QROAM, and with
+        ``mbu=True`` that lookup is measurement based and does not depend on ``qroam_k``: this
+        combination warns and is equivalent to ``qroam_k=None``. Requires the data-loading module;
+        ignored otherwise. Default is ``None`` (plain lookups).
     max_matrices, digits, rounding, bin_width
         Preprocessing passed to :func:`decompose_one_sparse` when ``decomposition`` is a method name.
 
@@ -498,6 +505,12 @@ def build_from_one_sparse(  # noqa: PLR0913, PLR0915
     ------
     ValueError
         If the matrix is not square, is zero or contains non-finite entries, or an option is unknown.
+
+    Warns
+    -----
+    UserWarning
+        If ``qroam_k`` is set together with ``rotations="direct"`` and ``mbu=True``, where it has
+        no effect.
 
     Notes
     -----
@@ -554,6 +567,14 @@ def build_from_one_sparse(  # noqa: PLR0913, PLR0915
         raise ValueError(f"Unknown engine {engine!r}; use one of {_ENGINES}")
     if qroam_k is not None and qroam_k != "auto" and (not isinstance(qroam_k, (int, np.integer)) or qroam_k < 0):
         raise ValueError(f"qroam_k must be a non-negative integer, 'auto' or None, got {qroam_k!r}")
+    if qroam_k is not None and rotations == "direct" and mbu:
+        warnings.warn(
+            "qroam_k has no effect with rotations='direct' and mbu=True: the loading lookup holds the "
+            "rotations and the erasing lookup is measurement based. Use rotations='list' or 'bitwise', "
+            "or mbu=False, to load by SelectSwap.",
+            UserWarning,
+            stacklevel=2,
+        )
     if isinstance(decomposition, OneSparseDecomposition):
         dec = decomposition
     else:
