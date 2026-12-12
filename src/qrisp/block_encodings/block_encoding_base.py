@@ -1055,6 +1055,7 @@ class BlockEncoding:
             apply_sub,
             build_from_lcu_terms,
             build_linear_combination,
+            build_product,
         )
         from .block_encoding_mv_poly import build_mv_poly
         from .constructors import (
@@ -1089,6 +1090,7 @@ class BlockEncoding:
         svt = apply_svt
 
         linear_combination = classmethod(build_linear_combination)
+        product = classmethod(build_product)
         _from_lcu_terms = classmethod(build_from_lcu_terms)
         mv_poly = classmethod(build_mv_poly)
 
@@ -1104,4 +1106,4 @@ class BlockEncoding:
 _LCUTerm = tuple[ArrayLike, BlockEncoding]
 _LCUTerms = tuple[_LCUTerm, ...]
 _ProductFactors = tuple[BlockEncoding, ...]
-_ProductStrategy = Literal["separate", "qubit_efficient"]
+_ProductMethod = Literal["separate", "qubit_efficient"]

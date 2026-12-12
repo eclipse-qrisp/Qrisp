@@ -19,7 +19,6 @@
 from __future__ import annotations
 
 import copy
-from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -27,19 +26,12 @@ import jax.numpy as jnp
 
 from qrisp.block_encodings.predicates import _as_static_size
 from qrisp.core import QuantumVariable
-from qrisp.jasp import qache
 from qrisp.jasp.tracing_logic import QuantumVariableTemplate
 from qrisp.qtypes import QuantumFloat
 
 # Built once outside any tracing session so _qf_template never allocates
 # throwaway qubits in TracingQuantumSession or captures a traced qv_size.
 _QF_PROTOTYPE = QuantumFloat(1).template()
-
-
-@qache(static_argnums=0)
-def _apply_qached(unitary: Callable[..., None], *args: Any) -> None:
-    """Invoke ``unitary`` behind a qache boundary keyed on ``unitary`` identity."""
-    unitary(*args)
 
 
 def _qf_template(size: Any) -> QuantumVariableTemplate:

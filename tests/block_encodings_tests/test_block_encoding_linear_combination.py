@@ -425,47 +425,55 @@ def test_nested_linear_combinations_do_not_amplify_tracing():
         assert len(executions) == 1
 
 
-def test_repeated_application_traces_child_once():
-    """Applying the same linear combination repeatedly traces each child unitary once."""
-    executions = []
+def test_repeated_application_traces_combination_once():
+    """Applying the same linear combination repeatedly does not re-trace its body."""
 
-    def counted(operand):
-        executions.append(None)
-        x(operand[0])
+    def count_traces(applications):
+        executions = []
 
-    encoding = BlockEncoding(1, [], counted) + BlockEncoding(1, [], lambda operand: x(operand[1]))
+        def counted(operand):
+            executions.append(None)
+            x(operand[0])
 
-    def circuit():
-        operand = QuantumFloat(3)
-        for _ in range(3):
-            encoding.apply(operand)
-        return operand
+        encoding = BlockEncoding(1, [], counted) + BlockEncoding(1, [], lambda operand: x(operand[1]))
 
-    make_jaspr(circuit)()
-    assert len(executions) == 1
+        def circuit():
+            operand = QuantumFloat(3)
+            for _ in range(applications):
+                encoding.apply(operand)
+            return operand
+
+        make_jaspr(circuit)()
+        return len(executions)
+
+    assert count_traces(1) == count_traces(3)
 
 
 def test_nested_traced_sum_applied_repeatedly():
-    """Nested sums with traced coefficients trace the child once and re-trace cleanly."""
-    executions = []
+    """Nested sums with traced coefficients trace their body once per call and re-trace cleanly."""
 
-    def counted(operand):
-        executions.append(None)
-        x(operand[0])
+    def count_traces(applications, scale):
+        executions = []
 
-    base = BlockEncoding(1, [], counted)
-    other = BlockEncoding(1, [], lambda operand: x(operand[1]))
+        def counted(operand):
+            executions.append(None)
+            x(operand[0])
 
-    def circuit(scale):
-        outer = (scale * base + other) + (scale * other)
-        operand = QuantumFloat(3)
-        outer.apply(operand)
-        outer.apply(operand)
-        return operand
+        base = BlockEncoding(1, [], counted)
+        other = BlockEncoding(1, [], lambda operand: x(operand[1]))
 
-    make_jaspr(circuit)(0.5)
-    assert len(executions) == 1
-    make_jaspr(circuit)(0.25)
+        def circuit(s):
+            outer = (s * base + other) + (s * other)
+            operand = QuantumFloat(3)
+            for _ in range(applications):
+                outer.apply(operand)
+            return operand
+
+        make_jaspr(circuit)(scale)
+        return len(executions)
+
+    assert count_traces(1, 0.5) == count_traces(2, 0.5)
+    assert count_traces(2, 0.25) > 0
 
 
 @pytest.mark.parametrize("via_pytree", [False, True])
