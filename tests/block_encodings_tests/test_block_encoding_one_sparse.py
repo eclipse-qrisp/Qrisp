@@ -354,6 +354,38 @@ def test_mbu(addressing, rotations):
     assert count_ops(meas_behavior="0")(main)().get("measure", 0) > 0
 
 
+@pytest.mark.skipif(not HAS_DATA_LOADING, reason="needs qrisp.alg_primitives.data_loading (QROM PR #1078)")
+@pytest.mark.parametrize("addressing", ADDRESSING)
+@pytest.mark.parametrize("rotations", ["direct", "list"])
+def test_tree_engine(addressing, rotations):
+    # The tree engine calls the leaves with a traced index, so the tables are indexed in Jasp.
+    BE = BlockEncoding.from_one_sparse(RAND8, addressing=addressing, rotations=rotations, engine="tree")
+    _check_rus(BE, RAND8, seed=1)
+    _check_rus(BE.dagger(), RAND8.T, seed=2)
+    _check_rus(BE - 0.5 * BE, 0.5 * RAND8, seed=3)
+
+
+@pytest.mark.skipif(not HAS_DATA_LOADING, reason="needs qrisp.alg_primitives.data_loading (QROM PR #1078)")
+@pytest.mark.parametrize("engine", ["elbow", "tree"])
+def test_mbu_controlled(engine):
+    # Measurement-based uncomputation inside a control environment (LCU ancilla) and under dagger.
+    BE = BlockEncoding.from_one_sparse(RAND8, mbu=True, engine=engine)
+    atol = 2e-3  # simulator cutoff on wide states, see test_mbu
+    _check_rus(BE - 0.5 * BE, 0.5 * RAND8, seed=5, atol=atol)
+    _check_rus(BE.dagger(), RAND8.T, seed=6, atol=atol)
+
+
+@pytest.mark.skipif(not HAS_DATA_LOADING, reason="needs qrisp.alg_primitives.data_loading (QROM PR #1078)")
+@pytest.mark.parametrize("mbu", [False, True])
+def test_qroam(mbu):
+    # A 4x4 Laplacian (three 1-sparse matrices): the lambda = 2 target copies make the simulated
+    # states wide (35 qubits for an 8x8 matrix, 19 here).
+    A = 2 * np.eye(4) - np.eye(4, k=1) - np.eye(4, k=-1)
+    BE = BlockEncoding.from_one_sparse(A, rotations="list", mbu=mbu, qroam_k=1)
+    _check_rus(BE, A, seed=7, atol=2e-3)
+    _check_rus(BE - 0.5 * BE, 0.5 * A, seed=8, atol=2e-3)
+
+
 def test_invalid_inputs():
     with pytest.raises(ValueError, match="square"):
         decompose_one_sparse(np.ones((2, 3)))
