@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import jax
 import jax.numpy as jnp
@@ -39,6 +39,9 @@ from qrisp.jasp import (
     expectation_value,
     jrange,
     num_qubits,
+    q_cond,
+    q_while_loop,
+    qache,
 )
 from qrisp.jasp import (
     check_for_tracing_mode as is_tracing,
@@ -53,6 +56,13 @@ if TYPE_CHECKING:
     # tree_flatten/tree_unflatten below.
     PyTreeChildren = tuple[ArrayLike, list[QuantumVariableTemplate]]
     PyTreeAuxData = tuple[Callable[..., None], int, bool]
+
+# BBHT schedule growth factor (must satisfy 1 < lambda < 4/3; Boyer et al., 1998).
+_BBHT_GROWTH_FACTOR = 1.2
+# Knuth's MMIX 64-bit LCG parameters and SplitMix64 golden-ratio seed mixer.
+_LCG_MULTIPLIER = 6364136223846793005
+_LCG_INCREMENT = 1442695040888963407
+_SEED_MIXER = 0x9E3779B97F4A7C15
 
 
 @register_pytree_node_class
@@ -447,13 +457,28 @@ class BlockEncoding:
         self.unitary(*ancillas, *operands)
         return ancillas
 
-    def apply_rus(self, operand_prep: Callable[..., Any]) -> Callable[..., Any]:
+    def apply_rus(
+        self,
+        operand_prep: Callable[..., Any],
+        *,
+        method: Literal["standard", "bbht"] = "standard",
+        seed: int = 0,
+    ) -> Callable[..., Any]:
         r"""Applies the BlockEncoding using :ref:`RUS`.
 
         Parameters
         ----------
         operand_prep : Callable
             A function ``operand_prep(*args)`` that prepares and returns the operand QuantumVariables.
+        method : {"standard", "bbht"}, optional
+            Repeat-until-success strategy. ``"standard"`` (default) repeats independent
+            applications ($O(1/p)$ expected calls). ``"bbht"`` uses randomized
+            amplitude amplification for unknown success probability
+            (Boyer--Brassard--Høyer--Tapp) for an $O(1/\sqrt{p})$ expected speedup
+            without knowing $p$ in advance. Requires ``self.num_ops == 1``
+            and a unitary ``operand_prep``.
+        seed : int, optional
+            Initial seed for the internal PRNG used by ``method="bbht"``. Default is ``0``.
 
         Returns
         -------
@@ -468,8 +493,8 @@ class BlockEncoding:
         TypeError
             If ``operand_prep`` is not a callable object.
         ValueError
-            If the number of provided operands does not match
-            the required number of operands (self.num_ops).
+            If ``method`` is unknown, ``method="bbht"`` is used with ``self.num_ops != 1``,
+            or the number of provided operands does not match ``self.num_ops``.
 
         Examples
         --------
@@ -501,28 +526,108 @@ class BlockEncoding:
         """
         if not callable(operand_prep):
             raise TypeError(f"Expected 'operand_prep' to be a callable, but got {type(operand_prep).__name__}.")
+        if method not in ("standard", "bbht"):
+            raise ValueError(f"Unknown apply_rus method: {method!r}. Expected 'standard' or 'bbht'.")
+        if method == "bbht" and self.num_ops != 1:
+            raise ValueError(f"method='bbht' only supports single-operand BlockEncodings, got num_ops={self.num_ops}.")
 
-        @RUS
-        def rus_function(*args):
-            operands = operand_prep(*args)
-            if not isinstance(operands, tuple):
-                operands = (operands,)
+        if method == "standard" or self.num_ancs == 0:
 
-            if len(operands) != self.num_ops:
-                raise ValueError(f"Operation expected {self.num_ops} operands, but got {len(operands)}.")
+            @RUS
+            def rus_function(*args):
+                operands = operand_prep(*args)
+                if not isinstance(operands, tuple):
+                    operands = (operands,)
+
+                if len(operands) != self.num_ops:
+                    raise ValueError(f"Operation expected {self.num_ops} operands, but got {len(operands)}.")
+
+                ancillas = self.create_ancillas()
+                self.unitary(*ancillas, *operands)
+
+                bools = jnp.array([(measure(anc) == 0) for anc in ancillas])
+                success_bool = jnp.all(bools)
+
+                # garbage collection
+                for anc in ancillas:
+                    reset(anc)
+                    anc.delete()
+
+                return success_bool, *operands
+
+            return rus_function
+
+        return self._build_bbht_rus(operand_prep, seed=seed)
+
+    # https://arxiv.org/pdf/quant-ph/9605034 Therorem 3
+    def _build_bbht_rus(self, operand_prep: Callable[..., Any], *, seed: int = 0) -> Callable[..., Any]:
+        """Build a BBHT-amplified repeat-until-success callable for ``apply_rus``."""
+        num_ancs = self.num_ancs
+
+        @qache
+        def bbht_trial(num_iters, *args):
+            operand = operand_prep(*args)
+            if isinstance(operand, tuple):
+                raise ValueError(f"Operation expected 1 operands, but got {len(operand)}.")
 
             ancillas = self.create_ancillas()
-            self.unitary(*ancillas, *operands)
+            self.unitary(*ancillas, operand)
+
+            def prep_and_apply(*qargs):
+                ancs = qargs[:num_ancs]
+                op = qargs[num_ancs]
+                (op << operand_prep)(*args)
+                self.unitary(*ancs, op)
+
+            for _ in jrange(num_iters):
+                # Oracle: reflect around the good subspace (ancillas == |0>).
+                reflection(ancillas)
+                # Diffusion: reflect around the full prepared state A|0>_anc|0>_op.
+                with conjugate(prep_and_apply)(*ancillas, operand):
+                    reflection([*ancillas, operand])
 
             bools = jnp.array([(measure(anc) == 0) for anc in ancillas])
             success_bool = jnp.all(bools)
 
-            # garbage collection
             for anc in ancillas:
                 reset(anc)
                 anc.delete()
 
-            return success_bool, *operands
+            return success_bool, operand
+
+        def rus_function(*args):
+            n_args = len(args)
+            first_res = bbht_trial(jnp.int64(0), *args)
+            init_m = jnp.float64(1.0)
+            init_rng = jnp.uint64(seed) ^ jnp.uint64(_SEED_MIXER)
+            init_val = (*args, init_m, init_rng, *first_res)
+
+            def cond_fun(val):
+                return ~val[n_args + 2]
+
+            def body_fun(val):
+                operand = val[n_args + 3]
+                reset(operand)
+                operand.delete()
+
+                # Grow the BBHT cap m and advance a 64-bit LCG; take the upper 32 bits
+                # (higher quality than low LCG bits) to sample num_iters in [0, floor(m)).
+                m = val[n_args] * jnp.float64(_BBHT_GROWTH_FACTOR)
+                rng_state = val[n_args + 1] * jnp.uint64(_LCG_MULTIPLIER) + jnp.uint64(_LCG_INCREMENT)
+                m_int = jnp.maximum(jnp.int64(jnp.floor(m)), jnp.int64(1))
+                num_iters = jnp.int64((rng_state >> jnp.uint64(32)) % jnp.uint64(m_int))
+
+                trial_res = bbht_trial(num_iters, *val[:n_args])
+                return (*val[:n_args], m, rng_state, *trial_res)
+
+            combined_res = q_cond(
+                first_res[0],
+                lambda val: val,
+                lambda val: q_while_loop(cond_fun, body_fun, init_val=val),
+                init_val,
+            )
+
+            return combined_res[n_args + 3]
 
         return rus_function
 
