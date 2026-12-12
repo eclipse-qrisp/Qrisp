@@ -103,6 +103,15 @@ New Features
 Improvements
 ------------
 
+- **Amplitude-amplified** :meth:`BlockEncoding.apply_rus <qrisp.block_encodings.BlockEncoding.apply_rus>`
+  Added ``method="bbht"`` (with optional ``seed``) to
+  :meth:`~qrisp.block_encodings.BlockEncoding.apply_rus`, using randomized
+  BBHT amplitude amplification to achieve an :math:`O(1/\sqrt{p})` expected
+  query speedup over standard repeat-until-success without knowing the success
+  probability :math:`p` in advance (currently supported for single-operand
+  block encodings with unitary ``operand_prep``)
+  (`PR #1095 <https://github.com/eclipse-qrisp/Qrisp/pull/1095>`_).
+
 - **Cheaper tracing for** :func:`q_switch <qrisp.q_switch>`
   The ``"tree"`` method resolves conditionals whose predicate is already known at
   trace time instead of tracing both arms and discarding one. The emitted circuit
