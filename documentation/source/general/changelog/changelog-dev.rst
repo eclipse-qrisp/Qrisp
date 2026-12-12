@@ -103,6 +103,18 @@ New Features
 Improvements
 ------------
 
+- **Fewer qubits for block-encoding arithmetic**
+  Adding and multiplying multiple :class:`~qrisp.block_encodings.BlockEncoding`
+  objects now requires significantly fewer ancilla qubits: instead of
+  allocating fresh ancillas for every ``+`` or ``@`` operation, sums and
+  products reuse a single shared ancilla workspace across all terms and
+  factors. Linear combinations and products can also be built directly from
+  lists via :meth:`~qrisp.block_encodings.BlockEncoding.linear_combination`
+  and :meth:`~qrisp.block_encodings.BlockEncoding.product` (with
+  ``method="separate"`` available if distinct ancillas per factor are
+  preferred)
+  (`PR #1041 <https://github.com/eclipse-qrisp/Qrisp/pull/1041>`_).
+
 - **Cheaper tracing for** :func:`q_switch <qrisp.q_switch>`
   The ``"tree"`` method resolves conditionals whose predicate is already known at
   trace time instead of tracing both arms and discarding one. The emitted circuit
@@ -762,6 +774,20 @@ Compatibility
   instead of a generic ``Exception``. The messages are unchanged, and code using
   ``except Exception:`` is unaffected
   (`PR #912 <https://github.com/eclipse-qrisp/Qrisp/pull/912>`_).
+
+* :meth:`BlockEncoding.dagger <qrisp.block_encodings.BlockEncoding.dagger>`
+  now only guarantees that the returned encoding represents the Hermitian
+  conjugate :math:`A^\dagger` with the same normalization, rather than
+  inverting the original block-encoding unitary directly. For sums and
+  products, ``dagger()`` conjugates each term or reverses and conjugates the
+  factors
+  (`PR #1041 <https://github.com/eclipse-qrisp/Qrisp/pull/1041>`_).
+
+* For :class:`~qrisp.block_encodings.BlockEncoding` linear combinations and
+  products, ``alpha`` is now read-only (assigning to it raises
+  ``AttributeError``), and the size, type, and number of ancillas returned by
+  ``apply()`` have changed
+  (`PR #1041 <https://github.com/eclipse-qrisp/Qrisp/pull/1041>`_).
 
 * :ref:`IQPE <IQPE>` returns the phase instead of twice the phase modulo 1
   (see Bug Fixes). It raises a ``TypeError`` for a precision that is not an
