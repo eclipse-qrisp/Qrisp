@@ -656,7 +656,9 @@ def build_from_one_sparse(  # noqa: PLR0913, PLR0915
 
             def leaf(pos, sysq):
                 if not _is_static(pos):
-                    gidney_adder(_staged(add_offsets, jnp.int64)[pos], sysq)
+                    # Skip the zero offset at run time too, as the static branch does.
+                    offset = _staged(add_offsets, jnp.int64)[pos]
+                    q_cond(offset != 0, lambda: gidney_adder(offset, sysq), lambda: None)
                 elif add_offsets[pos]:
                     gidney_adder(add_offsets[pos], sysq)
 
