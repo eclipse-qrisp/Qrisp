@@ -19,12 +19,14 @@
 from __future__ import annotations
 
 import warnings
+from collections.abc import Callable
 from itertools import product
-from typing import TYPE_CHECKING, Any, Callable, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import jax
 import jax.numpy as jnp
 import numpy as np
+import numpy.typing as npt
 import scipy.sparse as sp_sparse  # aliased: `sp` is already sympy, below
 import sympy as sp
 from jax import random
@@ -58,7 +60,11 @@ from qrisp.operators.qubit.qubit_term import QubitTerm
 if TYPE_CHECKING:
     from qrisp.interface import BackendLike
 
+# Cutoff below which term coefficients are pruned as zero during operator arithmetic.
 threshold = 1e-9
+# Relative tolerance (scaled by the largest |coefficient|) for treating imaginary parts of
+# Pauli coefficients as zero in lcu_decomposition().
+_TOLERANCE = 1e-10
 
 #
 # QubitOperator
@@ -2353,6 +2359,59 @@ class QubitOperator(Hamiltonian):
     # LCU
     #
 
+    def lcu_decomposition(self) -> tuple[npt.NDArray[np.floating[Any]], list[Callable[..., Any]], bool]:
+        r"""Decomposes the operator into a Linear Combination of Unitaries (LCU).
+
+        The Pauli representation reads
+
+        .. math::
+
+            O = \sum_{i=0}^{M-1} \alpha_i P_i = \sum_{i=0}^{M-1} |\alpha_i| (e^{i \theta_i} P_i)
+
+        where $\alpha_i \in \mathbb{C}$ are coefficients and $P_i \in \{I, X, Y, Z\}^{\otimes n}$
+        are Pauli operators. The returned coefficients $|\alpha_i|$ are real and nonnegative, and
+        each phase $e^{i \theta_i}$ (including $\pm 1$ signs) is absorbed into the corresponding
+        Pauli unitary via a global phase shift.
+
+        Returns
+        -------
+        coeffs : numpy.ndarray
+            Real nonnegative coefficients $|\alpha_i|$.
+        unitaries : list[Callable]
+            Callables applying each phased Pauli unitary $e^{i \theta_i} P_i$ to a
+            :ref:`QuantumVariable`.
+        is_hermitian : bool
+            ``True`` if every emitted unitary is Hermitian (all Pauli coefficients are real up to
+            numerical precision), ``False`` otherwise.
+
+        Examples
+        --------
+        >>> from qrisp.operators import X, Z
+        >>> H = 2 * X(0) * X(1) - Z(0) * Z(1)
+        >>> coeffs, unitaries, is_hermitian = H.lcu_decomposition()
+        >>> coeffs
+        array([2., 1.])
+        >>> is_hermitian
+        True
+
+        """
+        items = [(term, complex(coeff)) for term, coeff in self.to_pauli().terms_dict.items()]
+        scale = max((abs(c) for _, c in items), default=0.0)
+        is_hermitian = all(abs(c.imag) <= _TOLERANCE * scale for _, c in items)
+
+        coefficients = []
+        unitaries = []
+
+        for term, c in items:
+            if is_hermitian:
+                unitaries.append(term.unitary(sign=(c.real < 0)))
+                coefficients.append(abs(c.real))
+            else:
+                unitaries.append(term.unitary(phase=float(np.angle(c))))
+                coefficients.append(abs(c))
+
+        return np.array(coefficients, dtype=float), unitaries, is_hermitian
+
     def unitaries(self):
         r"""Returns unitiaries and coefficients for the Pauli representation of the operator.
         Note that this method will always consider the **hermitized** operator, i.e.
@@ -2454,6 +2513,13 @@ class QubitOperator(Hamiltonian):
         and the resulting state is $(2\ket{3}-\ket{0})/\sqrt{5}$.
 
         """
+        warnings.warn(
+            "QubitOperator.unitaries() is deprecated and will be removed in a future release. "
+            "Use QubitOperator.lcu_decomposition() instead.",
+            QrispDeprecationWarning,
+            stacklevel=2,
+        )
+
         hamiltonian = self.hermitize()
         hamiltonian = hamiltonian.to_pauli()
 
