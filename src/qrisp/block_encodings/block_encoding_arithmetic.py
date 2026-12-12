@@ -20,19 +20,21 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+import jax
 import numpy as np
 from jax.typing import ArrayLike
 
-from qrisp.block_encodings.block_encoding_base import BlockEncoding, _LCUTerm
+from qrisp.block_encodings.block_encoding_base import BlockEncoding, _LCUTerm, _ProductMethod
 from qrisp.block_encodings.block_encoding_linear_combination import LinearCombinationBlockEncoding
 from qrisp.block_encodings.block_encoding_product import ProductBlockEncoding
+from qrisp.typing import NDArrayLike, ScalarLike
 
 
 # Attached as methods on BlockEncoding in block_encoding.py; noqa: D417 omits self/cls from docstrings.
 def build_linear_combination(  # noqa: D417
     cls,
-    block_encodings: list[BlockEncoding],
-    coefficients: "ArrayLike | None" = None,
+    block_encodings: Sequence[BlockEncoding],
+    coefficients: Sequence[ScalarLike | jax.Array] | NDArrayLike | None = None,
 ) -> BlockEncoding:
     r"""Returns a BlockEncoding of a linear combination of operators.
 
@@ -48,9 +50,9 @@ def build_linear_combination(  # noqa: D417
 
     Parameters
     ----------
-    block_encodings : list[BlockEncoding]
+    block_encodings : Sequence[BlockEncoding]
         Block-encodings of operators acting on the same operands.
-    coefficients : ArrayLike, optional
+    coefficients : Sequence[ScalarLike | jax.Array] | NDArrayLike, optional
         Coefficients multiplying the encoded operators. Defaults to one
         for every block-encoding.
 
@@ -67,6 +69,27 @@ def build_linear_combination(  # noqa: D417
         not match, or operand counts differ.
     TypeError
         If an item is not a BlockEncoding.
+
+    Examples
+    --------
+    Combine two block-encodings with coefficients ``[2.0, -1.0]``:
+
+    ::
+
+        from qrisp import QuantumFloat, terminal_sampling
+        from qrisp.block_encodings import BlockEncoding
+        from qrisp.operators import X, Z
+
+        BE1 = BlockEncoding.from_operator(X(0) * X(1))
+        BE2 = BlockEncoding.from_operator(Z(0) + Z(1))
+        BE = BlockEncoding.linear_combination([BE1, BE2], coefficients=[2.0, -1.0])
+
+        @terminal_sampling
+        def main():
+            return BE.apply_rus(lambda: QuantumFloat(2))()
+
+        main()
+        # {0.0: 0.5, 3.0: 0.5}
 
     """
     if coefficients is None:
@@ -87,6 +110,72 @@ def build_from_lcu_terms(cls, terms: Sequence[_LCUTerm]) -> BlockEncoding:
         if isinstance(coefficient, (int, float, complex, np.number)) and coefficient == 1:
             return block_encoding
     return combination
+
+
+def build_product(  # noqa: D417
+    cls,
+    block_encodings: Sequence[BlockEncoding],
+    *,
+    method: _ProductMethod = "qubit_efficient",
+) -> BlockEncoding:
+    r"""Returns a BlockEncoding of the product of operators.
+
+    This method implements the operator product $A_0 A_1 \cdots A_{k-1}$,
+    where $A_i$ are the operators encoded by the respective instances.
+    Equivalently, block-encoded operators can also be multiplied via ``@``.
+
+    Parameters
+    ----------
+    block_encodings : Sequence[BlockEncoding]
+        Block-encodings of operators in mathematical order, acting on the same
+        operands.
+    method : {"qubit_efficient", "separate"}, optional
+        Unitary implementation method. ``"qubit_efficient"`` (default)
+        lets factors share an ancilla workspace when it saves qubits;
+        ``"separate"`` keeps distinct ancillas per factor (no extra gate
+        overhead). *Experimental*: may be replaced by compiler-driven
+        selection in a future release.
+
+    Returns
+    -------
+    BlockEncoding
+        A block-encoding of the operator product.
+
+    Raises
+    ------
+    ValueError
+        If no block-encodings are supplied, ``method`` is unknown, or operand
+        counts differ.
+    TypeError
+        If an item is not a BlockEncoding.
+
+    Examples
+    --------
+    Form the product of three block-encodings:
+
+    ::
+
+        from qrisp import QuantumFloat, terminal_sampling
+        from qrisp.block_encodings import BlockEncoding
+        from qrisp.operators import X, Y, Z
+
+        BE1 = BlockEncoding.from_operator(X(0) + Z(1))
+        BE2 = BlockEncoding.from_operator(Y(0) + Z(1))
+        BE3 = BlockEncoding.from_operator(Z(0))
+        BE = BlockEncoding.product([BE1, BE2, BE3])
+
+        @terminal_sampling
+        def main():
+            return BE.apply_rus(lambda: QuantumFloat(2))()
+
+        main()
+        # {0.0: 0.5, 1.0: 0.5}
+
+    """
+    product = ProductBlockEncoding(block_encodings, method=method)
+    if len(product.factors) == 1:
+        return product.factors[0]
+    return product
 
 
 def apply_add(self, other: BlockEncoding) -> BlockEncoding:  # noqa: D417
