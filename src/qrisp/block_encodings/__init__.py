@@ -16,5 +16,18 @@
 
 
 from .block_encoding import BlockEncoding
+from .constructors.from_one_sparse import OneSparseLayout, one_sparse_layout
+from .constructors.one_sparse_decomposition import (
+    OneSparseDecomposition,
+    decompose_one_sparse,
+    rcm_reorder,
+)
 
-__all__ = ["BlockEncoding"]
+__all__ = [
+    "BlockEncoding",
+    "OneSparseDecomposition",
+    "OneSparseLayout",
+    "decompose_one_sparse",
+    "one_sparse_layout",
+    "rcm_reorder",
+]

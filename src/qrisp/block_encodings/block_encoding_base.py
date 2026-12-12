@@ -1589,6 +1589,7 @@ class BlockEncoding:
             build_from_foqcs_lcu_operator,
             build_from_foqcs_lcu_prep,
             build_from_lcu,
+            build_from_one_sparse,
             build_from_operator,
             build_from_projector,
         )
@@ -1603,6 +1604,7 @@ class BlockEncoding:
         from_array = classmethod(build_from_array)
         from_eye = classmethod(build_from_eye)
         from_lcu = classmethod(build_from_lcu)
+        from_one_sparse = classmethod(build_from_one_sparse)
         from_foqcs_lcu_prep = classmethod(build_from_foqcs_lcu_prep)
         from_foqcs_lcu_operator = classmethod(build_from_foqcs_lcu_operator)
         from_operator = classmethod(build_from_operator)
