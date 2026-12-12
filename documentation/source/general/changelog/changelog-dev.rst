@@ -789,6 +789,29 @@ Compatibility
   an in-place adder
   (`PR #1028 <https://github.com/eclipse-qrisp/Qrisp/pull/1028>`_).
 
+* :meth:`BlockEncoding.from_array <qrisp.block_encodings.BlockEncoding.from_array>`
+  and :meth:`BlockEncoding.from_operator <qrisp.block_encodings.BlockEncoding.from_operator>`
+  no longer implicitly hermitize non-Hermitian inputs. They now encode the given
+  array or operator directly via
+  :meth:`QubitOperator.lcu_decomposition <qrisp.operators.qubit.QubitOperator.lcu_decomposition>`,
+  setting ``is_hermitian=False`` for non-Hermitian inputs. Hermitian inputs are
+  unaffected. For non-Hermitian inputs, ``.inv()`` now inverts the operator
+  itself (rather than its Hermitian part), while qubitization-based
+  transformations (``.sim()``, ``.poly()``) still act on the Hermitian part
+  $(A + A^{\dagger})/2$ but with a larger normalization $\alpha$, an extra
+  ancilla, and lower accuracy at fixed truncation order; pass
+  ``0.5 * (A + A.conj().T)`` or ``O.hermitize()`` explicitly if the Hermitian
+  part is desired
+  (`PR #1047 <https://github.com/eclipse-qrisp/Qrisp/pull/1047>`_).
+
+* :meth:`QubitOperator.unitaries <qrisp.operators.qubit.QubitOperator.unitaries>`
+  is deprecated (emits ``QrispDeprecationWarning``) in favor of
+  :meth:`QubitOperator.lcu_decomposition <qrisp.operators.qubit.QubitOperator.lcu_decomposition>`,
+  which returns ``(coeffs, unitaries, is_hermitian)`` without
+  hermitizing. Note the swapped return order compared to ``unitaries()``, which
+  returned ``(unitaries, coeffs)``
+  (`PR #1047 <https://github.com/eclipse-qrisp/Qrisp/pull/1047>`_).
+
 .. Add compatibility notes above this line
 
 New Tutorials/ Updated Documentation

@@ -19,6 +19,7 @@ Methods
    QubitOperator.from_matrix
    QubitOperator.ground_state_energy
    QubitOperator.hermitize
+   QubitOperator.lcu_decomposition
    QubitOperator.qdrift
    QubitOperator.to_array
    QubitOperator.to_sparse_matrix

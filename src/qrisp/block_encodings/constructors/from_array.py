@@ -41,7 +41,7 @@ def build_from_array(cls: type[BlockEncoding], A: MatrixType) -> BlockEncoding:
     Returns
     -------
     BlockEncoding
-        A BlockEncoding representing the Hermitian part $(A+A^{\dagger})/2$.
+        A BlockEncoding representing the matrix $A$.
 
     Raises
     ------
@@ -52,9 +52,15 @@ def build_from_array(cls: type[BlockEncoding], A: MatrixType) -> BlockEncoding:
 
     Notes
     -----
-    - Block encoding based on Pauli decomposition $O=\sum_i\alpha_i P_i$ where $\alpha_i$ are real positive coefficients
-      and $P_i$ are Pauli strings (including the respective sign).
-    - **Normalization**: The block-encoding normalization factor is $\alpha = \sum_i \alpha_i$.
+    - Block encoding based on Pauli decomposition $A=\sum_i \alpha_i P_i$ where $\alpha_i \in \mathbb{C}$ are
+      coefficients and $P_i$ are Pauli strings. Each coefficient's phase is absorbed into the corresponding
+      Pauli unitary so that the LCU uses real non-negative weights $|\alpha_i|$.
+    - If $A$ is Hermitian (all Pauli coefficients are real up to numerical precision), the resulting
+      :class:`BlockEncoding` has ``is_hermitian=True``; otherwise ``is_hermitian=False``.
+    - For non-Hermitian $A$, transformations based on qubitization (such as :meth:`~BlockEncoding.poly` and
+      :meth:`~BlockEncoding.sim`) act on the Hermitian part $(A + A^{\dagger})/2$ with an additional ancilla and
+      larger normalization $\alpha$; pass ``0.5 * (A + A.conj().T)`` explicitly if only the Hermitian part is needed.
+    - **Normalization**: The block-encoding normalization factor is $\alpha = \sum_i |\alpha_i|$.
 
     Examples
     --------
