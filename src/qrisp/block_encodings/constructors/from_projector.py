@@ -21,6 +21,7 @@ from typing import Callable, Optional, Tuple, Union
 from qrisp.block_encodings.block_encoding_base import BlockEncoding
 from qrisp.core.gate_application_functions import mcx, x
 from qrisp.environments import invert
+from qrisp.jasp import qache
 from qrisp.qtypes import QuantumBool
 
 
@@ -161,6 +162,7 @@ def build_from_projector(
             raise ValueError(f"Size mismatch: left has {num_left} elements, but right has {num_right}.")
     num_ops = max(num_left, num_right, num_ops)
 
+    @qache
     def unitary(*args):
         anc = args[0]
         operands = args[1:]

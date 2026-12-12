@@ -27,7 +27,6 @@ import numpy.typing as npt
 from qrisp.alg_primitives.state_preparation import prepare
 from qrisp.block_encodings.ancilla_layout import (
     _AncillaLayout,
-    _apply_qached,
     _maximum_layout_size,
     _qf_template,
 )
@@ -35,7 +34,7 @@ from qrisp.block_encodings.block_encoding_base import BlockEncoding
 from qrisp.block_encodings.constructors.from_array import build_from_array
 from qrisp.block_encodings.predicates import _as_static_size
 from qrisp.environments import conjugate, invert
-from qrisp.jasp import q_switch
+from qrisp.jasp import q_switch, qache
 
 _ZERO_TOL = 1e-12
 
@@ -72,8 +71,9 @@ def _lift_coord_encoding(cls: type[BlockEncoding], be_coord: BlockEncoding, sys_
     num_ancs = be_coord.num_ancs
     child_unitary = be_coord.unitary
 
+    @qache
     def unitary(*args):
-        _apply_qached(child_unitary, *args[:num_ancs], args[num_ancs])
+        child_unitary(*args[:num_ancs], args[num_ancs])
 
     return cls(
         be_coord.alpha,
@@ -93,12 +93,12 @@ def _make_select_branch(
     if not has_workspace:
 
         def branch(*sys_operands):
-            _apply_qached(child_unitary, *sys_operands)
+            child_unitary(*sys_operands)
 
         return branch
 
     def branch(shared_workspace, *sys_operands):
-        _apply_qached(child_unitary, *layout.construct_views(shared_workspace), *sys_operands)
+        child_unitary(*layout.construct_views(shared_workspace), *sys_operands)
 
     return branch
 
@@ -123,12 +123,14 @@ def _build_select_encoding(
     if has_workspace:
         anc_templates = [_qf_template(workspace_size)]
 
+        @qache
         def unitary(shared_workspace, coord, *sys_operands):
             q_switch(coord, branches, shared_workspace, *sys_operands)
 
     else:
         anc_templates = []
 
+        @qache
         def unitary(coord, *sys_operands):
             q_switch(coord, branches, *sys_operands)
 
@@ -160,19 +162,21 @@ def _project_coord(
 
     if same_prep:
 
+        @qache
         def unitary(coord, *rest):
             inner_ancs = rest[:-sys_num_ops]
             sys_operands = rest[-sys_num_ops:]
             with conjugate(prepare)(coord, amps_b):
-                _apply_qached(inner_unitary, *inner_ancs, coord, *sys_operands)
+                inner_unitary(*inner_ancs, coord, *sys_operands)
 
     else:
 
+        @qache
         def unitary(coord, *rest):
             inner_ancs = rest[:-sys_num_ops]
             sys_operands = rest[-sys_num_ops:]
             prepare(coord, amps_b)
-            _apply_qached(inner_unitary, *inner_ancs, coord, *sys_operands)
+            inner_unitary(*inner_ancs, coord, *sys_operands)
             with invert():
                 prepare(coord, amps_c_conj)
 

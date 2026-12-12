@@ -30,7 +30,6 @@ from jax.typing import ArrayLike
 from qrisp.alg_primitives.state_preparation import prepare
 from qrisp.block_encodings.ancilla_layout import (
     _AncillaLayout,
-    _apply_qached,
     _maximum_layout_size,
     _qf_template,
 )
@@ -44,25 +43,22 @@ from qrisp.block_encodings.predicates import (
 )
 from qrisp.core.gate_application_functions import gphase
 from qrisp.environments import conjugate
-from qrisp.jasp import q_switch
+from qrisp.jasp import q_switch, qache
 from qrisp.jasp.tracing_logic import QuantumVariableTemplate
 
 
-def _conj(value: ArrayLike) -> ArrayLike:
-    """Return the complex conjugate of a scalar while preserving Python/NumPy scalar types."""
-    if isinstance(value, (jax.core.Tracer, jax.Array)):
-        return jnp.conj(value)
-    return value.conjugate()
-
-
 def _validate_lcu_terms(terms: Sequence[_LCUTerm]) -> _LCUTerms:
-    """Validate LCU ``(coefficient, block_encoding)`` pairs and detach 0-d NumPy scalars."""
+    """Validate LCU ``(coefficient, block_encoding)`` pairs, flatten nested LCUs, and detach 0-d NumPy scalars."""
     checked: list[_LCUTerm] = []
     for coefficient, block_encoding in terms:
         if not isinstance(block_encoding, BlockEncoding):
             raise TypeError(f"Expected every item to be a BlockEncoding, but got {type(block_encoding).__name__}.")
         detached = _validate_scalar(coefficient, "every coefficient")
-        checked.append((detached, block_encoding))
+        if isinstance(block_encoding, LinearCombinationBlockEncoding):
+            for inner_coeff, inner_be in block_encoding._get_lcu_terms():
+                checked.append((detached * inner_coeff, inner_be))
+        else:
+            checked.append((detached, block_encoding))
 
     terms = tuple(checked)
     if not terms:
@@ -81,18 +77,18 @@ def _make_lcu_branch(
     phase: ArrayLike,
     applies_phase: bool,
 ) -> Callable[..., None]:
-    """Build one SELECT branch that slices the shared workspace outside qache."""
+    """Build one SELECT branch applying ``child_unitary`` to views into the shared workspace."""
     if not has_workspace:
 
         def branch(*operands):
-            _apply_qached(child_unitary, *operands)
+            child_unitary(*operands)
             if applies_phase:
                 gphase(phase, operands[0][0])
 
         return branch
 
     def branch(shared_ancilla, *operands):
-        _apply_qached(child_unitary, *layout.construct_views(shared_ancilla), *operands)
+        child_unitary(*layout.construct_views(shared_ancilla), *operands)
         if applies_phase:
             gphase(phase, operands[0][0])
 
@@ -101,44 +97,37 @@ def _make_lcu_branch(
 
 @register_pytree_node_class
 class LinearCombinationBlockEncoding(BlockEncoding):
-    r"""A block encoding represented by an immutable tuple of LCU terms.
+    r"""Internal block encoding of a linear combination (via ``+``, ``-``, ``*``, or ``linear_combination``).
 
-    Each term is a ``(coefficient, block_encoding)`` pair. If the child
-    block-encoding represents $A_i / \alpha_i$, the combined LCU uses
-    ``coefficient * child.alpha`` as the coefficient of its child unitary.
-    The resulting normalization is therefore
-    ``sum(abs(coefficient * child.alpha))``.
-
-    The child ancillas are packed into one shared workspace after one
-    selector variable. The workspace is sized to the largest child layout,
-    and each selected branch reconstructs its typed ancillas as views into
-    that workspace. Since the selector chooses exactly one child unitary,
-    nested sums are lowered to one preparation/select/preparation sequence.
-    The terms are retained as the immutable authoritative representation;
-    the compiled unitary and metadata are derived from them.
+    Each term is a ``(coefficient, block_encoding)`` pair; nested linear
+    combinations are flattened into a single PREP--SELECT--PREP sequence with
+    normalization ``sum(abs(coefficient * child.alpha))``. Child ancillas are
+    packed into one shared workspace after the selector variable, and each
+    SELECT branch reconstructs its typed ancillas as views into that workspace.
 
     Parameters
     ----------
-    terms : tuple[tuple[ArrayLike, BlockEncoding], ...]
-        Weighted block-encoding terms. The terms must be non-empty, and all
-        child block-encodings must have the same number of operands.
+    terms : Sequence[tuple[ArrayLike, BlockEncoding]]
+        Weighted block-encoding terms. Must be non-empty, with all child
+        block-encodings having the same number of operands.
 
     Raises
     ------
     ValueError
-        If no terms are supplied or the child operand counts differ.
+        If no terms are supplied, a coefficient is not a scalar, or child
+        operand counts differ.
     TypeError
         If a term does not contain a BlockEncoding.
 
     """
 
     def __init__(self, terms: Sequence[_LCUTerm]) -> None:
-        r"""Initialize a linear-combination block encoding from weighted terms."""
+        """Initialize a linear-combination block encoding from weighted terms."""
         self._terms = _validate_lcu_terms(terms)
         self.unitary = self._build_unitary()
 
     def __setattr__(self, name: str, value: Any) -> None:
-        """Prevent reassignment of the authoritative term representation."""
+        """Prevent reassignment of the immutable term representation."""
         if name in {"_terms", "unitary"} and hasattr(self, name):
             raise AttributeError("Linear-combination representation is immutable.")
         object.__setattr__(self, name, value)
@@ -157,6 +146,11 @@ class LinearCombinationBlockEncoding(BlockEncoding):
         )
 
     @property
+    def _xp(self) -> Any:
+        """Return ``jnp`` when any term is traced, else ``np``."""
+        return jnp if self._has_traced_coefficients else np
+
+    @property
     def _lcu_selector_size(self) -> int:
         """Return the number of qubits addressing the SELECT branches."""
         return (len(self.terms) - 1).bit_length()
@@ -169,40 +163,30 @@ class LinearCombinationBlockEncoding(BlockEncoding):
     @property
     def _lcu_coefficients(self) -> ArrayLike:
         r"""Return $\alpha_i c_i$ as a NumPy array when concrete, or a JAX array when traced."""
-        if self._has_traced_coefficients:
-            return jnp.array(
-                [coefficient * block_encoding.alpha for coefficient, block_encoding in self.terms],
-                dtype=complex,
-            )
-
-        return np.array(
-            [np.asarray(coefficient) * np.asarray(block_encoding.alpha) for coefficient, block_encoding in self.terms],
+        xp = self._xp
+        return xp.array(
+            [xp.asarray(coefficient) * xp.asarray(block_encoding.alpha) for coefficient, block_encoding in self.terms],
             dtype=complex,
         )
 
     @property
     def _lcu_amplitudes(self) -> ArrayLike:
         """Return magnitude-only PREP amplitudes padded to the selector dimension."""
-        coefficients = self._lcu_coefficients
-        xp = np if isinstance(coefficients, np.ndarray) else jnp
-
-        padded = xp.pad(coefficients, (0, (1 << self._lcu_selector_size) - len(self.terms)))
+        xp = self._xp
+        padded = xp.pad(self._lcu_coefficients, (0, (1 << self._lcu_selector_size) - len(self.terms)))
         magnitudes = xp.abs(padded)
         return xp.sqrt(magnitudes / xp.sum(magnitudes))
 
     @property
     def _lcu_phases(self) -> ArrayLike:
         r"""Return $\arg(c_i \alpha_i)$ for every term."""
-        coefficients = self._lcu_coefficients
-        xp = np if isinstance(coefficients, np.ndarray) else jnp
-        return xp.angle(coefficients)
+        return self._xp.angle(self._lcu_coefficients)
 
     @property
     def alpha(self) -> ArrayLike:
         """Return the normalization derived from the weighted child encodings."""
-        coefficients = self._lcu_coefficients
-        xp = np if isinstance(coefficients, np.ndarray) else jnp
-        return xp.sum(xp.abs(coefficients))
+        xp = self._xp
+        return xp.sum(xp.abs(self._lcu_coefficients))
 
     @property
     def _anc_templates(self) -> list[QuantumVariableTemplate]:
@@ -216,40 +200,36 @@ class LinearCombinationBlockEncoding(BlockEncoding):
         return [_qf_template(selector_size), _qf_template(workspace_size)]
 
     def _build_unitary(self) -> Callable[..., None]:
-        """Build the PREP-SELECT-PREP unitary once per instance."""
+        """Build the qached PREP-SELECT-PREP unitary once per instance."""
         if len(self.terms) == 1:
-            coefficient, block_encoding = self.terms[0]
+            _, block_encoding = self.terms[0]
 
+            @qache
             def unitary(*args):
-                _apply_qached(block_encoding.unitary, *args)
-                effective_coefficient = coefficient * block_encoding.alpha
-                if isinstance(effective_coefficient, jax.core.Tracer):
-                    gphase(jnp.angle(effective_coefficient), args[-1][0])
-                elif not _is_non_negative_real(effective_coefficient):
-                    gphase(float(np.angle(effective_coefficient)), args[-1][0])
+                block_encoding.unitary(*args)
+                if self._has_traced_coefficients or not _is_non_negative_real(self._lcu_coefficients[0]):
+                    gphase(self._lcu_phases[0], args[-1][0])
 
             return unitary
 
+        @qache
         def unitary(selector, *args):
             layouts = self._lcu_layouts
             has_workspace = _as_static_size(_maximum_layout_size(layouts)) != 0
+            coefficients = self._lcu_coefficients
             phases = self._lcu_phases
+            traced = self._has_traced_coefficients
 
-            branches: list[Callable[..., None]] = []
-            for term_index, ((coefficient, block_encoding), layout) in enumerate(zip(self.terms, layouts)):
-                effective_coefficient = coefficient * block_encoding.alpha
-                applies_phase = isinstance(effective_coefficient, jax.core.Tracer) or not _is_non_negative_real(
-                    effective_coefficient
+            branches = [
+                _make_lcu_branch(
+                    block_encoding.unitary,
+                    layout,
+                    has_workspace,
+                    phases[term_index],
+                    traced or not _is_non_negative_real(coefficients[term_index]),
                 )
-                branches.append(
-                    _make_lcu_branch(
-                        block_encoding.unitary,
-                        layout,
-                        has_workspace,
-                        phases[term_index],
-                        applies_phase,
-                    )
-                )
+                for term_index, ((_, block_encoding), layout) in enumerate(zip(self.terms, layouts))
+            ]
 
             with conjugate(prepare)(selector, self._lcu_amplitudes):
                 q_switch(selector, branches, *args)
@@ -277,7 +257,7 @@ class LinearCombinationBlockEncoding(BlockEncoding):
     def dagger(self) -> LinearCombinationBlockEncoding:
         """Return the linear-combination dagger with conjugated coefficients and child encodings."""
         return LinearCombinationBlockEncoding(
-            tuple((_conj(coefficient), block_encoding.dagger()) for coefficient, block_encoding in self.terms)
+            tuple((coefficient.conjugate(), block_encoding.dagger()) for coefficient, block_encoding in self.terms)
         )
 
     def tree_flatten(self) -> tuple[tuple[Any, ...], tuple[Any, ...]]:

@@ -17,6 +17,36 @@ changelog enforcement.
 New Features
 ------------
 
+- **Pytree-aware return signatures for** ``sample()`` **and**
+  ``expectation_value()``
+  The return structure now mirrors the structure of the sampling kernel's
+  return value.  For example ``return a, b, c`` from a kernel produces
+  ``(array_a, array_b, array_c)`` — a tuple of three 1D arrays — instead of
+  a single flat ``(shots, 3)`` array.  Nested tuples, lists, and dicts are
+  preserved (e.g. ``[ (a,b), c ]`` → ``[ (array_a, array_b), array_c ]``).
+  In ``sample()`` each leaf retains its native dtype (``bool`` stays
+  ``bool``, ``int`` stays ``int``) and array-valued leaves naturally stack
+  along the leading dimension (``(3,)`` → ``(shots, 3)``).
+  ``expectation_value()`` does not preserve leaf dtypes: an expectation
+  value is a mean, so every leaf comes back floating point (complex leaves
+  stay complex).  User-defined JAX pytree types raise a descriptive
+  ``TypeError``.  Kernels may also return a :ref:`QuantumArray`, which is
+  measured element-wise and decoded into an array of its own shape, also
+  under terminal sampling and ``@backend_sampler``.  QuantumVariables and
+  QuantumArrays may sit anywhere inside nested ``tuple``, ``list`` and
+  ``dict`` returns.
+  (`PR #749 <https://github.com/eclipse-qrisp/Qrisp/pull/749>`_)
+
+  **Breaking change:** Multi-value returns are now tuples of arrays instead
+  of a single 2D array.  Code that indexed ``res[:, i]`` must use
+  ``res[i]``.  The same applies to ``expectation_value()`` which now returns
+  a tuple of scalars for multi-value kernels.  The first parameter of
+  ``expectation_value()`` is renamed from ``state_prep`` to
+  ``sampling_kernel``, matching ``sample()``, and its undocumented
+  ``return_dict`` parameter, which only served
+  :func:`~qrisp.jasp.terminal_sampling` internally, is removed.
+  (`PR #749 <https://github.com/eclipse-qrisp/Qrisp/pull/749>`_)
+
 * **CUDA-Q interface.** Qrisp programs can now be compiled to and run on
   `CUDA-Q <https://nvidia.github.io/cuda-quantum/>`_, NVIDIA's platform for
   hybrid quantum-classical computing. The interface ships as the separate
@@ -73,16 +103,16 @@ New Features
 Improvements
 ------------
 
-- **Efficient block-encoding arithmetic**
-  Block-encoding linear combinations now lower to a single LCU construction
-  (supporting real, complex, and traced coefficients) instead of recursively
-  nested binary combinations, and mutually exclusive LCU branches share one
-  ancilla workspace even for heterogeneous ancilla layouts. Products retain an
-  immutable flattened factor list and default to a qubit-efficient
-  shared-workspace construction using a logarithmic counter to separate
-  garbage between factors, while keeping the separate-ancilla strategy
-  available explicitly. Linear combinations can also be built directly via
-  :meth:`~qrisp.block_encodings.BlockEncoding.linear_combination`
+- **Fewer qubits for block-encoding arithmetic**
+  Adding and multiplying multiple :class:`~qrisp.block_encodings.BlockEncoding`
+  objects now requires significantly fewer ancilla qubits: instead of
+  allocating fresh ancillas for every ``+`` or ``@`` operation, sums and
+  products reuse a single shared ancilla workspace across all terms and
+  factors. Linear combinations and products can also be built directly from
+  lists via :meth:`~qrisp.block_encodings.BlockEncoding.linear_combination`
+  and :meth:`~qrisp.block_encodings.BlockEncoding.product` (with
+  ``method="separate"`` available if distinct ancillas per factor are
+  preferred)
   (`PR #1041 <https://github.com/eclipse-qrisp/Qrisp/pull/1041>`_).
 
 - **Cheaper tracing for** :func:`q_switch <qrisp.q_switch>`
@@ -165,6 +195,10 @@ Improvements
   generation to QuantumSession in a central place.
   (`PR #882 <https://github.com/eclipse-qrisp/Qrisp/pull/882>`_).
 
+- Refactored :func:`measure <qrisp.measure>`. It now has an accurate
+  docstring, more specific exceptions and dedicated tests
+  (`PR #912 <https://github.com/eclipse-qrisp/Qrisp/pull/912>`_).
+
 - **Faster resource estimation of modular multiplications in Jasp**
   The classical constants of the multiplication of a
   :class:`~qrisp.QuantumModulus` by a classical factor are now computed by
@@ -235,6 +269,32 @@ Other New Features
 
 Bug Fixes
 ---------
+
+* Fixed :meth:`QubitOperator.expectation_value <qrisp.operators.qubit.QubitOperator.expectation_value>`
+  in Jasp mode for quantum types whose decoder does not return the measured
+  integer, such as a :ref:`QuantumFloat` with a non-zero exponent or a signed
+  one. The measured values were decoded before the terms were evaluated on
+  their bits, which gave wrong results. The registers are now sampled without
+  decoding (`PR #871 <https://github.com/eclipse-qrisp/Qrisp/pull/871>`_).
+
+* :meth:`QubitOperator.expectation_value <qrisp.operators.qubit.QubitOperator.expectation_value>`
+  now supports operators on any number of qubits. Operators acting on qubit 63
+  or higher raised an ``OverflowError``, and in Jasp mode without terminal
+  sampling the results of registers with 54 or more qubits lost bits.
+  Measurement outcomes and the masks of the terms are now split into chunks of
+  53 qubits. The qubits from index 0 up to the highest qubit index of the
+  operator are measured
+  (`PR #871 <https://github.com/eclipse-qrisp/Qrisp/pull/871>`_).
+
+* Fixed terminal sampling returning fewer than ``shots`` samples from
+  :func:`~qrisp.jasp.sample` when distinct measurement results decode to the
+  same value (e.g. under a ``post_processor`` that is not injective). The
+  counts of such outcomes are now summed instead of overwritten
+  (`PR #749 <https://github.com/eclipse-qrisp/Qrisp/pull/749>`_).
+
+* Fixed :func:`~qrisp.jasp.sample` ignoring its ``post_processor`` when
+  called outside of a Jasp-traced function
+  (`PR #749 <https://github.com/eclipse-qrisp/Qrisp/pull/749>`_).
 
 * Fixed the lowering of unsigned integers by
   :meth:`Jaspr.to_mlir <qrisp.jasp.Jaspr.to_mlir>` with
@@ -527,6 +587,18 @@ Bug Fixes
 
   (`PR #917 <https://github.com/eclipse-qrisp/Qrisp/pull/917>`_).
 
+* Under :func:`~qrisp.jasp.boolean_simulation`, measuring a single qubit
+  returned a ``uint64`` instead of a boolean, so ``~measure(qb)``, and
+  ``invert=True`` or ``ctrl_state=0`` on measured booleans, gave wrong
+  results. Measured qubits are now booleans, as with
+  :func:`~qrisp.jasp.jaspify`
+  (`PR #912 <https://github.com/eclipse-qrisp/Qrisp/pull/912>`_).
+
+* Outside of Jasp mode, :func:`measure <qrisp.measure>` raised a
+  ``ValueError`` for a :class:`~qrisp.QuantumArray` whose elements have
+  several qubits. Every qubit of the array now gets its own classical bit
+  (`PR #912 <https://github.com/eclipse-qrisp/Qrisp/pull/912>`_).
+
 * The multiplication of a :class:`~qrisp.QuantumModulus` by a classical factor
   (``qm *= X`` and ``qm * X``, and ``QuantumArray @ matrix``) now chooses the
   Montgomery shift from the number of qubits of the register, as the Montgomery
@@ -638,6 +710,13 @@ Bug Fixes
 
   (`PR #949 <https://github.com/eclipse-qrisp/Qrisp/pull/949>`_).
 
+* Fixed Qiskit circuits containing ``RYYGate`` failing to convert back to
+  Qiskit after :meth:`QuantumCircuit.from_qiskit
+  <qrisp.QuantumCircuit.from_qiskit>`, which also broke printing them.
+  ``RYYGate`` was not registered for import, so it was imported as a generic
+  gate that lost its angle.
+  (`PR #1059 <https://github.com/eclipse-qrisp/Qrisp/pull/1059>`_).
+
 Compatibility
 -------------
 
@@ -652,13 +731,24 @@ Compatibility
   generic ``Exception``. Code using ``except Exception:`` is unaffected
   (`PR #846 <https://github.com/eclipse-qrisp/Qrisp/pull/846>`_).
 
+* In Jasp mode, :func:`measure <qrisp.measure>` now raises a ``TypeError`` for
+  unsupported inputs and a ``RuntimeError`` when the quantum state is lost,
+  instead of a generic ``Exception``. The messages are unchanged, and code using
+  ``except Exception:`` is unaffected
+  (`PR #912 <https://github.com/eclipse-qrisp/Qrisp/pull/912>`_).
+
 * :meth:`BlockEncoding.dagger <qrisp.block_encodings.BlockEncoding.dagger>`
-  now guarantees only that the result encodes the Hermitian conjugate
-  :math:`A^\dagger` with the same normalization; its unitary is no longer
-  guaranteed to be the inverse of the original unitary. For products and
-  linear combinations, ``dagger()`` builds the structural dagger (reversed,
-  conjugated factors for products; conjugated coefficients and terms for
-  linear combinations)
+  now only guarantees that the returned encoding represents the Hermitian
+  conjugate :math:`A^\dagger` with the same normalization, rather than
+  inverting the original block-encoding unitary directly. For sums and
+  products, ``dagger()`` conjugates each term or reverses and conjugates the
+  factors
+  (`PR #1041 <https://github.com/eclipse-qrisp/Qrisp/pull/1041>`_).
+
+* For :class:`~qrisp.block_encodings.BlockEncoding` linear combinations and
+  products, ``alpha`` is now read-only (assigning to it raises
+  ``AttributeError``), and the size, type, and number of ancillas returned by
+  ``apply()`` have changed
   (`PR #1041 <https://github.com/eclipse-qrisp/Qrisp/pull/1041>`_).
 
 * :ref:`IQPE <IQPE>` returns the phase instead of twice the phase modulo 1
@@ -694,6 +784,13 @@ Compatibility
   part of a non-Hermitian input should pass ``O.hermitize()`` or
   ``0.5 * (A + A.conj().T)`` explicitly.
 
+* The QCLA adder (``qcla``, ``cq_qcla`` and ``qq_qcla``) is deprecated and will
+  be removed in Qrisp v0.12. Calling any of these still works but emits a
+  ``QrispDeprecationWarning``. Removing it is part of the plan to introduce a
+  new quantum adder interface that will provide a single, unified way to select
+  an in-place adder
+  (`PR #1028 <https://github.com/eclipse-qrisp/Qrisp/pull/1028>`_).
+
 .. Add compatibility notes above this line
 
 New Tutorials/ Updated Documentation
@@ -727,12 +824,80 @@ New Tutorials/ Updated Documentation
 * Fixed the installation verification command in the getting started documentation
   (`PR #935 <https://github.com/eclipse-qrisp/Qrisp/pull/935>`_).
 
-
+* :doc:`Dynamical Cooling tutorial </general/tutorial/dynamical_cooling>` - A new tutorial
+  on using Qrisp to implement the ground state preparation algorithm
+  by `Motlagh et al. <https://arxiv.org/abs/2404.05810>`_ with BlockEncodings
+  (`PR #987 <https://github.com/eclipse-qrisp/Qrisp/pull/987>`_).
 
 .. Add new tutorials above this line
 
 API Changes
 -----------
+
+* :meth:`QubitOperator.expectation_value <qrisp.operators.qubit.QubitOperator.expectation_value>`
+  takes the targeted standard deviation of the estimate either as an absolute
+  tolerance ``atol`` or as a tolerance ``rtol`` relative to the sum of the
+  absolute values of the operator's non-identity Pauli coefficients. The
+  default changed from an absolute precision of 0.01 to ``rtol=0.01``. The
+  number of shots therefore no longer grows with the size of the operator
+  and stays below about :math:`10^4`, while the absolute error of operators
+  whose coefficients sum to more than 1 grows accordingly. Pass ``atol=0.01``
+  to keep the previous accuracy. The same default applies to
+  :meth:`VQEProblem.run <qrisp.vqe.VQEProblem.run>` and
+  :meth:`VQEProblem.train_function <qrisp.vqe.VQEProblem.train_function>`
+  unless ``atol`` or ``rtol`` is passed in ``mes_kwargs``. The same default
+  applies to :meth:`DCQOProblem.run <qrisp.cold.DCQOProblem.run>`, which
+  takes ``atol`` or ``rtol``. Its ``precision`` argument is deprecated in
+  favor of ``atol``, which has the same meaning.
+
+  :meth:`VQEProblem.benchmark <qrisp.vqe.VQEProblem.benchmark>` takes
+  ``atol_range`` or ``rtol_range`` instead of ``precision_range``, which is
+  deprecated in favor of ``atol_range``. :ref:`VQEBenchmark` stores the
+  tolerances in the attributes ``atol`` and ``rtol`` (``None`` for the one
+  not used), and its run data has the entries ``atol`` and ``rtol``. The
+  attribute ``precision`` and the run data entry ``precision`` are
+  deprecated. Both emit a ``QrispDeprecationWarning``.
+
+  ``precision`` is deprecated in favor of ``atol``, which has the same
+  meaning, and ``diagonalisation_method`` is deprecated in favor of
+  ``diagonalization_method``. Both emit a ``QrispDeprecationWarning``. All
+  arguments after ``state_prep`` are now keyword-only. ``state_prep`` must
+  return a :ref:`QuantumVariable`; other return values, such as a
+  :ref:`QuantumArray`, raise a ``TypeError``. Previously, only a
+  ``QuantumArray`` of single-qubit variables happened to work, and only in
+  static mode. The ``measurement_data`` argument and the
+  ``QubitOperatorMeasurement`` class have been removed, as has the
+  ``measurement_data`` argument of ``VQEProblem.optimization_routine``. The
+  internal helpers ``get_measurement`` and ``get_jasp_measurement`` are no
+  longer importable from ``qrisp.operators``. In Jasp mode, ``backend``,
+  ``compile=False``, ``compilation_kwargs``, ``precompiled_qc`` and
+  ``subs_dic`` now raise a ``ValueError`` instead of being ignored, because
+  they only apply to static execution. Every measurement group now receives at least one shot,
+  so operators with groups of very small coefficients, or consisting only of
+  an identity term, no longer fail.
+
+  The grouping and shot allocation are now computed once, when
+  ``expectation_value`` is called, instead of on every evaluation of the
+  returned function. The returned function measures the operator as it was
+  at that time and accepts a ``subs_dic`` argument, so a parametrized circuit
+  passed as ``precompiled_qc`` can be evaluated for many parameter values with
+  a single function. :meth:`VQEProblem.run <qrisp.vqe.VQEProblem.run>` and
+  :meth:`DCQOProblem.run <qrisp.cold.DCQOProblem.run>` use this to avoid
+  recomputing the grouping in every optimization step. Passing ``subs_dic``
+  to ``expectation_value`` itself is deprecated and emits a
+  ``QrispDeprecationWarning``; pass it to the returned function instead
+  (`PR #871 <https://github.com/eclipse-qrisp/Qrisp/pull/871>`_).
+
+* Removed ``multi_hamiltonian_measurement`` from ``qrisp.operators``. It
+  called a method that no longer exists and failed with an ``AttributeError``
+  on every call. Use
+  :meth:`expectation_value <qrisp.operators.qubit.QubitOperator.expectation_value>`
+  for each Hamiltonian instead
+  (`PR #871 <https://github.com/eclipse-qrisp/Qrisp/pull/871>`_).
+
+* Removed the deprecated ``qswitch`` function and its module
+  ``qrisp.alg_primitives.program_control.switch_case``. Use
+  :func:`q_switch <qrisp.q_switch>` instead.
 
 * The PyTket converter has been removed in this release: the
   ``qrisp.interface.converter.pytket_converter`` module and its exports,
@@ -822,6 +987,11 @@ API Changes
 
 Development
 -----------
+
+* Removed the obsolete ``src/qrisp/examples`` directory. These standalone
+  scripts were not part of the installed package and duplicated examples that
+  are maintained in the documentation
+  (`PR #1033 <https://github.com/eclipse-qrisp/Qrisp/pull/1033>`_).
 
 * Added ``jaspr_to_static_register_jaspr``, which rewrites a Jaspr so that all
   qubits come from a single register of fixed size allocated at program start.
@@ -946,6 +1116,15 @@ Development
   on pull requests. Further packages are added as their examples are fixed
   (`PR #991 <https://github.com/eclipse-qrisp/Qrisp/pull/991>`_).
 
+* Updated the ``pyproject.toml`` license metadata to the
+  `PEP 639 <https://peps.python.org/pep-0639/>`_ SPDX format and removed the
+  deprecated license classifier
+  (`Issue #1044 <https://github.com/eclipse-qrisp/Qrisp/issues/1044>`_,
+  `PR #1048 <https://github.com/eclipse-qrisp/Qrisp/pull/1048>`_).
+
+* Added ``AGENTS.md`` to ``.gitignore`` so that developers can keep their own
+  agent conventions locally without committing them.
+
 Dependency Upgrades
 -------------------
 
@@ -984,11 +1163,6 @@ Dependency Upgrades
   ``sphinx.ext.coverage``, ``sphinx.ext.todo`` and
   ``sphinx_toolbox.sidebar_links`` Sphinx extensions
   (`PR #961 <https://github.com/eclipse-qrisp/Qrisp/pull/961>`_).
-
-* Pinned ``qiskit`` to ``<2.6``. With qiskit 2.6.0 on Linux, importing
-  ``qiskit_aer``, ``pyscf`` or PennyLane Lightning after ``qrisp`` fails with
-  ``cannot allocate memory in static TLS block``
-  (`PR #976 <https://github.com/eclipse-qrisp/Qrisp/pull/976>`_).
 
 * Required ``iqm-client[qrisp]>=35.0.0`` in the ``iqm`` and ``dev-testing``
   dependency groups. Older releases do not provide the ``qrisp`` extra, so pip

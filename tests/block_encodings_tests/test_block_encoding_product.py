@@ -14,7 +14,7 @@
 # * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
 # ********************************************************************************
 
-"""Tests for ProductBlockEncoding semantics, strategies, validation, and compilation."""
+"""Tests for ProductBlockEncoding semantics, methods, validation, and compilation."""
 
 import jax
 import numpy as np
@@ -24,10 +24,10 @@ from jax.tree_util import tree_flatten, tree_unflatten
 
 from qrisp import QuantumBool, QuantumFloat, QuantumVariable, make_jaspr, x, z
 from qrisp.block_encodings import BlockEncoding, ProductBlockEncoding
-from qrisp.jasp import count_ops
+from qrisp.jasp import count_ops, qache
 from qrisp.operators import X, Y, Z
 
-STRATEGIES = ["qubit_efficient", "separate"]
+METHODS = ["qubit_efficient", "separate"]
 
 
 def _counting_encoding(executions, qubit=0, num_ancillas=0):
@@ -41,22 +41,49 @@ def _counting_encoding(executions, qubit=0, num_ancillas=0):
 
 
 #
-# Structure, strategies, execution order, dagger, and validation
+# Structure, methods, execution order, dagger, and validation
 #
 
 
-def test_flattened_separate_strategy_and_immutability():
+def test_block_encoding_product():
+    """BlockEncoding.product returns a single factor unchanged, flattens multiple factors, and validates inputs."""
+    A = BlockEncoding.from_operator(X(0) + 0.4 * Z(0))
+    B = BlockEncoding.from_operator(Y(0) + 0.3 * Z(0))
+    C = BlockEncoding.from_operator(Z(0) + 0.2 * X(0))
+
+    assert BlockEncoding.product([A]) is A
+
+    prod = BlockEncoding.product([A, B @ C])
+    assert isinstance(prod, ProductBlockEncoding)
+    assert prod.factors == (A, B, C)
+    assert prod.method == "qubit_efficient"
+    prep = lambda: QuantumVariable(1)  # noqa: E731
+    compare_distributions(sample_postselected(prod, prep), sample_postselected(A @ B @ C, prep), 1)
+
+    prod_sep = BlockEncoding.product([A, B, C], method="separate")
+    assert prod_sep.method == "separate"
+    assert prod_sep.num_ancs == A.num_ancs + B.num_ancs + C.num_ancs
+
+    with pytest.raises(ValueError, match="At least one product factor"):
+        BlockEncoding.product([])
+    with pytest.raises(ValueError, match="Unknown product method"):
+        BlockEncoding.product([A, B], method="unknown")
+    with pytest.raises(TypeError, match="BlockEncoding"):
+        BlockEncoding.product([A, object()])
+
+
+def test_flattened_separate_method_and_immutability():
     """Nested products flatten in mathematical order and expose factors immutably."""
     first = BlockEncoding(2, [QuantumFloat(2)], lambda ancilla, operand: None)
     second = BlockEncoding(3, [QuantumBool()], lambda ancilla, operand: None)
     third = BlockEncoding(5, [QuantumFloat(1)], lambda ancilla, operand: None)
 
-    nested = ProductBlockEncoding([first, second], strategy="separate")
-    product = ProductBlockEncoding([nested, third], strategy="separate")
+    nested = ProductBlockEncoding([first, second], method="separate")
+    product = ProductBlockEncoding([nested, third], method="separate")
 
     assert isinstance(product, ProductBlockEncoding)
     assert product.factors == (first, second, third)
-    assert product.strategy == "separate"
+    assert product.method == "separate"
     assert product.alpha == 30
     assert product.num_ancs == first.num_ancs + second.num_ancs + third.num_ancs
     assert [template.qv_size for template in product._anc_templates] == [2, 1, 1]
@@ -69,29 +96,29 @@ def test_flattened_separate_strategy_and_immutability():
         product._factors = ()
 
 
-def test_default_qubit_efficient_strategy_and_pytree():
-    """ProductBlockEncoding defaults to qubit_efficient and preserves strategy across PyTree and dagger."""
+def test_default_qubit_efficient_method_and_pytree():
+    """ProductBlockEncoding defaults to qubit_efficient and preserves method across PyTree and dagger."""
     calls = []
     factor = BlockEncoding(1, [QuantumBool()], lambda anc, op: calls.append("factor"))
     product = ProductBlockEncoding([factor])
 
-    assert product.strategy == "qubit_efficient"
-    assert (factor @ factor).strategy == "qubit_efficient"
+    assert product.method == "qubit_efficient"
+    assert (factor @ factor).method == "qubit_efficient"
     product.unitary(*product.create_ancillas(), QuantumVariable(1))
     assert calls == ["factor"]
     assert product.num_ancs == factor.num_ancs
 
     leaves, treedef = tree_flatten(product)
     reconstructed = tree_unflatten(treedef, leaves)
-    assert reconstructed.strategy == "qubit_efficient"
-    assert reconstructed.dagger().strategy == "qubit_efficient"
+    assert reconstructed.method == "qubit_efficient"
+    assert reconstructed.dagger().method == "qubit_efficient"
 
-    with pytest.raises(ValueError, match="Unknown product strategy"):
-        ProductBlockEncoding([factor], strategy="unknown")
+    with pytest.raises(ValueError, match="Unknown product method"):
+        ProductBlockEncoding([factor], method="unknown")
     with pytest.raises(AttributeError):
-        product.strategy = "separate"
+        product.method = "separate"
     with pytest.raises(AttributeError):
-        product._strategy = "separate"
+        product._method = "separate"
 
 
 def test_qubit_efficient_reuses_heterogeneous_ancillas():
@@ -100,7 +127,7 @@ def test_qubit_efficient_reuses_heterogeneous_ancillas():
     second = BlockEncoding(1, [QuantumFloat(1)], lambda *args: None)
     third = BlockEncoding(1, [QuantumBool(), QuantumBool()], lambda *args: None)
 
-    product = ProductBlockEncoding([first, second, third], strategy="qubit_efficient")
+    product = ProductBlockEncoding([first, second, third], method="qubit_efficient")
 
     assert product.num_ancs == 2
     assert [template.qv_size for template in product._anc_templates] == [2, 3]
@@ -112,10 +139,10 @@ def test_qubit_efficient_counts_only_factors_with_ancillas():
     second = BlockEncoding(1, [QuantumBool()], lambda *args: None)
     unitary = BlockEncoding(1, [], lambda *args: None)
 
-    product = ProductBlockEncoding([unitary, first, unitary, second, unitary], strategy="qubit_efficient")
+    product = ProductBlockEncoding([unitary, first, unitary, second, unitary], method="qubit_efficient")
     assert [template.qv_size for template in product._anc_templates] == [1, 2]
 
-    single_anc = ProductBlockEncoding([unitary, first, unitary], strategy="qubit_efficient")
+    single_anc = ProductBlockEncoding([unitary, first, unitary], method="qubit_efficient")
     assert [template.qv_size for template in single_anc._anc_templates] == [2]
 
 
@@ -126,10 +153,10 @@ def test_qubit_efficient_keeps_few_quantum_bool_ancillas_separate():
         return BlockEncoding(1, [QuantumBool()], lambda *args: None)
 
     unitary = BlockEncoding(1, [], lambda *args: None)
-    five = ProductBlockEncoding([bool_factor() for _ in range(5)] + [unitary], strategy="qubit_efficient")
-    six = ProductBlockEncoding([bool_factor() for _ in range(6)], strategy="qubit_efficient")
+    five = ProductBlockEncoding([bool_factor() for _ in range(5)] + [unitary], method="qubit_efficient")
+    six = ProductBlockEncoding([bool_factor() for _ in range(6)], method="qubit_efficient")
     mixed = ProductBlockEncoding(
-        [bool_factor(), BlockEncoding(1, [QuantumFloat(1)], lambda *args: None)], strategy="qubit_efficient"
+        [bool_factor(), BlockEncoding(1, [QuantumFloat(1)], lambda *args: None)], method="qubit_efficient"
     )
 
     assert [t.qv_size for t in five._anc_templates] == [1] * 5
@@ -164,11 +191,11 @@ def test_qubit_efficient_keeps_few_quantum_bool_ancillas_separate():
         "factors_without_ancillas_interleaved",
     ],
 )
-def test_qubit_efficient_matches_separate_strategy(operators):
-    """Qubit-efficient and separate product strategies produce identical output distributions."""
+def test_qubit_efficient_matches_separate_method(operators):
+    """Qubit-efficient and separate product methods produce identical output distributions."""
     factors = [BlockEncoding.from_operator(op) for op in operators]
-    separate = ProductBlockEncoding(factors, strategy="separate")
-    qubit_efficient = ProductBlockEncoding(factors, strategy="qubit_efficient")
+    separate = ProductBlockEncoding(factors, method="separate")
+    qubit_efficient = ProductBlockEncoding(factors, method="qubit_efficient")
     n = max(op.find_minimal_qubit_amount() for op in operators)
     prep = lambda: QuantumVariable(n)  # noqa: E731
 
@@ -225,21 +252,21 @@ def test_factors_are_kept_as_written_and_validated():
 #
 
 
-@pytest.mark.parametrize("strategy", STRATEGIES)
-def test_unitary_identity_is_stable(strategy):
+@pytest.mark.parametrize("method", METHODS)
+def test_unitary_identity_is_stable(method):
     """Accessing product.unitary repeatedly returns the same callable object."""
-    product = ProductBlockEncoding([BlockEncoding.from_eye(0), BlockEncoding.from_eye(1)], strategy=strategy)
+    product = ProductBlockEncoding([BlockEncoding.from_eye(0), BlockEncoding.from_eye(1)], method=method)
     assert product.unitary is product.unitary
     assert product.alpha == product.alpha
 
 
-@pytest.mark.parametrize("strategy", STRATEGIES)
-def test_repeated_application_traces_each_factor_once(strategy):
+@pytest.mark.parametrize("method", METHODS)
+def test_repeated_application_traces_each_factor_once(method):
     """Applying the same product twice traces each factor unitary once."""
     executions = []
     product = ProductBlockEncoding(
         [_counting_encoding(executions), BlockEncoding(1, [], lambda operand: x(operand[1]))],
-        strategy=strategy,
+        method=method,
     )
 
     def circuit():
@@ -252,23 +279,29 @@ def test_repeated_application_traces_each_factor_once(strategy):
     assert len(executions) == 1
 
 
-@pytest.mark.parametrize("strategy", STRATEGIES)
-def test_product_chain_traces_each_factor_once(strategy):
+@pytest.mark.parametrize("method", METHODS)
+def test_product_chain_traces_each_factor_once(method):
     """Longer product chains trace each factor once regardless of chain length."""
     for num_factors in (2, 4, 8):
         executions = []
         factors = [_counting_encoding(executions)] + [
             BlockEncoding(1, [], lambda operand: x(operand[1])) for _ in range(num_factors - 1)
         ]
-        product = ProductBlockEncoding(factors, strategy=strategy)
+        product = ProductBlockEncoding(factors, method=method)
         make_jaspr(lambda: product.apply(QuantumFloat(3)) and None)()
         assert len(executions) == 1
 
 
 def test_shared_factor_is_traced_once_across_products():
-    """A factor appearing multiple times in a product (H @ P @ H) is traced once."""
+    """A qached factor appearing multiple times in a product (H @ P @ H) is traced once."""
     executions = []
-    shared = _counting_encoding(executions)
+
+    @qache
+    def counted(operand):
+        executions.append(None)
+        x(operand[0])
+
+    shared = BlockEncoding(1, [], counted)
     other = BlockEncoding(1, [], lambda operand: x(operand[1]))
 
     product = shared @ other @ shared
@@ -279,8 +312,8 @@ def test_shared_factor_is_traced_once_across_products():
 @pytest.mark.parametrize(
     "name, build",
     [
-        ("separate", lambda a, b: ProductBlockEncoding((a, b), strategy="separate")),
-        ("qubit_efficient, one factor", lambda a, b: ProductBlockEncoding((a,), strategy="qubit_efficient")),
+        ("separate", lambda a, b: ProductBlockEncoding((a, b), method="separate")),
+        ("qubit_efficient, one factor", lambda a, b: ProductBlockEncoding((a,), method="qubit_efficient")),
         ("qubit_efficient, shared workspace", lambda a, b: ProductBlockEncoding((a, b))),
     ],
 )
@@ -317,7 +350,7 @@ def test_factors_sharing_unitary_receive_own_ancilla_templates():
     first = BlockEncoding(1, [QuantumFloat(3, exponent=0)], shared_unitary)
     second = BlockEncoding(1, [QuantumFloat(3, exponent=-2)], shared_unitary)
 
-    product = ProductBlockEncoding((first, second), strategy="qubit_efficient")
+    product = ProductBlockEncoding((first, second), method="qubit_efficient")
     product.apply(QuantumFloat(2))
     assert seen_exponents == [-2, 0]
 
@@ -338,7 +371,7 @@ def test_alpha_stays_concrete_during_tracing():
     assert np.isclose(observed["alpha"], 6.0)
 
 
-@pytest.mark.parametrize("strategy", STRATEGIES)
+@pytest.mark.parametrize("method", METHODS)
 @pytest.mark.parametrize(
     "name, build",
     [
@@ -358,9 +391,9 @@ def test_alpha_stays_concrete_during_tracing():
         ),
     ],
 )
-def test_reuse_across_transformations(name, build, strategy):
+def test_reuse_across_transformations(name, build, method):
     """Reusing one product across multiple JAX transformations leaks no tracers."""
-    product = ProductBlockEncoding(build(), strategy=strategy)
+    product = ProductBlockEncoding(build(), method=method)
 
     def circuit():
         operand = QuantumFloat(4)

@@ -22,7 +22,7 @@ from _helpers import compare_distributions, sample_postselected
 
 from qrisp import QuantumFloat, QuantumVariable, h, make_jaspr, x
 from qrisp.block_encodings import BlockEncoding
-from qrisp.jasp import count_ops
+from qrisp.jasp import count_ops, qache
 from qrisp.operators import X, Y, Z
 
 
@@ -168,9 +168,10 @@ def test_transducer_qsvt_multivariate_rational():
 
 
 def test_transducer_shared_child_traced_once_and_counts_ops():
-    """Repeated child encodings in a transducer share one qached trace and support resource estimation."""
+    """Repeated qached child encodings in a transducer share one trace and support resource estimation."""
     executions = []
 
+    @qache
     def counted(operand):
         executions.append(None)
         x(operand[0])
