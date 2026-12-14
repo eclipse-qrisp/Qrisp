@@ -2414,6 +2414,13 @@ class QubitOperator(Hamiltonian):
 
     def unitaries(self):
         r"""Returns unitiaries and coefficients for the Pauli representation of the operator.
+
+        .. deprecated:: 0.10
+
+            ``unitaries`` is deprecated and will be removed in Qrisp 0.12.
+            Use :meth:`lcu_decomposition` instead, which returns ``(coeffs, unitaries, is_hermitian)``
+            without implicitly hermitizing the operator (note the swapped return order).
+
         Note that this method will always consider the **hermitized** operator, i.e.
 
         .. math::
@@ -2514,8 +2521,8 @@ class QubitOperator(Hamiltonian):
 
         """
         warnings.warn(
-            "QubitOperator.unitaries() is deprecated and will be removed in a future release. "
-            "Use QubitOperator.lcu_decomposition() instead.",
+            "'QubitOperator.unitaries()' is deprecated and will be removed in Qrisp 0.12. "
+            "Use 'QubitOperator.lcu_decomposition()' instead.",
             QrispDeprecationWarning,
             stacklevel=2,
         )
