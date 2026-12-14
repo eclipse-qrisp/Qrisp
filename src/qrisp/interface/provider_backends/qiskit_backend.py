@@ -25,7 +25,6 @@ from typing import cast
 
 from qiskit import QuantumCircuit, transpile
 from qiskit.providers import Backend as QiskitBackendBase
-from qiskit.providers import BackendV2
 
 from qrisp.circuit.quantum_circuit import QuantumCircuit as QrispQuantumCircuit
 from qrisp.interface.backend import Backend
@@ -518,18 +517,18 @@ class QiskitRuntimeBackend(QiskitBackend):
     api_token : str or None, optional
         IBM Cloud API token used to authenticate with the Qiskit Runtime service.
         If ``None``, the saved account or environment credentials are used.
-    backend : str, BackendV2 or None, optional
-        Name of the IBM Quantum backend, or a Qiskit ``BackendV2`` instance such
-        as an ``IBMBackend``, a fake backend like ``FakeFez`` or an
-        ``AerSimulator``. An instance is used as-is, without building a runtime
-        service: an ``IBMBackend`` is already bound to the service that
+    backend : str, IBMBackend or None, optional
+        Name of the IBM Quantum backend, or an ``IBMBackend`` instance. An
+        instance is used as-is: it is already bound to the runtime service that
         authenticated it, so *api_token* and *instance* must not be passed
         alongside it. If ``None``, the least-busy available backend is selected
-        automatically.
+        automatically. Other Qiskit backends, such as fake backends like
+        ``FakeFez`` or simulators like ``AerSimulator``, run through
+        :class:`QiskitBackend` instead.
     channel : str, optional
         Channel type for the Runtime service. Available: ``"ibm_cloud"`` or
         ``"ibm_quantum_platform"``. Defaults to ``"ibm_cloud"``. Ignored when
-        *backend* is a ``BackendV2`` instance.
+        *backend* is an ``IBMBackend`` instance.
     mode : str, optional
         Execution mode. ``"job"`` submits each circuit batch as an independent
         job; ``"session"`` opens a persistent session for lower latency across
@@ -541,9 +540,9 @@ class QiskitRuntimeBackend(QiskitBackend):
     Raises
     ------
     TypeError
-        If *backend* is neither a string, ``None`` nor a ``BackendV2`` instance,
-        or if *api_token* or *instance* is passed alongside a ``BackendV2``
-        instance.
+        If *backend* is neither a string, ``None`` nor an ``IBMBackend``
+        instance, or if *api_token* or *instance* is passed alongside an
+        ``IBMBackend`` instance.
 
     Attributes
     ----------
@@ -586,12 +585,6 @@ class QiskitRuntimeBackend(QiskitBackend):
     >>> service = QiskitRuntimeService(token="YOUR_IBM_CLOUD_TOKEN", instance="YOUR_INSTANCE_CRN")
     >>> example_backend = QiskitRuntimeBackend(backend=service.backend("ibm_fez"))
 
-    Any other Qiskit ``BackendV2``, such as a fake backend for local noisy
-    simulation, is used the same way:
-
-    >>> from qiskit_ibm_runtime.fake_provider import FakeFez
-    >>> local_backend = QiskitRuntimeBackend(backend=FakeFez())
-
     """
 
     _job_class = QiskitRuntimeJob
@@ -605,11 +598,11 @@ class QiskitRuntimeBackend(QiskitBackend):
                 "Please install qiskit-ibm-runtime to use QiskitRuntimeBackend: pip install qiskit-ibm-runtime"
             ) from exc
 
-        if isinstance(backend, BackendV2):
+        if _is_ibm_runtime_backend(backend):
             if api_token is not None or instance is not None:
                 raise TypeError(
-                    "Pass either a BackendV2 instance or api_token/instance to look one up, not both. "
-                    "A BackendV2 instance is used as-is, without a runtime service."
+                    "Pass either an IBMBackend instance or api_token/instance to look one up, not both. "
+                    "An IBMBackend instance is already bound to its authenticated service."
                 )
             qiskit_backend = backend
         elif backend is None or isinstance(backend, str):
@@ -617,7 +610,8 @@ class QiskitRuntimeBackend(QiskitBackend):
             qiskit_backend = service.least_busy() if backend is None else service.backend(backend)
         else:
             raise TypeError(
-                f"backend must be a backend name, None or a BackendV2 instance, not {type(backend).__name__}."
+                "backend must be a backend name, None or an IBMBackend. "
+                f"For other Qiskit backends, use QiskitBackend. Got {type(backend).__name__}."
             )
 
         # Delegate common setup (self.backend, name, options) to QiskitBackend.

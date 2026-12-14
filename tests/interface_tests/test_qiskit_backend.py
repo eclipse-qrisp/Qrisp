@@ -32,6 +32,7 @@ from qiskit_aer import AerSimulator
 
 try:
     import qiskit_ibm_runtime
+    from qiskit_ibm_runtime.fake_provider import FakeFez
 
     _qiskit_ibm_runtime_available = True
 except ImportError:
@@ -829,6 +830,7 @@ def runtime_mocks(monkeypatch):
     mock_service_cls = MagicMock(return_value=mock_service)
 
     mock_module = MagicMock()
+    mock_module.IBMBackend = qiskit_ibm_runtime.IBMBackend
     mock_module.QiskitRuntimeService = mock_service_cls
     mock_module.SamplerV2 = mock_sampler_cls
     mock_module.Session = mock_session_cls
@@ -876,15 +878,22 @@ class TestQiskitRuntimeBackendConstruction:
         runtime_mocks["service_cls"].assert_not_called()
         runtime_mocks["sampler_cls"].assert_called_once_with(ibm_backend)
 
-    def test_fake_backend_instance_used_without_service(self, runtime_mocks):
-        """A non-IBM BackendV2 instance is used as-is, without building a QiskitRuntimeService."""
-        from qiskit_ibm_runtime.fake_provider import FakeFez
-
-        local_backend = FakeFez()
-        backend = QiskitRuntimeBackend(backend=local_backend)
-        assert backend.backend is local_backend
+    @pytest.mark.parametrize(
+        "make_backend",
+        [
+            pytest.param(lambda: FakeFez(), id="FakeFez"),
+            pytest.param(AerSimulator, id="AerSimulator"),
+            pytest.param(
+                lambda: TestQiskitBackendNonHexMemory._iqm_style_backend(["11"]),
+                id="IQM-style",
+            ),
+        ],
+    )
+    def test_non_ibm_backend_instance_raises_type_error(self, runtime_mocks, make_backend):
+        """A Qiskit backend that is not an IBMBackend is rejected with a pointer to QiskitBackend."""
+        with pytest.raises(TypeError, match="For other Qiskit backends, use QiskitBackend"):
+            QiskitRuntimeBackend(backend=make_backend())
         runtime_mocks["service_cls"].assert_not_called()
-        runtime_mocks["sampler_cls"].assert_called_once_with(local_backend)
 
     @pytest.mark.parametrize("backend_name", [None, "ibm_brisbane"])
     def test_service_uses_saved_credentials_without_token(self, runtime_mocks, backend_name):
@@ -893,16 +902,16 @@ class TestQiskitRuntimeBackendConstruction:
         runtime_mocks["service_cls"].assert_called_once_with(channel="ibm_cloud", token=None, instance=None)
 
     @pytest.mark.parametrize("credentials", [{"api_token": "token"}, {"instance": "crn:v1:example"}])
-    def test_backend_instance_with_credentials_raises_type_error(self, runtime_mocks, credentials):
-        """Credentials alongside a BackendV2 instance would be ignored, so they are rejected."""
+    def test_ibm_backend_instance_with_credentials_raises_type_error(self, runtime_mocks, credentials):
+        """Credentials alongside an IBMBackend instance would be ignored, so they are rejected."""
         ibm_backend = MagicMock(spec=qiskit_ibm_runtime.IBMBackend)
-        with pytest.raises(TypeError, match="BackendV2 instance"):
+        with pytest.raises(TypeError, match="IBMBackend instance"):
             QiskitRuntimeBackend(backend=ibm_backend, **credentials)
 
     @pytest.mark.parametrize("invalid_backend", [42, object()])
     def test_invalid_backend_type_raises_type_error(self, runtime_mocks, invalid_backend):
-        """A backend that is neither a name, None nor a BackendV2 instance is rejected."""
-        with pytest.raises(TypeError, match="backend must be"):
+        """A backend that is neither a name, None nor an IBMBackend instance is rejected."""
+        with pytest.raises(TypeError, match="backend must be a backend name, None or an IBMBackend"):
             QiskitRuntimeBackend(backend=invalid_backend)
         runtime_mocks["service_cls"].assert_not_called()
 
@@ -1004,26 +1013,20 @@ class TestQiskitRuntimeBackendIntegration:
     @pytest.fixture()
     def backend(self, monkeypatch):
         """QiskitRuntimeBackend backed by a real AerSimulator and real SamplerV2."""
-        from qiskit_ibm_runtime import SamplerV2
+        from qiskit_ibm_runtime import IBMBackend, SamplerV2
 
         aer = AerSimulator()
         mock_service = MagicMock()
         mock_service.least_busy.return_value = aer
 
         mock_module = MagicMock()
+        mock_module.IBMBackend = IBMBackend
         mock_module.QiskitRuntimeService = MagicMock(return_value=mock_service)
         mock_module.SamplerV2 = SamplerV2
         mock_module.Session = MagicMock()
         monkeypatch.setitem(sys.modules, "qiskit_ibm_runtime", mock_module)
 
         return QiskitRuntimeBackend(api_token="fake-token")
-
-    @pytest.mark.parametrize("mode", ["job", "session"])
-    def test_simulator_instance_runs_without_service(self, mode):
-        """A passed-in AerSimulator runs through the real SamplerV2 and Session without any mocks."""
-        backend = QiskitRuntimeBackend(backend=AerSimulator(), mode=mode)
-        counts = backend.run(_simple_circuit(), shots=40)
-        assert sum(counts.values()) == 40
 
     def test_run_returns_counts_that_sum_to_shots(self, backend):
         """run() produces a counts dict whose values sum to the requested shot count."""

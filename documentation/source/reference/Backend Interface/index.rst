@@ -641,11 +641,9 @@ Qiskit Runtime service and supports both single-job and session execution modes:
 If ``api_token`` is omitted, the saved account (``~/.qiskit/qiskit-ibm.json``)
 or the ``QISKIT_IBM_TOKEN`` environment variable is used.
 
-If you already hold a Qiskit ``BackendV2`` instance, pass it directly instead.
-An ``IBMBackend`` from an authenticated runtime service is already bound to the
-service that authenticated it, so no ``api_token`` is needed. Fake backends such
-as ``FakeFez`` and simulators such as ``AerSimulator`` run locally through the
-same ``SamplerV2`` path:
+If you already hold an ``IBMBackend`` from an authenticated runtime service,
+pass it directly instead. It is already bound to the service that authenticated
+it, so no ``api_token`` is needed:
 
 .. code-block:: python
 
@@ -655,9 +653,9 @@ same ``SamplerV2`` path:
    service = QiskitRuntimeService(token="YOUR_IBM_CLOUD_TOKEN", instance="YOUR_INSTANCE_CRN")
    backend = QiskitRuntimeBackend(backend=service.backend("ibm_fez"))
 
-   from qiskit_ibm_runtime.fake_provider import FakeFez
-
-   local_backend = QiskitRuntimeBackend(backend=FakeFez())
+Other Qiskit backends, such as fake backends like ``FakeFez``, simulators like
+``AerSimulator`` or backends of other providers, run through
+:class:`~qrisp.interface.QiskitBackend`.
 
 
 :doc:`IQMBackend <Hardware Backends/IQMBackend>`
