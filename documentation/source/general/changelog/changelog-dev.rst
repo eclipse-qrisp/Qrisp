@@ -89,11 +89,14 @@ Improvements
   rather than a guarantee
   (`PR #806 <https://github.com/eclipse-qrisp/Qrisp/pull/806>`_).
 
-- :class:`~qrisp.interface.QiskitRuntimeBackend` now accepts an ``IBMBackend``
-  instance as ``backend``. The instance is used as-is, so no ``api_token`` is
-  needed: it is already bound to the runtime service that authenticated it.
-  Passing ``api_token`` or ``instance`` alongside an instance raises a
-  ``TypeError``; looking a backend up by name still requires ``api_token``.
+- :class:`~qrisp.interface.QiskitRuntimeBackend` now accepts any Qiskit
+  ``BackendV2`` instance as ``backend``, such as an ``IBMBackend``, a fake
+  backend like ``FakeFez`` or an ``AerSimulator``. The instance is used as-is,
+  without building a runtime service, so no ``api_token`` is needed. Passing
+  ``api_token`` or ``instance`` alongside an instance raises a ``TypeError``,
+  as does a ``backend`` that is neither a name, ``None`` nor a ``BackendV2``.
+  ``api_token`` is now optional: looking a backend up by name or picking the
+  least busy one without it uses the saved account or environment credentials.
 
 - Updated docstrings for ``sample()``, ``expectation_value()``, and
   ``terminal_sampling()`` to use "sampling kernel" terminology and document
