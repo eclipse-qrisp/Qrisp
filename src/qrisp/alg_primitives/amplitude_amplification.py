@@ -25,7 +25,7 @@ import numpy as np
 from qrisp.alg_primitives.reflection import reflection
 from qrisp.core import QuantumArray, QuantumVariable, merge, recursive_qs_search
 from qrisp.environments import IterationEnvironment
-from qrisp.jasp import check_for_tracing_mode, jrange
+from qrisp.jasp import check_for_tracing_mode as is_tracing, jrange
 
 
 def amplitude_amplification(
@@ -92,25 +92,18 @@ def amplitude_amplification(
     Examples
     --------
     We define a function that prepares the state :math:`\ket{\Psi}=\cos(\frac{\pi}{16})\ket{0}+\sin(\frac{\pi}{16})\ket{1}`
-    and an oracle that tags the good state :math:`\ket{1}`. In this case, we have :math:`a=\sin^2(\frac{\pi}{16})\approx 0.19509`.
+    and an oracle that tags the good state :math:`\ket{1}`. In this case, we have :math:`a=\sin^2(\frac{\pi}{16})\approx 0.03806`.
 
-    ::
-
-        from qrisp import z, ry, QuantumBool, amplitude_amplification
-        import numpy as np
-
-        def state_function(qb):
-            ry(np.pi/8,qb)
-
-        def oracle_function(qb):
-            z(qb)
-
-        qb = QuantumBool()
-
-        state_function(qb)
-
+    >>> import numpy as np
+    >>> from qrisp import QuantumBool, amplitude_amplification, ry, z
+    >>> def state_function(qb):
+    ...     ry(np.pi / 8, qb)
+    >>> def oracle_function(qb):
+    ...     z(qb)
+    >>> qb = QuantumBool()
+    >>> state_function(qb)
     >>> qb.qs.statevector(decimals=5)
-    0.98079∣False⟩+0.19509∣True⟩
+    0.98079*|False> + 0.19509*|True>
 
     We can enhance the probability of measuring the good state with amplitude amplification:
 
@@ -166,9 +159,7 @@ def _ylc_phases(p_min: float, delta: float) -> tuple[np.ndarray, np.ndarray]:
 
     delta_amp = np.sqrt(delta)
     L_min = np.arccosh(1.0 / delta_amp) / np.arccosh(1.0 / np.sqrt(1.0 - p_min))
-    num_iters = max(int(np.ceil((L_min - 1.0) / 2.0)), 0)
-    if num_iters == 0:
-        return np.array([], dtype=float), np.array([], dtype=float)
+    num_iters = int(np.ceil((L_min - 1.0) / 2.0))
 
     L = 2 * num_iters + 1
     gamma = 1.0 / np.cosh(np.arccosh(1.0 / delta_amp) / L)
@@ -227,25 +218,20 @@ def fixed_point_amplitude_amplification(  # noqa: PLR0913, PLR0917
 
     Examples
     --------
-    Amplify a state with unknown success probability :math:`p \ge 0.04` to at least
+    Amplify a state with unknown success probability :math:`p \ge 0.03` to at least
     :math:`1 - \delta = 0.99`:
 
-    ::
-
-        import numpy as np
-        from qrisp import QuantumBool, fixed_point_amplitude_amplification, p, ry
-
-        def state_function(qb):
-            ry(np.pi / 8, qb)
-
-        def oracle_function(qb, phase):
-            p(phase, qb)
-
-        qb = QuantumBool()
-        state_function(qb)
-        fixed_point_amplitude_amplification([qb], state_function, oracle_function, p_min=0.04, delta=0.01)
-        qb.get_measurement()[True]
-        # >= 0.99
+    >>> import numpy as np
+    >>> from qrisp import QuantumBool, fixed_point_amplitude_amplification, p, ry
+    >>> def state_function(qb):
+    ...     ry(np.pi / 8, qb)
+    >>> def oracle_function(qb, phase):
+    ...     p(phase, qb)
+    >>> qb = QuantumBool()
+    >>> state_function(qb)
+    >>> fixed_point_amplitude_amplification([qb], state_function, oracle_function, p_min=0.03, delta=0.01)
+    >>> qb.get_measurement()[True] >= 0.99
+    True
 
     """
     alphas, betas = _ylc_phases(p_min, delta)
@@ -258,24 +244,13 @@ def fixed_point_amplitude_amplification(  # noqa: PLR0913, PLR0917
     if isinstance(args, (QuantumVariable, QuantumArray)):
         args = [args]
 
-    if check_for_tracing_mode():
-        jnp_alphas = jnp.asarray(alphas)
-        jnp_betas = jnp.asarray(betas)
-        for i in jrange(len(alphas)):
-            oracle_function(*args, phase=jnp_betas[i], **kwargs_oracle)
-            reflection(
-                args,
-                state_function=state_function,
-                phase=-jnp_alphas[i],
-                reflection_indices=reflection_indices,
-            )
-    else:
-        merge(args)
-        for alpha, beta in zip(alphas, betas):
-            oracle_function(*args, phase=float(beta), **kwargs_oracle)
-            reflection(
-                args,
-                state_function=state_function,
-                phase=float(-alpha),
-                reflection_indices=reflection_indices,
-            )
+    alphas, betas = (jnp.asarray(alphas), jnp.asarray(betas)) if is_tracing() else (alphas.tolist(), betas.tolist())
+
+    for i in jrange(len(alphas)):
+        oracle_function(*args, phase=betas[i], **kwargs_oracle)
+        reflection(
+            args,
+            state_function=state_function,
+            phase=-alphas[i],
+            reflection_indices=reflection_indices,
+        )
