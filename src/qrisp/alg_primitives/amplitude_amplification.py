@@ -25,7 +25,7 @@ import numpy as np
 from qrisp.alg_primitives.reflection import reflection
 from qrisp.core import QuantumArray, QuantumVariable, merge, recursive_qs_search
 from qrisp.environments import IterationEnvironment
-from qrisp.jasp import check_for_tracing_mode, jrange
+from qrisp.jasp import check_for_tracing_mode as is_tracing, jrange
 
 
 def amplitude_amplification(
@@ -244,23 +244,13 @@ def fixed_point_amplitude_amplification(  # noqa: PLR0913, PLR0917
     if isinstance(args, (QuantumVariable, QuantumArray)):
         args = [args]
 
-    if check_for_tracing_mode():
-        jnp_alphas = jnp.asarray(alphas)
-        jnp_betas = jnp.asarray(betas)
-        for i in jrange(len(alphas)):
-            oracle_function(*args, phase=jnp_betas[i], **kwargs_oracle)
-            reflection(
-                args,
-                state_function=state_function,
-                phase=-jnp_alphas[i],
-                reflection_indices=reflection_indices,
-            )
-    else:
-        for alpha, beta in zip(alphas, betas):
-            oracle_function(*args, phase=float(beta), **kwargs_oracle)
-            reflection(
-                args,
-                state_function=state_function,
-                phase=float(-alpha),
-                reflection_indices=reflection_indices,
-            )
+    alphas, betas = (jnp.asarray(alphas), jnp.asarray(betas)) if is_tracing() else (alphas.tolist(), betas.tolist())
+
+    for i in jrange(len(alphas)):
+        oracle_function(*args, phase=betas[i], **kwargs_oracle)
+        reflection(
+            args,
+            state_function=state_function,
+            phase=-alphas[i],
+            reflection_indices=reflection_indices,
+        )
