@@ -25,7 +25,8 @@ import numpy as np
 from qrisp.alg_primitives.reflection import reflection
 from qrisp.core import QuantumArray, QuantumVariable, merge, recursive_qs_search
 from qrisp.environments import IterationEnvironment
-from qrisp.jasp import check_for_tracing_mode as is_tracing, jrange
+from qrisp.jasp import check_for_tracing_mode as is_tracing
+from qrisp.jasp import jrange
 
 
 def amplitude_amplification(
@@ -91,8 +92,9 @@ def amplitude_amplification(
 
     Examples
     --------
-    We define a function that prepares the state :math:`\ket{\Psi}=\cos(\frac{\pi}{16})\ket{0}+\sin(\frac{\pi}{16})\ket{1}`
-    and an oracle that tags the good state :math:`\ket{1}`. In this case, we have :math:`a=\sin^2(\frac{\pi}{16})\approx 0.03806`.
+    We define a function that prepares the state
+    :math:`\ket{\Psi}=\cos(\frac{\pi}{16})\ket{0}+\sin(\frac{\pi}{16})\ket{1}` and an oracle that tags
+    the good state :math:`\ket{1}`. In this case, :math:`a=\sin^2(\frac{\pi}{16})\approx 0.03806`.
 
     >>> import numpy as np
     >>> from qrisp import QuantumBool, amplitude_amplification, ry, z
