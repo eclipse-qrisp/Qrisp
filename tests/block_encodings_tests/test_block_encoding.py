@@ -20,6 +20,7 @@ import warnings
 
 import numpy as np
 import pytest
+from _helpers import compare_distributions, postselect_results, sample_postselected
 
 from qrisp import (
     QuantumBool,
@@ -181,10 +182,9 @@ def test_block_encoding_apply_rus_value_error():
     assert "Operation expected 1 operands, but got 2" in str(excinfo.value)
 
 
-def test_block_encoding_apply_aa_jasp_and_static():
-    """apply_aa boosts ancilla-|0> probability to >= 1 - delta and matches apply_rus in Jasp and static modes."""
-    H = X(0) * X(1) + 0.5 * Z(0) * Z(1)
-    BE = BlockEncoding.from_operator(H)
+def test_block_encoding_apply_aa_jasp():
+    """apply_aa boosts ancilla-|0> probability to >= 1 - delta in Jasp mode and handles zero-ancilla encodings."""
+    BE = BlockEncoding.from_operator(X(0) * X(1) + 0.5 * Z(0) * Z(1))
 
     def operand_prep(phi):
         qv = QuantumFloat(2)
@@ -192,32 +192,15 @@ def test_block_encoding_apply_aa_jasp_and_static():
         return qv
 
     @terminal_sampling
-    def run_rus(phi):
-        return BE.apply_rus(operand_prep)(phi)
-
-    @terminal_sampling
     def run_aa(phi):
         operand, ancillas = BE.apply_aa(operand_prep, p_min=0.2, delta=0.01)(phi)
         return operand, *ancillas
 
-    ref = run_rus(np.pi / 4)
-    raw = run_aa(np.pi / 4)
-    good = {k[0]: prob for k, prob in raw.items() if all(a == 0 for a in k[1:])}
-    p_success = sum(good.values())
+    ref = sample_postselected(BE, lambda: operand_prep(np.pi / 4))
+    dist, p_success = postselect_results(run_aa(np.pi / 4), return_success_prob=True)
     assert p_success >= 0.99 - 1e-3
-    for state in range(4):
-        assert np.isclose(good.get(state, 0.0) / p_success, ref.get(state, 0.0), atol=1e-4)
+    compare_distributions(dist, ref, 2, atol=1e-4)
 
-    # Static mode
-    operand, ancillas = BE.apply_aa(operand_prep, p_min=0.2, delta=0.02)(np.pi / 4)
-    static_raw = multi_measurement([operand, *ancillas])
-    static_good = {k[0]: prob for k, prob in static_raw.items() if all(a == 0 for a in k[1:])}
-    static_p = sum(static_good.values())
-    assert static_p >= 0.98 - 1e-3
-    for state in range(4):
-        assert np.isclose(static_good.get(state, 0.0) / static_p, ref.get(state, 0.0), atol=1e-4)
-
-    # Zero-ancilla encoding falls through without amplification
     BE_no_anc = BlockEncoding(1.0, [], lambda qv: x(qv[0]))
 
     @terminal_sampling
@@ -229,8 +212,24 @@ def test_block_encoding_apply_aa_jasp_and_static():
     assert np.isclose(run_no_anc().get(1.0, 0.0), 1.0)
 
 
-def test_block_encoding_apply_aa_low_p_and_validation():
-    """apply_aa amplifies low-probability block encodings and validates inputs."""
+def test_block_encoding_apply_aa_static():
+    """apply_aa boosts ancilla-|0> probability to >= 1 - delta and preserves the target state in static mode."""
+    BE = BlockEncoding.from_operator(X(0) * X(1) + 0.5 * Z(0) * Z(1))
+
+    def operand_prep(phi):
+        qv = QuantumFloat(2)
+        ry(phi, qv[0])
+        return qv
+
+    ref = sample_postselected(BE, lambda: operand_prep(np.pi / 4))
+    operand, ancillas = BE.apply_aa(operand_prep, p_min=0.2, delta=0.02)(np.pi / 4)
+    dist, p_success = postselect_results(multi_measurement([operand, *ancillas]), return_success_prob=True)
+    assert p_success >= 0.98 - 1e-3
+    compare_distributions(dist, ref, 2, atol=1e-4)
+
+
+def test_block_encoding_apply_aa_low_p():
+    """apply_aa amplifies a low-probability block encoding to >= 1 - delta."""
     theta = 0.25  # P(anc == 0) = sin^2(0.25) ~ 0.061
 
     def low_p_unitary(anc, op):
@@ -245,15 +244,23 @@ def test_block_encoding_apply_aa_low_p_and_validation():
         op, ancs = BE_low.apply_aa(lambda: QuantumFloat(1), p_min=0.05, delta=0.01)()
         return op, *ancs
 
-    res = run_low()
-    assert res.get((1.0, False), 0.0) >= 0.99 - 1e-3
+    dist, p_success = postselect_results(run_low(), return_success_prob=True)
+    assert p_success >= 0.99 - 1e-3
+    assert np.isclose(dist.get(1.0, 0.0), 1.0)
+
+
+def test_block_encoding_apply_aa_validation():
+    """apply_aa rejects invalid operand_prep, p_min, delta, and multi-operand encodings."""
+    BE = BlockEncoding.from_operator(X(0) + 0.5 * Z(0))
 
     with pytest.raises(TypeError, match="Expected 'operand_prep' to be a callable"):
-        BE_low.apply_aa(QuantumFloat(1), p_min=0.1)
+        BE.apply_aa(QuantumFloat(1), p_min=0.1)
     with pytest.raises(ValueError, match="p_min"):
-        BE_low.apply_aa(lambda: QuantumFloat(1), p_min=0.0)
+        BE.apply_aa(lambda: QuantumFloat(1), p_min=0.0)
     with pytest.raises(ValueError, match="delta"):
-        BE_low.apply_aa(lambda: QuantumFloat(1), p_min=0.1, delta=1.0)
+        BE.apply_aa(lambda: QuantumFloat(1), p_min=0.1, delta=1.0)
+    with pytest.raises(ValueError, match="Operation expected 1 operands, but got 2"):
+        BE.apply_aa(lambda: (QuantumFloat(1), QuantumFloat(1)), p_min=0.1)()
 
     BE_kron = BlockEncoding.from_operator(X(0)).kron(BlockEncoding.from_operator(Z(0)))
     with pytest.raises(ValueError, match="single-operand"):

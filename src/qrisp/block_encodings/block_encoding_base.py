@@ -523,13 +523,12 @@ class BlockEncoding:
 
         Boosts the probability of measuring all ancillas in $\ket{0}$ to at least
         $1 - \delta$ for any initial success probability $p \ge p_{\min}$, using
-        :func:`~qrisp.fixed_point_amplitude_amplification` without mid-circuit
-        measurements.
+        :func:`~qrisp.fixed_point_amplitude_amplification`.
 
         Parameters
         ----------
         operand_prep : Callable
-            A unitary function ``operand_prep(*args)`` (free of mid-circuit measurements)
+            A unitary function ``operand_prep(*args)``
             that prepares and returns the operand QuantumVariable.
         p_min : float
             Lower bound on the initial success probability $p = \|A\ket{\psi}\|^2 / \alpha^2$,
@@ -556,25 +555,23 @@ class BlockEncoding:
 
         Examples
         --------
-        ::
-
-            import numpy as np
-            from qrisp import QuantumFloat, ry, terminal_sampling
-            from qrisp.block_encodings import BlockEncoding
-            from qrisp.operators import X, Z
-
-            H = X(0) * X(1) + 0.5 * Z(0) * Z(1)
-            BE = BlockEncoding.from_operator(H)
-
-            def operand_prep(phi):
-                qv = QuantumFloat(2)
-                ry(phi, qv[0])
-                return qv
-
-            @terminal_sampling
-            def main():
-                operand, ancillas = BE.apply_aa(operand_prep, p_min=0.2, delta=0.01)(np.pi / 4)
-                return operand, *ancillas
+        >>> import numpy as np
+        >>> from qrisp import QuantumFloat, ry, terminal_sampling
+        >>> from qrisp.block_encodings import BlockEncoding
+        >>> from qrisp.operators import X, Z
+        >>> H = X(0) * X(1) + 0.5 * Z(0) * Z(1)
+        >>> BE = BlockEncoding.from_operator(H)
+        >>> def operand_prep(phi):
+        ...     qv = QuantumFloat(2)
+        ...     ry(phi, qv[0])
+        ...     return qv
+        >>> @terminal_sampling
+        ... def main():
+        ...     operand, ancillas = BE.apply_aa(operand_prep, p_min=0.2, delta=0.01)(np.pi / 4)
+        ...     return operand, *ancillas
+        >>> res = main()
+        >>> sum(prob for key, prob in res.items() if all(a == 0 for a in key[1:])) >= 0.99
+        True
 
         """
         if not callable(operand_prep):
