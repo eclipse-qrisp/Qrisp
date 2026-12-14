@@ -24,6 +24,7 @@
 # submission takes place.
 
 import sys
+import time
 from collections.abc import Mapping
 from unittest.mock import MagicMock
 
@@ -145,6 +146,24 @@ def _make_qiskit_job(
         make_result = _make_primitive_result if from_sampler else _make_backend_result
         mock_job.result.return_value = make_result(counts)
     return mock_job
+
+
+class _JobWithoutTimeoutParameter:
+    """A Qiskit job whose ``result()`` takes no ``timeout``, like a local ``PrimitiveJob`` or a Braket task."""
+
+    def __init__(self, status_name: str = "DONE"):
+        self.status_name = status_name
+        self.result_calls = 0
+
+    def job_id(self) -> str:
+        return "job-without-timeout"
+
+    def status(self):
+        return self.status_name
+
+    def result(self):
+        self.result_calls += 1
+        return _make_backend_result([{"1": 10}])
 
 
 def _simple_circuit() -> QrispQuantumCircuit:
@@ -283,6 +302,18 @@ class TestQiskitJob:
             job.result()
         assert job.last_known_status == JobStatus.ERROR
 
+    def test_result_fetches_again_after_failure_on_job_reported_done(self):
+        """A failed fetch from a DONE job is not cached as DONE without a result."""
+        qiskit_job = _make_qiskit_job(fail=RuntimeError("connection reset"))
+        qiskit_job.status.return_value = MagicMock()
+        qiskit_job.status.return_value.name = "DONE"
+        job = QiskitJob(backend=MagicMock(), qiskit_job=qiskit_job, num_circuits=1)
+        with pytest.raises(JobFailureError):
+            job.result()
+        qiskit_job.result.side_effect = None
+        qiskit_job.result.return_value = _make_backend_result([{"1": 10}])
+        assert job.result().get_counts() == {"1": 10}
+
     # --- result (cancellation path) ---
 
     def test_result_raises_job_cancelled_error_when_cancelled(self):
@@ -389,6 +420,30 @@ class TestQiskitJob:
         with pytest.raises(JobFailureError):
             job.result()
         qiskit_job.result.assert_not_called()
+
+    # --- result (job whose result() takes no timeout) ---
+
+    def test_result_with_timeout_returns_result_of_job_without_timeout_parameter(self):
+        """result(timeout=...) waits for the job itself instead of forwarding timeout to it."""
+        job = QiskitJob(backend=MagicMock(), qiskit_job=_JobWithoutTimeoutParameter(), num_circuits=1)
+        assert job.result(timeout=5).get_counts() == {"1": 10}
+
+    def test_result_with_timeout_raises_timeout_error_when_job_without_timeout_parameter_runs_on(self):
+        """The deadline still holds when the job's own result() cannot enforce it."""
+        qiskit_job = _JobWithoutTimeoutParameter(status_name="RUNNING")
+        job = QiskitJob(backend=MagicMock(), qiskit_job=qiskit_job, num_circuits=1)
+        with pytest.raises(TimeoutError):
+            job.result(timeout=0.05)
+        assert qiskit_job.result_calls == 0
+
+    def test_result_returns_result_after_earlier_timeout(self):
+        """A timed-out result() leaves the job able to return its result once it finishes."""
+        qiskit_job = _JobWithoutTimeoutParameter(status_name="RUNNING")
+        job = QiskitJob(backend=MagicMock(), qiskit_job=qiskit_job, num_circuits=1)
+        with pytest.raises(TimeoutError):
+            job.result(timeout=0.05)
+        qiskit_job.status_name = "DONE"
+        assert job.result().get_counts() == {"1": 10}
 
 
 class TestMapQiskitStatus:
@@ -641,6 +696,15 @@ class TestQiskitBackendIntegration:
         job = real_backend.run_async(_simple_circuit(), shots=10)
         result = job.result(timeout=None)
         assert isinstance(result, JobResult)
+
+    def test_result_after_status_reports_done_returns_result(self, real_backend):
+        """Asking for status() before result() does not lose the result of a finished job."""
+        job = real_backend.run_async(_simple_circuit(), shots=10)
+        deadline = time.monotonic() + 30
+        while job.status() != JobStatus.DONE:
+            assert time.monotonic() < deadline, "Aer job did not finish"
+            time.sleep(0.01)
+        assert sum(job.result().get_counts().values()) == 10
 
     def test_result_called_twice_returns_same_cached_object(self, real_backend):
         """Calling result() twice returns the identical cached JobResult instance."""
@@ -1000,6 +1064,17 @@ class TestQiskitRuntimeBackendSession:
         job = backend.run_async(_simple_circuit(), shots=50)
         assert isinstance(job, QiskitJob)
         runtime_mocks["sampler_cls"].return_value.run.assert_called_once()
+
+
+@_skip_if_no_runtime
+class TestQiskitRuntimeBackendLocalChannel:
+    """Runs on the runtime service's local channel, which simulates fake backends without network access."""
+
+    def test_result_with_timeout_returns_result(self):
+        """A local runtime job, whose result() takes no timeout, still honours result(timeout=...)."""
+        backend = QiskitRuntimeBackend(backend="fake_manila", channel="local")
+        job = backend.run_async(_simple_circuit(), shots=20)
+        assert sum(job.result(timeout=60).get_counts().values()) == 20
 
 
 @_skip_if_no_runtime

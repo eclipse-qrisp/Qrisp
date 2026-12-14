@@ -307,6 +307,14 @@ Other New Features
 Bug Fixes
 ---------
 
+* Fixed ``result()`` of jobs from :class:`~qrisp.interface.QiskitBackend` and
+  :class:`~qrisp.interface.QiskitRuntimeBackend` returning ``None``. This
+  happened after ``status()`` had reported the job as done, and after a
+  ``result(timeout=...)`` call on a job whose own ``result()`` takes no
+  timeout, such as local runtime jobs. Such jobs raised a
+  ``JobFailureError``; ``result(timeout=...)`` now polls their status until
+  the deadline and raises a ``TimeoutError`` once it passes.
+
 * Fixed :meth:`QubitOperator.expectation_value <qrisp.operators.qubit.QubitOperator.expectation_value>`
   in Jasp mode for quantum types whose decoder does not return the measured
   integer, such as a :ref:`QuantumFloat` with a non-zero exponent or a signed

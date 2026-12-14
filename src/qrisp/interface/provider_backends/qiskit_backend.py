@@ -18,10 +18,11 @@
 
 from __future__ import annotations
 
+import inspect
 import re
+import time
 import warnings
 from collections.abc import Mapping
-from typing import cast
 
 from qiskit import QuantumCircuit, transpile
 from qiskit.providers import Backend as QiskitBackendBase
@@ -63,6 +64,15 @@ def _map_qiskit_status(qiskit_job) -> JobStatus:
         "ERROR": JobStatus.ERROR,
     }
     return mapping.get(name, JobStatus.RUNNING)
+
+
+_STATUS_POLL_INTERVAL = 0.1
+
+
+def _accepts_timeout(result_method) -> bool:
+    """Whether a Qiskit job's ``result()`` takes a ``timeout`` argument (a local ``PrimitiveJob`` does not)."""
+    parameters = inspect.signature(result_method).parameters.values()
+    return any(p.name == "timeout" or p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters)
 
 
 def _is_ibm_runtime_backend(backend) -> bool:
@@ -154,15 +164,19 @@ class QiskitJob(Job):
         """Block until the Qiskit job finishes and return the :class:`~qrisp.interface.JobResult`.
 
         Waiting is delegated to Qiskit's own blocking ``job.result()`` call.
-        If the job is already in a terminal state, this method returns (or
-        raises) immediately without making a second call to Qiskit.
+        Once a result has been fetched, or the job has failed or been
+        cancelled, this method returns (or raises) immediately without making
+        a second call to Qiskit.
 
         Parameters
         ----------
         timeout : float or None, optional
             Maximum number of seconds to wait. Forwarded to the underlying
-            Qiskit job's ``result()`` call. ``None`` (the default) waits
-            indefinitely. Raises :exc:`TimeoutError` if the deadline expires.
+            Qiskit job's ``result()`` call; for jobs whose ``result()`` takes
+            no timeout, such as local ``PrimitiveJob`` objects, the job's
+            status is polled until the deadline instead. ``None`` (the
+            default) waits indefinitely. Raises :exc:`TimeoutError` if the
+            deadline expires.
 
         Returns
         -------
@@ -180,30 +194,45 @@ class QiskitJob(Job):
             If *timeout* expires before the job completes.
 
         """
-        if self._last_known_status in JOB_FINAL_STATES:
-            self._raise_for_status(self._last_known_status)
-            return cast(JobResult, self._cached_result)
+        if self._cached_result is not None:
+            return self._cached_result
+        self._raise_for_status(self._last_known_status)
 
         try:
-            # Only pass timeout when explicitly requested: local backends such
-            # as AerSimulator's PrimitiveJob do not accept a timeout argument.
-            if timeout is not None:
-                qiskit_result = self._qiskit_job.result(timeout=timeout)
-            else:
-                qiskit_result = self._qiskit_job.result()
+            qiskit_result = self._fetch_qiskit_result(timeout)
         except TimeoutError:
             self._last_known_status = _map_qiskit_status(self._qiskit_job)
             raise
         except Exception as exc:
-            terminal_status = _map_qiskit_status(self._qiskit_job)
-            self._last_known_status = terminal_status
-            if terminal_status == JobStatus.CANCELLED:
+            status = _map_qiskit_status(self._qiskit_job)
+            # DONE is recorded only together with a result, so a later call fetches it again.
+            if status != JobStatus.DONE:
+                self._last_known_status = status
+            if status == JobStatus.CANCELLED:
                 raise JobCancelledError(f"Qiskit job {self._job_id!r} was cancelled.") from exc
             raise JobFailureError(f"Qiskit job {self._job_id!r} failed: {exc}") from exc
 
-        self._last_known_status = JobStatus.DONE
         self._cached_result = JobResult(self._extract_counts(qiskit_result))
+        self._last_known_status = JobStatus.DONE
         return self._cached_result
+
+    def _fetch_qiskit_result(self, timeout: float | None):
+        """Call the Qiskit job's blocking ``result()``, enforcing *timeout* whether or not it accepts one."""
+        if timeout is None:
+            return self._qiskit_job.result()
+        if _accepts_timeout(self._qiskit_job.result):
+            return self._qiskit_job.result(timeout=timeout)
+        self._wait_until_final(timeout)
+        return self._qiskit_job.result()
+
+    def _wait_until_final(self, timeout: float) -> None:
+        """Poll the Qiskit job's status until it is final, raising :exc:`TimeoutError` after *timeout* seconds."""
+        deadline = time.monotonic() + timeout
+        while _map_qiskit_status(self._qiskit_job) not in JOB_FINAL_STATES:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError(f"Qiskit job {self._job_id!r} did not finish within {timeout} seconds.")
+            time.sleep(min(_STATUS_POLL_INTERVAL, remaining))
 
     def cancel(self) -> bool:
         """Attempt to cancel the underlying Qiskit job.
