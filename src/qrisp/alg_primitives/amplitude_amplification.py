@@ -126,7 +126,7 @@ def amplitude_amplification(
     if isinstance(args, (QuantumVariable, QuantumArray)):
         args = [args]
 
-    if check_for_tracing_mode():
+    if is_tracing():
         for _ in jrange(iter):
             oracle_function(*args, **kwargs_oracle)
             reflection(
