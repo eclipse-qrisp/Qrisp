@@ -11,7 +11,13 @@ Building the docs locally
 --------------------------
 
 All documentation source files live under ``documentation/source/``. To build
-and preview them:
+and preview them, follow the steps for your operating system. On every
+operating system, run these commands inside the virtual environment you set up
+in :ref:`DevGuideGettingStarted`, so the docs dependencies stay isolated from
+your system Python.
+
+Linux
+^^^^^
 
 .. code-block:: bash
 
@@ -20,6 +26,29 @@ and preview them:
 
     # One-shot build — output lands in documentation/build/html/
     make html
+
+Windows
+^^^^^^^
+
+The build needs `Pandoc <https://pandoc.org/>`_ to convert the Jupyter
+notebooks in the documentation. Install it once with ``winget``:
+
+.. code-block:: powershell
+
+    winget install --id JohnMacFarlane.Pandoc
+
+Open a new terminal afterwards so that ``pandoc`` is on your ``PATH``. Then
+reactivate the virtual environment, install the requirements, 
+and build the docs with the ``make.bat`` script:
+
+.. code-block:: powershell
+
+    # From the repository root
+    cd documentation
+    pip install --no-deps -r requirements-cudaq.txt
+
+    # One-shot build — output lands in documentation\build\html\
+    .\make.bat html
 
 Open ``documentation/build/html/index.html`` in your browser to inspect the
 result. Always verify that pages render correctly before submitting a pull
