@@ -122,9 +122,10 @@ Key Features
     .. grid-item-card::
         :class-card: sd-border-0
         :shadow: none
+        :link: quantumtypes
+        :link-type: ref
         
         .. image:: ./_static/typed_variables_pic.png
-            :target: ./reference/Quantum%20Types/index.html
             :align: center
     
     
@@ -143,9 +144,10 @@ Key Features
     .. grid-item-card::
         :class-card: sd-border-0
         :shadow: none
+        :link: general/tutorial/Jasp
+        :link-type: doc
         
         .. image:: ./_static/hybrid_realtime.png
-            :target: ./general/tutorial/Jasp.html
             :align: center
 
         .. raw:: html
@@ -155,7 +157,7 @@ Key Features
 
     
         **Jax integration** |br|
-        Exert hybrid real-time algorithm control with Catalyst and Jasp. Qrisp's JAX integration enables seamless hybrid quantum-classical workflows with deep integration into classical compiler infrastructure (LLVM/MLIR). `Learn more → <./general/tutorial/Jasp.html>`_
+        Exert hybrid real-time algorithm control with Catalyst and Jasp. Qrisp's JAX integration enables seamless hybrid quantum-classical workflows with deep integration into classical compiler infrastructure (LLVM/MLIR). :doc:`Learn more → <general/tutorial/Jasp>`
         
         .. raw:: html
         
@@ -183,9 +185,10 @@ Key Features
     .. grid-item-card::
         :class-card: sd-border-0
         :shadow: none
+        :link: reference/Core/Uncomputation
+        :link-type: doc
         
         .. image:: ./_static/recycling.png
-            :target: ./reference/Core/Uncomputation.html
             :align: center
 
         .. raw:: html
@@ -204,9 +207,10 @@ Key Features
     .. grid-item-card::
         :class-card: sd-border-0
         :shadow: none
+        :link: quantumfloat
+        :link-type: ref
         
         .. image:: ./_static/abakus.png
-            :target: ./reference/Quantum%20Types/QuantumFloat.html
             :align: center
 
 
@@ -225,9 +229,10 @@ Key Features
     .. grid-item-card::
         :class-card: sd-border-0
         :shadow: none
+        :link: block_encodings
+        :link-type: ref
         
         .. image:: ./_static/block_encoding_icon.png
-            :target: ./reference/Block%20Encodings/index.html
             :align: center
 
 
@@ -237,7 +242,7 @@ Key Features
             
     
         **Block Encodings** |br|
-        Use block encodings as programming abstractions to perform Quantum Linear Algebra using the NumPy-like interface of the :ref:`BlockEncoding` class.
+        Use block encodings as programming abstractions to perform Quantum Linear Algebra using the NumPy-like interface of the ``BlockEncoding`` class.
 
         .. raw:: html
         
@@ -363,7 +368,7 @@ Get Involved
     <hr class="section-divider">
     <div class="code-example-text">
 
-Interested in contributing to Qrisp? Whether it's fixing a bug, improving the documentation, or proposing a new feature, contributions of all kinds are welcome. Head over to the `Contributing Guide <./reference/Development%20Guide/index.html>`_ to get started.
+Interested in contributing to Qrisp? Whether it's fixing a bug, improving the documentation, or proposing a new feature, contributions of all kinds are welcome. Head over to the :doc:`Contributing Guide <reference/Development Guide/index>` to get started.
 
 .. raw:: html
 
