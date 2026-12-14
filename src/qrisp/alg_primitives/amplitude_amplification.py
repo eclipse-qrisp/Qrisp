@@ -92,25 +92,18 @@ def amplitude_amplification(
     Examples
     --------
     We define a function that prepares the state :math:`\ket{\Psi}=\cos(\frac{\pi}{16})\ket{0}+\sin(\frac{\pi}{16})\ket{1}`
-    and an oracle that tags the good state :math:`\ket{1}`. In this case, we have :math:`a=\sin^2(\frac{\pi}{16})\approx 0.19509`.
+    and an oracle that tags the good state :math:`\ket{1}`. In this case, we have :math:`a=\sin^2(\frac{\pi}{16})\approx 0.03806`.
 
-    ::
-
-        from qrisp import z, ry, QuantumBool, amplitude_amplification
-        import numpy as np
-
-        def state_function(qb):
-            ry(np.pi/8,qb)
-
-        def oracle_function(qb):
-            z(qb)
-
-        qb = QuantumBool()
-
-        state_function(qb)
-
+    >>> import numpy as np
+    >>> from qrisp import QuantumBool, amplitude_amplification, ry, z
+    >>> def state_function(qb):
+    ...     ry(np.pi / 8, qb)
+    >>> def oracle_function(qb):
+    ...     z(qb)
+    >>> qb = QuantumBool()
+    >>> state_function(qb)
     >>> qb.qs.statevector(decimals=5)
-    0.98079∣False⟩+0.19509∣True⟩
+    0.98079*|False> + 0.19509*|True>
 
     We can enhance the probability of measuring the good state with amplitude amplification:
 
@@ -227,25 +220,20 @@ def fixed_point_amplitude_amplification(  # noqa: PLR0913, PLR0917
 
     Examples
     --------
-    Amplify a state with unknown success probability :math:`p \ge 0.04` to at least
+    Amplify a state with unknown success probability :math:`p \ge 0.03` to at least
     :math:`1 - \delta = 0.99`:
 
-    ::
-
-        import numpy as np
-        from qrisp import QuantumBool, fixed_point_amplitude_amplification, p, ry
-
-        def state_function(qb):
-            ry(np.pi / 8, qb)
-
-        def oracle_function(qb, phase):
-            p(phase, qb)
-
-        qb = QuantumBool()
-        state_function(qb)
-        fixed_point_amplitude_amplification([qb], state_function, oracle_function, p_min=0.04, delta=0.01)
-        qb.get_measurement()[True]
-        # >= 0.99
+    >>> import numpy as np
+    >>> from qrisp import QuantumBool, fixed_point_amplitude_amplification, p, ry
+    >>> def state_function(qb):
+    ...     ry(np.pi / 8, qb)
+    >>> def oracle_function(qb, phase):
+    ...     p(phase, qb)
+    >>> qb = QuantumBool()
+    >>> state_function(qb)
+    >>> fixed_point_amplitude_amplification([qb], state_function, oracle_function, p_min=0.03, delta=0.01)
+    >>> qb.get_measurement()[True] >= 0.99
+    True
 
     """
     alphas, betas = _ylc_phases(p_min, delta)
