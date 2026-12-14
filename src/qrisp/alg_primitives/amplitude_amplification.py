@@ -159,9 +159,7 @@ def _ylc_phases(p_min: float, delta: float) -> tuple[np.ndarray, np.ndarray]:
 
     delta_amp = np.sqrt(delta)
     L_min = np.arccosh(1.0 / delta_amp) / np.arccosh(1.0 / np.sqrt(1.0 - p_min))
-    num_iters = max(int(np.ceil((L_min - 1.0) / 2.0)), 0)
-    if num_iters == 0:
-        return np.array([], dtype=float), np.array([], dtype=float)
+    num_iters = int(np.ceil((L_min - 1.0) / 2.0))
 
     L = 2 * num_iters + 1
     gamma = 1.0 / np.cosh(np.arccosh(1.0 / delta_amp) / L)
@@ -258,7 +256,6 @@ def fixed_point_amplitude_amplification(  # noqa: PLR0913, PLR0917
                 reflection_indices=reflection_indices,
             )
     else:
-        merge(args)
         for alpha, beta in zip(alphas, betas):
             oracle_function(*args, phase=float(beta), **kwargs_oracle)
             reflection(
