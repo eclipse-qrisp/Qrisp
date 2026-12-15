@@ -212,6 +212,9 @@ def fixed_point_amplitude_amplification(  # noqa: PLR0913, PLR0917
     reflection_indices : list[int], optional
         Indices of flattened ``args`` on which to perform the diffusion reflection
         (oblivious variant). By default, reflects on all variables in ``args``.
+        When reflecting on a subset of variables, the ``1 - delta`` guarantee
+        requires ``p_min`` to lower-bound the success probability in every
+        occupied invariant subspace (not only the marginal probability).
 
     Raises
     ------
