@@ -33,6 +33,8 @@ jobs:
         package:
           - name: qtypes
             path: src/qrisp/qtypes
+          - name: block_encodings
+            path: src/qrisp/block_encodings
 
     steps:
       - name: Harden the runner (Audit all outbound calls)
