@@ -1201,7 +1201,7 @@ Development
 * Extended the doctest workflow to ``qrisp.alg_primitives`` (excluding
   ``arithmetic``, ``logic_synthesis``, and ``mcx_algs``) and converted its
   docstring examples to be doctest-compatible
-  (`PR #1066 <https://github.com/eclipse-qrisp/Qrisp/pull/1066>`_).
+  (`PR #1102 <https://github.com/eclipse-qrisp/Qrisp/pull/1102>`_).
 
 Dependency Upgrades
 -------------------
