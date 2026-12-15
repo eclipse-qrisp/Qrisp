@@ -74,44 +74,46 @@ def qache(*func, **kwargs):
     We create a simple function that is qached. To simulate an expensive compilation
     task we insert a ``time.sleep`` command.
 
-    ::
-
-        import time
-        from qrisp import *
-        from qrisp.jasp import qache
-
-        @qache
-        def inner_function(qv):
-            h(qv[0])
-            cx(qv[0], qv[1])
-            res_bl = measure(qv[0])
-
-            # Simulate demanding compilation procedure by calling
-            time.sleep(1)
-
-            return res_bl
-
-        def main():
-            a = QuantumVariable(2)
-            b = QuantumFloat(2)
-
-            bl_0 = inner_function(a)
-            bl_1 = inner_function(b)
-            bl_2 = inner_function(a)
-            bl_3 = inner_function(b)
-
-            return bl_0 & bl_1 & bl_2 & bl_3
-
-        # Measure the time required for tracing
-        t0 = time.time()
-        jaspr = make_jaspr(main)()
-        print(time.time() - t0) # 2.0225703716278076
+    >>> import time
+    >>> from qrisp import QuantumFloat, QuantumVariable, cx, h, measure
+    >>> from qrisp.jasp import jaspify, make_jaspr, qache
+    >>>
+    >>> @qache
+    ... def inner_function(qv):
+    ...     h(qv[0])
+    ...     cx(qv[0], qv[1])
+    ...     res_bl = measure(qv[0])
+    ...
+    ...     # Simulate demanding compilation procedure by calling
+    ...     time.sleep(1)
+    ...
+    ...     return res_bl
+    >>>
+    >>> def main():
+    ...     a = QuantumVariable(2)
+    ...     b = QuantumFloat(2)
+    ...
+    ...     bl_0 = inner_function(a)
+    ...     bl_1 = inner_function(b)
+    ...     bl_2 = inner_function(a)
+    ...     bl_3 = inner_function(b)
+    ...
+    ...     return bl_0 & bl_1 & bl_2 & bl_3
+    >>>
+    >>> # Measure the time required for tracing
+    >>> t0 = time.time()
+    >>> jaspr = make_jaspr(main)()
+    >>> elapsed = time.time() - t0
+    >>> print(elapsed)  # doctest: +SKIP
+    2.0225703716278076
+    >>> 1.5 < elapsed < 3.5
+    True
 
     Even though ``inner_function`` has been called 4 times, we only see a delay of 2 seconds.
     This is because the function has been called with two different quantum types, implying it
     has been traced twice and recalled from the cache twice. We take a look at the :ref:`jaspr`.
 
-    >>> print(jaspr)
+    >>> print(jaspr)  # doctest: +SKIP
     let inner_function = { lambda ; a:QubitArray b:QuantumState. let
         c:Qubit = jasp.get_qubit a 0:i64[]
         d:QuantumState = jasp.quantum_gate[gate=h] c b
@@ -154,21 +156,21 @@ def qache(*func, **kwargs):
 
     We will now demonstrate what type of functions can not be qached.
 
-    ::
-
-        @qache
-        def inner_function(qv):
-            h(qv[0])
-            return qv
-
-        @jaspify
-        def main():
-            qf_0 = QuantumFloat(2)
-            qf_1 = inner_function(qf_0)
-            return measure(qf_1)
-
-        main()
-        # Yields: Exception: Found parameter QuantumVariable within returned results
+    >>> @qache
+    ... def inner_function(qv):
+    ...     h(qv[0])
+    ...     return qv
+    >>>
+    >>> @jaspify
+    ... def main():
+    ...     qf_0 = QuantumFloat(2)
+    ...     qf_1 = inner_function(qf_0)
+    ...     return measure(qf_1)
+    >>>
+    >>> main()  # doctest: +ELLIPSIS
+    Traceback (most recent call last):
+        ...
+    Exception: Found parameter QuantumVariable within returned results...
 
     ``inner_function`` returns a :ref:`QuantumVariable` that has been passed as an
     argument and can therefore not be qached.
@@ -177,19 +179,19 @@ def qache(*func, **kwargs):
     a traced attribute of a ``QuantumVariable`` that has been passed as an argument.
     A traced attribute is for instance the ``exponent`` attribute of :ref:`QuantumFloat`.
 
-    ::
-
-        @qache
-        def inner_function(qf):
-            qf.exponent += 1
-
-        @jaspify
-        def main():
-            qf = QuantumFloat(2)
-            inner_function(qf)
-
-        main()
-        # Yields: Exception: Found in-place parameter modification of QuantumVariable
+    >>> @qache
+    ... def inner_function(qf):
+    ...     qf.exponent += 1
+    >>>
+    >>> @jaspify
+    ... def main():
+    ...     qf = QuantumFloat(2)
+    ...     inner_function(qf)
+    >>>
+    >>> main()  # doctest: +ELLIPSIS
+    Traceback (most recent call last):
+        ...
+    Exception: Found in-place parameter modification of QuantumVariable...
 
     """
     if kwargs and len(func) == 0:

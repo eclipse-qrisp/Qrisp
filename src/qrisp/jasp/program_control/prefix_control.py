@@ -69,33 +69,29 @@ def q_while_loop(cond_fun, body_fun, init_val):
     value implying the loop could not be implemented using :ref:`jrange`.
 
 
-    ::
-
-        from qrisp import *
-        from qrisp.jasp import *
-
-        @jaspify
-        def main(k):
-
-            qf = QuantumFloat(6)
-
-            def body_fun(val):
-                i, acc, qf = val
-                x(qf[i])
-                acc += measure(qf[i])
-                i += 1
-                return i, acc, qf
-
-            def cond_fun(val):
-                return val[0] < 5
-
-            i, acc, qf = q_while_loop(cond_fun, body_fun, (0, 0, qf))
-
-            return acc, measure(qf)
-
-        print(main(6))
-        # Yields
-        # (Array(5, dtype=int64), Array(31., dtype=float64))
+    >>> from qrisp import QuantumFloat, measure, x
+    >>> from qrisp.jasp import jaspify, q_while_loop
+    >>>
+    >>> @jaspify
+    ... def main(k):
+    ...     qf = QuantumFloat(6)
+    ...
+    ...     def body_fun(val):
+    ...         i, acc, qf = val
+    ...         x(qf[i])
+    ...         acc += measure(qf[i])
+    ...         i += 1
+    ...         return i, acc, qf
+    ...
+    ...     def cond_fun(val):
+    ...         return val[0] < 5
+    ...
+    ...     i, acc, qf = q_while_loop(cond_fun, body_fun, (0, 0, qf))
+    ...     return acc, measure(qf)
+    >>>
+    >>> acc, qf_val = main(6)
+    >>> (int(acc), float(qf_val))
+    (5, 31.0)
 
     """
     if not check_for_tracing_mode():
@@ -186,29 +182,25 @@ def q_fori_loop(lower, upper, body_fun, init_val):
     We write a dynamic loop that collects measurement values of a quantum
     qubits into an accumulator:
 
-    ::
-
-        from qrisp import *
-        from qrisp.jasp import *
-
-        @jaspify
-        def main(k):
-
-            qf = QuantumFloat(6)
-
-            def body_fun(i, val):
-                acc, qf = val
-                x(qf[i])
-                acc += measure(qf[i])
-                return acc, qf
-
-            acc, qf = q_fori_loop(0, k, body_fun, (0, qf))
-
-            return acc, measure(qf)
-
-        print(main(5))
-        # Yields:
-        # (Array(5, dtype=int64), Array(31., dtype=float64))
+    >>> from qrisp import QuantumFloat, measure, x
+    >>> from qrisp.jasp import jaspify, q_fori_loop
+    >>>
+    >>> @jaspify
+    ... def main(k):
+    ...     qf = QuantumFloat(6)
+    ...
+    ...     def body_fun(i, val):
+    ...         acc, qf = val
+    ...         x(qf[i])
+    ...         acc += measure(qf[i])
+    ...         return acc, qf
+    ...
+    ...     acc, qf = q_fori_loop(0, k, body_fun, (0, qf))
+    ...     return acc, measure(qf)
+    >>>
+    >>> acc, qf_val = main(5)
+    >>> (int(acc), float(qf_val))
+    (5, 31.0)
 
     """
 
@@ -331,35 +323,27 @@ def q_cond(pred, true_fun, false_fun, *operands):
     it such that in the end, the bool will always be in the $\ket{\text{True}}$
     state.
 
-    ::
-
-        from qrisp import *
-        from qrisp.jasp import *
-
-        @jaspify
-        def main():
-
-            def false_fun(qbl):
-                qbl.flip()
-                return qbl
-
-            def true_fun(qbl):
-                return qbl
-
-            qbl = QuantumBool()
-            h(qbl)
-            pred = measure(qbl)
-
-            qbl = q_cond(pred,
-                         true_fun,
-                         false_fun,
-                         qbl)
-
-            return measure(qbl)
-
-        print(main())
-        # Yields:
-        # True
+    >>> from qrisp import QuantumBool, h, measure
+    >>> from qrisp.jasp import jaspify, q_cond
+    >>>
+    >>> @jaspify
+    ... def main():
+    ...     def false_fun(qbl):
+    ...         qbl.flip()
+    ...         return qbl
+    ...
+    ...     def true_fun(qbl):
+    ...         return qbl
+    ...
+    ...     qbl = QuantumBool()
+    ...     h(qbl)
+    ...     pred = measure(qbl)
+    ...
+    ...     qbl = q_cond(pred, true_fun, false_fun, qbl)
+    ...     return measure(qbl)
+    >>>
+    >>> bool(main())
+    True
 
     """
     if not check_for_tracing_mode():
@@ -420,30 +404,27 @@ def _q_switch_c(index, branches, *operands):
     such that in the end, the float will always be in the $\ket{\text{3}}$
     state.
 
-    ::
-
-        from qrisp import *
-        from qrisp.jasp import *
-        import jax.numpy as jnp
-
-        @jaspify
-        def main():
-
-            def f0(x): x += 3
-            def f1(x): x += 2
-            def f2(x): x += 1
-            def f3(x): pass
-            branches = [f0, f1, f2, f3]
-
-            operand = QuantumFloat(2)
-            h(operand)
-            index = jnp.int32(measure(operand))
-
-            q_switch(index, branches, operand)
-            return measure(operand)
-
-        print(main())
-        # 3.0
+    >>> import jax.numpy as jnp
+    >>> from qrisp import QuantumFloat, h, measure
+    >>> from qrisp.jasp import jaspify, q_switch
+    >>>
+    >>> @jaspify
+    ... def main():
+    ...     def f0(x): x += 3
+    ...     def f1(x): x += 2
+    ...     def f2(x): x += 1
+    ...     def f3(x): pass
+    ...     branches = [f0, f1, f2, f3]
+    ...
+    ...     operand = QuantumFloat(2)
+    ...     h(operand)
+    ...     index = jnp.int32(measure(operand))
+    ...
+    ...     q_switch(index, branches, operand)
+    ...     return measure(operand)
+    >>>
+    >>> float(main())
+    3.0
 
     """
     if not check_for_tracing_mode():
@@ -525,30 +506,27 @@ def q_switch(index, branches, *operands, branch_amount=None, method="auto"):
     such that in the end, the float will always be in the $\ket{\text{3}}$
     state.
 
-    ::
-
-        from qrisp import *
-        from qrisp.jasp import *
-        import jax.numpy as jnp
-
-        @jaspify
-        def main():
-
-            def f0(x): x += 3
-            def f1(x): x += 2
-            def f2(x): x += 1
-            def f3(x): pass
-            branches = [f0, f1, f2, f3]
-
-            operand = QuantumFloat(2)
-            h(operand)
-            index = jnp.int32(measure(operand))
-
-            q_switch(index, branches, operand)
-            return measure(operand)
-
-        print(main())
-        # 3.0
+    >>> import jax.numpy as jnp
+    >>> from qrisp import QuantumFloat, h, measure
+    >>> from qrisp.jasp import jaspify, q_switch
+    >>>
+    >>> @jaspify
+    ... def main():
+    ...     def f0(x): x += 3
+    ...     def f1(x): x += 2
+    ...     def f2(x): x += 1
+    ...     def f3(x): pass
+    ...     branches = [f0, f1, f2, f3]
+    ...
+    ...     operand = QuantumFloat(2)
+    ...     h(operand)
+    ...     index = jnp.int32(measure(operand))
+    ...
+    ...     q_switch(index, branches, operand)
+    ...     return measure(operand)
+    >>>
+    >>> float(main())
+    3.0
 
     **Quantum index**
 
@@ -556,32 +534,33 @@ def q_switch(index, branches, *operands, branch_amount=None, method="auto"):
     different operations on another operand :ref:`QuantumFloat`. The index variable is
     put into superposition such that all branches are executed in superposition.
 
-    ::
-
-        from qrisp import *
-        from qrisp.jasp import *
-
-        @terminal_sampling
-        def main():
-
-            def f0(x): x += 1
-            def f1(x): x += 2
-            def f2(x): pass
-            def f3(x): h(x[1])
-            branches = [f0, f1, f2, f3]
-
-            operand = QuantumFloat(4)
-            operand[:] = 1
-            index = QuantumFloat(2)
-            h(index)
-
-            q_switch(index, branches, operand)
-            return index, operand
-
-        print(main())
-        # {(0.0, 2.0): 0.25000000372529035, (1.0, 3.0): 0.25000000372529035,
-        # (2.0, 1.0): 0.25000000372529035, (3.0, 1.0): 0.12499999441206447,
-        # (3.0, 3.0): 0.12499999441206447}
+    >>> import numpy as np
+    >>> from qrisp import QuantumFloat, h
+    >>> from qrisp.jasp import q_switch, terminal_sampling
+    >>>
+    >>> @terminal_sampling
+    ... def main():
+    ...     def f0(x): x += 1
+    ...     def f1(x): x += 2
+    ...     def f2(x): pass
+    ...     def f3(x): h(x[1])
+    ...     branches = [f0, f1, f2, f3]
+    ...
+    ...     operand = QuantumFloat(4)
+    ...     operand[:] = 1
+    ...     index = QuantumFloat(2)
+    ...     h(index)
+    ...
+    ...     q_switch(index, branches, operand)
+    ...     return index, operand
+    >>>
+    >>> res = main()
+    >>> print(res)  # doctest: +SKIP
+    {(0.0, 2.0): 0.25, (1.0, 3.0): 0.25, (2.0, 1.0): 0.25, (3.0, 1.0): 0.125, (3.0, 3.0): 0.125}
+    >>> sorted(res)
+    [(0.0, 2.0), (1.0, 3.0), (2.0, 1.0), (3.0, 1.0), (3.0, 3.0)]
+    >>> np.allclose([res[k] for k in sorted(res)], [0.25, 0.25, 0.25, 0.125, 0.125])
+    True
 
     """
     from qrisp.alg_primitives.program_control.quantum_switch import _q_switch_q

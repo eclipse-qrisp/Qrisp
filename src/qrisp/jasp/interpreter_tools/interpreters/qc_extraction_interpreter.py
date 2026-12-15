@@ -102,11 +102,12 @@ class ProcessedMeasurement:
     It creates a ProcessedMeasurement as the output, signaling that the actual
     value cannot be determined until runtime execution with real measurement data.
 
-    Example:
+    Example
     -------
-    >>> result, qc = jaspr.to_qc()
-    >>> isinstance(result, ProcessedMeasurement)
-    True  # The result involves classical post-processing
+    .. code-block:: python
+
+        result, qc = jaspr.to_qc()
+        isinstance(result, ProcessedMeasurement)  # True
 
     """
 
@@ -148,8 +149,8 @@ class ParityHandle:
     >>> qc.cx(0, 1)
     >>> qc.measure([0, 1], [0, 1])
     >>> handle = qc.parity([qc.clbits[0], qc.clbits[1]], expectation=0)
-    >>> handle.clbits
-    [Clbit(cb_2), Clbit(cb_3)]
+    >>> handle.clbits == [qc.clbits[0], qc.clbits[1]]
+    True
     >>> handle.expectation
     0
 

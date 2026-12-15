@@ -192,25 +192,24 @@ def count_ops(meas_behavior: str | Callable, callback_threshold: int | None = No
     --------
     We compute the resources required to perform a large scale integer multiplication.
 
-    ::
-
-        from qrisp import count_ops, QuantumFloat, measure
-
-        @count_ops(meas_behavior = "0")
-        def main(i):
-
-            a = QuantumFloat(i)
-            b = QuantumFloat(i)
-
-            c = a*b
-
-            return measure(c)
-
-        print(main(5))
-        # {'t': 100, 's': 50, 't_dg': 100, 'h': 139, 'x': 22, 'cx': 577, 'measure': 49}
-        print(main(5000))
-        # {'t': 75025000, 's': 37512500, 't_dg': 75025000, 'h': 112527499,
-        #  'x': 20002, 'cx': 500089987, 'measure': 37512499}
+    >>> from qrisp import QuantumFloat, count_ops, measure
+    >>>
+    >>> @count_ops(meas_behavior="0")
+    ... def main(i):
+    ...     a = QuantumFloat(i)
+    ...     b = QuantumFloat(i)
+    ...     c = a * b
+    ...     return measure(c)
+    >>>
+    >>> ops_5 = main(5)
+    >>> print(ops_5)  # doctest: +SKIP
+    {'t': 100, 's': 50, 't_dg': 100, 'h': 139, 'x': 22, 'cx': 577, 'measure': 49}
+    >>> ops_5000 = main(5000)
+    >>> print(ops_5000)  # doctest: +SKIP
+    {'t': 75025000, 's': 37512500, 't_dg': 75025000, 'h': 112527499,
+     'x': 20002, 'cx': 500089987, 'measure': 37512499}
+    >>> ops_5["cx"] > 0 and ops_5000["cx"] > ops_5["cx"]
+    True
 
     Note that even though the second computation contains more than 800 million gates,
     determining the resources takes well under a second, highlighting the scalability
@@ -223,28 +222,23 @@ def count_ops(meas_behavior: str | Callable, callback_threshold: int | None = No
     This RNG takes as input a "key" and returns a boolean value.
     In this case, the return value will be uniformly distributed among True and False.
 
-    ::
-
-
-        from jax import random
-        import jax.numpy as jnp
-        from qrisp import QuantumFloat, measure, control, count_ops, x
-
-        # Returns a uniformly distributed boolean
-        def meas_behavior(key):
-            return jnp.bool(random.randint(key, (1,), 0,1)[0])
-
-        @count_ops(meas_behavior = meas_behavior)
-        def main(i):
-
-            qv = QuantumFloat(2)
-
-            meas_res = measure(qv)
-
-            with control(meas_res == i):
-                x(qv)
-
-            return measure(qv)
+    >>> from jax import random
+    >>> import jax.numpy as jnp
+    >>> from qrisp import QuantumFloat, control, count_ops, measure, x
+    >>>
+    >>> # Returns a uniformly distributed boolean
+    >>> def meas_behavior(key):
+    ...     return jnp.bool(random.randint(key, (1,), 0, 1)[0])
+    >>>
+    >>> @count_ops(meas_behavior=meas_behavior)
+    ... def main(i):
+    ...     qv = QuantumFloat(2)
+    ...     meas_res = measure(qv)
+    ...
+    ...     with control(meas_res == i):
+    ...         x(qv)
+    ...
+    ...     return measure(qv)
 
     This script executes two measurements and based on the measurement outcome
     executes two X gates. We can now execute this resource computation with
@@ -252,16 +246,14 @@ def count_ops(meas_behavior: str | Callable, callback_threshold: int | None = No
     our given random-number generator (recall that this way of specifying the
     measurement behavior is fully deterministic).
 
-    ::
-
-        print(main(0))
-        # Yields: {'measure': 4, 'x': 2}
-        print(main(1))
-        # Yields: {'measure': 4}
-        print(main(2))
-        # Yields: {'measure': 4}
-        print(main(3))
-        # Yields: {'measure': 4}
+    >>> main(0) == {'measure': 4, 'x': 2}
+    True
+    >>> main(1) == {'measure': 4}
+    True
+    >>> main(2) == {'measure': 4}
+    True
+    >>> main(3) == {'measure': 4}
+    True
 
     From this we conclude that our RNG returned 0 for both of the initial
     measurements.
@@ -272,24 +264,20 @@ def count_ops(meas_behavior: str | Callable, callback_threshold: int | None = No
     possible to perform a full simulation. Note that this simulation is no
     longer deterministic.
 
-    ::
-
-        @count_ops(meas_behavior = "sim")
-        def main(i):
-
-            qv = QuantumFloat(2)
-
-            meas_res = measure(qv)
-
-            with control(meas_res == i):
-                x(qv)
-
-            return measure(qv)
-
-        print(main(0))
-        # {'measure': 4, 'x': 2}
-        print(main(1))
-        # {'measure': 4}
+    >>> @count_ops(meas_behavior="sim")
+    ... def main(i):
+    ...     qv = QuantumFloat(2)
+    ...     meas_res = measure(qv)
+    ...
+    ...     with control(meas_res == i):
+    ...         x(qv)
+    ...
+    ...     return measure(qv)
+    >>>
+    >>> main(0) == {'measure': 4, 'x': 2}
+    True
+    >>> main(1) == {'measure': 4}
+    True
 
     """
 
@@ -349,43 +337,41 @@ def depth(
     --------
     Let's consider a simple circuit:
 
-    ::
-
-        from qrisp import *
-
-        @depth(meas_behavior="0")
-        def circuit(n):
-            qv = QuantumFloat(n)
-            h(qv[0])
-            h(qv[1])
-            cx(qv[0], qv[1])
-            h(qv[0])
-
-        print(circuit(2))  # Output: 3
+    >>> from qrisp import QuantumFloat, control, cx, depth, h, measure, x
+    >>>
+    >>> @depth(meas_behavior="0")
+    ... def circuit(n):
+    ...     qv = QuantumFloat(n)
+    ...     h(qv[0])
+    ...     h(qv[1])
+    ...     cx(qv[0], qv[1])
+    ...     h(qv[0])
+    >>>
+    >>> int(circuit(2))
+    3
 
     The first two Hadamards run in parallel (depth 1), the CNOT
     increases depth to 2, and the final Hadamard gives depth 3.
 
     Now, consider a circuit with measurement and classical control:
 
-    ::
-
-        @depth(meas_behavior="0")
-        def circuit(n):
-            qv = QuantumFloat(n)
-            m = measure(qv[0])
-
-            with control(m == 0):
-                h(qv[0])
-                x(qv[1])
-                h(qv[0])
-
-            with control(m == 1):
-                cx(qv[0], qv[1])
-                h(qv[0])
-                x(qv[0])
-
-        print(circuit(2))  # Output: 2
+    >>> @depth(meas_behavior="0")
+    ... def circuit(n):
+    ...     qv = QuantumFloat(n)
+    ...     m = measure(qv[0])
+    ...
+    ...     with control(m == 0):
+    ...         h(qv[0])
+    ...         x(qv[1])
+    ...         h(qv[0])
+    ...
+    ...     with control(m == 1):
+    ...         cx(qv[0], qv[1])
+    ...         h(qv[0])
+    ...         x(qv[0])
+    >>>
+    >>> int(circuit(2))
+    2
 
     The same circuit with ``meas_behavior="1"`` yields a depth of 3,
     because a different branch of the computation is taken.
@@ -515,27 +501,23 @@ def num_qubits(
     Let's consider a simple circuit in which the number of allocated
     qubits depends on the measurement outcome:
 
-    ::
-
-        from qrisp import *
-
-        @num_qubits(meas_behavior="0")
-        def circuit(n1, n2, n3):
-            qv = QuantumFloat(n1)
-            m = measure(qv[0])
-
-            with control(m == 0):
-                qv2 = QuantumFloat(n2)
-                h(qv2[0])
-
-            with control(m == 1):
-                qv3 = QuantumFloat(n3)
-                h(qv3[0])
-
-        print(circuit(2, 3, 4))
-        # Output:
-        # {'total_allocated': 5, 'total_deallocated': 0,
-        # 'peak_allocations': 5, 'finally_allocated': 5}
+    >>> from qrisp import QuantumFloat, control, h, measure, num_qubits
+    >>>
+    >>> @num_qubits(meas_behavior="0")
+    ... def circuit(n1, n2, n3):
+    ...     qv = QuantumFloat(n1)
+    ...     m = measure(qv[0])
+    ...
+    ...     with control(m == 0):
+    ...         qv2 = QuantumFloat(n2)
+    ...         h(qv2[0])
+    ...
+    ...     with control(m == 1):
+    ...         qv3 = QuantumFloat(n3)
+    ...         h(qv3[0])
+    >>>
+    >>> circuit(2, 3, 4)
+    {'total_allocated': 5, 'total_deallocated': 0, 'peak_allocations': 5, 'finally_allocated': 5}
 
     Here, the measurement of the first qubit determines whether we allocate 3 or 4 additional qubits.
     The output dictionary contains information about the total number of allocated qubits (5),
@@ -545,58 +527,46 @@ def num_qubits(
 
     Note that deallocation affects the final count:
 
-    ::
-
-        @num_qubits(meas_behavior="0")
-        def circuit(n):
-            qv = QuantumFloat(2 * n)
-            h(qv[0])
-            qv.delete()
-
-            qv = QuantumFloat(n)
-            h(qv[0])
-
-        print(circuit(4))
-        # Output:
-        # {'total_allocated': 12, 'total_deallocated': 8,
-        # 'peak_allocations': 8, 'finally_allocated': 4}
+    >>> @num_qubits(meas_behavior="0")
+    ... def circuit(n):
+    ...     qv = QuantumFloat(2 * n)
+    ...     h(qv[0])
+    ...     qv.delete()
+    ...
+    ...     qv = QuantumFloat(n)
+    ...     h(qv[0])
+    >>>
+    >>> circuit(4)
+    {'total_allocated': 12, 'total_deallocated': 8, 'peak_allocations': 8, 'finally_allocated': 4}
 
     Here, we first allocate 8 qubits, then deallocate them, and finally allocate 4 more qubits.
 
     Let's see a final example with branching and deallocation:
 
-    ::
-
-        from qrisp import *
-
-        @num_qubits(meas_behavior="1")
-        def circuit(num_qubits_input):
-
-            list_of_qvs = []
-
-            for i in range(2):
-                qv = QuantumFloat(num_qubits_input)
-                h(qv[i])
-                list_of_qvs.append(qv)
-
-            qv_2 = QuantumFloat(1)
-            h(qv_2[0])
-            m = measure(qv_2[0])
-
-            qv_2.delete()
-
-            with control(m == 1):
-                qv4 = QuantumFloat(10)
-                h(qv4[0])
-                qv4.delete()
-
-            for i in range(2):
-                list_of_qvs[i].delete()
-
-        print(circuit(8))
-        # Output:
-        # {'total_allocated': 27, 'total_deallocated': 27,
-        # 'peak_allocations': 26, 'finally_allocated': 0}
+    >>> @num_qubits(meas_behavior="1")
+    ... def circuit(num_qubits_input):
+    ...     list_of_qvs = []
+    ...
+    ...     for i in range(2):
+    ...         qv = QuantumFloat(num_qubits_input)
+    ...         h(qv[i])
+    ...         list_of_qvs.append(qv)
+    ...
+    ...     qv_2 = QuantumFloat(1)
+    ...     h(qv_2[0])
+    ...     m = measure(qv_2[0])
+    ...     qv_2.delete()
+    ...
+    ...     with control(m == 1):
+    ...         qv4 = QuantumFloat(10)
+    ...         h(qv4[0])
+    ...         qv4.delete()
+    ...
+    ...     for i in range(2):
+    ...         list_of_qvs[i].delete()
+    >>>
+    >>> circuit(8)
+    {'total_allocated': 27, 'total_deallocated': 27, 'peak_allocations': 26, 'finally_allocated': 0}
 
     In this example, the peak number of allocated qubits is different from the
     total allocated because ``qv_2`` is deleted before the subsequent allocation of ``qv4``.

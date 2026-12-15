@@ -39,13 +39,14 @@ class StimMeasurementHandles(np.ndarray):
 
     The indices can be used to slice the results from `stim_circuit.compile_sampler().sample()`.
 
-    Example:
+    Example
     -------
-    >>> meas_indices, stim_circuit = my_func()
-    >>> isinstance(meas_indices, StimMeasurementHandles)
-    True
-    >>> samples = stim_circuit.compile_sampler().sample(100)
-    >>> my_results = samples[:, meas_indices]  # Direct slicing works
+    .. code-block:: python
+
+        meas_indices, stim_circuit = my_func()
+        isinstance(meas_indices, StimMeasurementHandles)  # True
+        samples = stim_circuit.compile_sampler().sample(100)
+        my_results = samples[:, meas_indices]  # Direct slicing works
 
     """
 
@@ -62,13 +63,14 @@ class StimDetectorHandles(np.ndarray):
     The indices can be used to slice the results from
     `stim_circuit.compile_detector_sampler().sample()`.
 
-    Example:
+    Example
     -------
-    >>> det_indices, stim_circuit = my_func()
-    >>> isinstance(det_indices, StimDetectorHandles)
-    True
-    >>> samples = stim_circuit.compile_detector_sampler().sample(100)
-    >>> my_results = samples[:, det_indices]  # Direct slicing works
+    .. code-block:: python
+
+        det_indices, stim_circuit = my_func()
+        isinstance(det_indices, StimDetectorHandles)  # True
+        samples = stim_circuit.compile_detector_sampler().sample(100)
+        my_results = samples[:, det_indices]  # Direct slicing works
 
     """
 
@@ -85,13 +87,16 @@ class StimObservableHandles(np.ndarray):
     The indices can be used to slice the results from
     `stim_circuit.compile_detector_sampler().sample(separate_observables=True)`.
 
-    Example:
+    Example
     -------
-    >>> obs_indices, stim_circuit = my_func()
-    >>> isinstance(obs_indices, StimObservableHandles)
-    True
-    >>> det_samples, obs_samples = stim_circuit.compile_detector_sampler().sample(100, separate_observables=True)
-    >>> my_results = obs_samples[:, obs_indices]  # Direct slicing works
+    .. code-block:: python
+
+        obs_indices, stim_circuit = my_func()
+        isinstance(obs_indices, StimObservableHandles)  # True
+        det_samples, obs_samples = stim_circuit.compile_detector_sampler().sample(
+            100, separate_observables=True
+        )
+        my_results = obs_samples[:, obs_indices]  # Direct slicing works
 
     """
 
@@ -107,12 +112,13 @@ class StimQubitIndices(np.ndarray):
     These indices correspond to the qubit numbering used internally by Stim,
     which can be useful for applying noise models or analyzing circuit structure.
 
-    Example:
+    Example
     -------
-    >>> qubit_indices, stim_circuit = my_func()
-    >>> isinstance(qubit_indices, StimQubitIndices)
-    True
-    >>> print(f"Qubits used: {qubit_indices}")  # e.g., [0, 1, 2]
+    .. code-block:: python
+
+        qubit_indices, stim_circuit = my_func()
+        isinstance(qubit_indices, StimQubitIndices)  # True
+        print(f"Qubits used: {qubit_indices}")  # e.g., [0, 1, 2]
 
     """
 
@@ -213,110 +219,88 @@ def extract_stim(func=None, *, detector_order="chronological"):
 
     When the function has no return value, only the Stim circuit is returned:
 
-    ::
-
-        from qrisp import QuantumVariable, h, cx, measure
-        from qrisp.jasp import extract_stim
-
-        @extract_stim
-        def bell_state():
-            qv = QuantumVariable(2)
-            h(qv[0])
-            cx(qv[0], qv[1])
-            measure(qv)
-
-        stim_circuit = bell_state()
-        print(stim_circuit)
-        # Yields:
-        # H 0
-        # CX 0 1
-        # M 0 1
+    >>> from qrisp import QuantumVariable, cx, h, measure
+    >>> from qrisp.jasp import extract_stim
+    >>>
+    >>> @extract_stim
+    ... def bell_state():
+    ...     qv = QuantumVariable(2)
+    ...     h(qv[0])
+    ...     cx(qv[0], qv[1])
+    ...     measure(qv)
+    >>>
+    >>> stim_circuit = bell_state()
+    >>> print(stim_circuit)
+    H 0
+    CX 0 1
+    M 0 1
 
     **Example 2: Multiple return values with measurement indices**
 
     When returning one or more values, quantum measurements are returned as
     :class:`StimMeasurementHandles` arrays, while classical values remain unchanged:
 
-    ::
-
-        from qrisp import QuantumFloat, h, cx, measure
-        from qrisp.jasp import extract_stim
-
-        @extract_stim
-        def analyze_state(n):
-            qf = QuantumVariable(n)
-            h(qf)
-
-            # Mid-circuit measurement
-            first_qubit_result = measure(qf[0])
-
-            # Classical computation
-            classical_value = n * 2
-
-            # Final measurement
-            final_result = measure(qf)
-
-            return classical_value, first_qubit_result, final_result
-
-        classical_val, first_meas_idx, final_meas_indices, stim_circuit = analyze_state(3)
-
-        print(f"Classical value: {classical_val}")  # 6 (unchanged)
-        print(f"First qubit measurement index: {first_meas_idx}")  # StimMeasurementHandles([0])
-        print(f"Final measurement indices: {final_meas_indices}")  # StimMeasurementHandles([1, 2, 3])
-        print(f"Type: {type(final_meas_indices)}")  # <class 'StimMeasurementHandles'>
+    >>> @extract_stim
+    ... def analyze_state(n):
+    ...     qf = QuantumVariable(n)
+    ...     h(qf)
+    ...
+    ...     # Mid-circuit measurement
+    ...     first_qubit_result = measure(qf[0])
+    ...
+    ...     # Classical computation
+    ...     classical_value = n * 2
+    ...
+    ...     # Final measurement
+    ...     final_result = measure(qf)
+    ...
+    ...     return classical_value, first_qubit_result, final_result
+    >>>
+    >>> classical_val, first_meas_idx, final_meas_indices, stim_circuit = analyze_state(3)
+    >>> int(classical_val)
+    6
+    >>> first_meas_idx.tolist(), final_meas_indices.tolist()
+    (0, [1, 2, 3])
+    >>> isinstance(final_meas_indices, StimMeasurementHandles)
+    True
 
     **Example 3: Sampling and slicing results**
 
     Use the measurement handles (which are numpy arrays) to slice results from Stim's samples:
 
-    ::
-
-        @extract_stim
-        def prepare_entangled_state():
-            qf1 = QuantumVariable(2)
-            qf2 = QuantumVariable(3)
-
-            # Prepare qf1 in superposition
-            h(qf1)
-
-            # Entangle qf2 with qf1[0]
-            for i in range(3):
-                cx(qf1[0], qf2[i])
-
-            result1 = measure(qf1)
-            result2 = measure(qf2)
-
-            return result1, result2
-
-        # Extract the circuit and measurement indices
-        qf1_indices, qf2_indices, stim_circuit = prepare_entangled_state()
-
-        print(f"qf1 measured at positions: {qf1_indices}")  # StimMeasurementHandles([0, 1])
-        print(f"qf2 measured at positions: {qf2_indices}")  # StimMeasurementHandles([2, 3, 4])
-
-        # Sample 1000 shots from the Stim circuit
-        sampler = stim_circuit.compile_sampler()
-        all_samples = sampler.sample(1000)  # Shape: (1000, 5) - 5 total measurements
-
-        # Slice the samples using the handle arrays directly (they are numpy arrays)
-        qf1_samples = all_samples[:, qf1_indices]  # Shape: (1000, 2)
-        qf2_samples = all_samples[:, qf2_indices]  # Shape: (1000, 3)
-
-        # Slice the samples using the handle arrays directly (they are numpy arrays)
-        qf1_samples = all_samples[:, qf1_indices]  # Shape: (1000, 2)
-        qf2_samples = all_samples[:, qf2_indices]  # Shape: (1000, 3)
-
-        # Convert bit arrays to integers (little-endian)
-        import numpy as np
-        qf1_values = qf1_samples.dot(1 << np.arange(qf1_samples.shape[1]))
-        qf2_values = qf2_samples.dot(1 << np.arange(qf2_samples.shape[1]))
-
-        print(f"First 10 qf1 values: {qf1_values[:10]}")
-        print(f"First 10 qf2 values: {qf2_values[:10]}")
-
-        # Verify entanglement: when qf1[0]=0, all qf2 bits should be 0
-        qf1_first_bit = qf1_samples[:, 0]
-        assert np.all(qf2_samples[qf1_first_bit == 0] == 0)
+    >>> import numpy as np
+    >>>
+    >>> @extract_stim
+    ... def prepare_entangled_state():
+    ...     qf1 = QuantumVariable(2)
+    ...     qf2 = QuantumVariable(3)
+    ...
+    ...     # Prepare qf1 in superposition
+    ...     h(qf1)
+    ...
+    ...     # Entangle qf2 with qf1[0]
+    ...     for i in range(3):
+    ...         cx(qf1[0], qf2[i])
+    ...
+    ...     result1 = measure(qf1)
+    ...     result2 = measure(qf2)
+    ...     return result1, result2
+    >>>
+    >>> # Extract the circuit and measurement indices
+    >>> qf1_indices, qf2_indices, stim_circuit = prepare_entangled_state()
+    >>> qf1_indices.tolist(), qf2_indices.tolist()
+    ([0, 1], [2, 3, 4])
+    >>>
+    >>> # Sample 1000 shots from the Stim circuit
+    >>> sampler = stim_circuit.compile_sampler()
+    >>> all_samples = sampler.sample(1000)
+    >>> qf1_samples = all_samples[:, qf1_indices]
+    >>> qf2_samples = all_samples[:, qf2_indices]
+    >>>
+    >>> # Verify entanglement: when qf1[0]=0, all qf2 bits should be 0
+    >>> qf1_first_bit = qf1_samples[:, 0]
+    >>> bool(np.all(qf2_samples[qf1_first_bit == 0] == 0))
+    True
 
     **Example 4: Using parity checks (Detectors)**
 
@@ -324,88 +308,73 @@ def extract_stim(func=None, *, detector_order="chronological"):
     When extracted to Stim, these are converted into ``DETECTOR`` instructions and
     returned as :class:`StimDetectorHandles` arrays:
 
-    ::
-
-        from qrisp import QuantumVariable, h, cx, measure
-        from qrisp.jasp import extract_stim, parity
-        from qrisp.misc.stim_tools import stim_noise
-        import stim
-
-        @extract_stim
-        def selective_noise_demo():
-            # Create two QuantumVariables for independent Bell pairs
-            bell_pair_1 = QuantumVariable(2)
-            bell_pair_2 = QuantumVariable(2)
-
-            h(bell_pair_1[0]); cx(bell_pair_1[0], bell_pair_1[1])
-            h(bell_pair_2[0]); cx(bell_pair_2[0], bell_pair_2[1])
-
-            # Apply deterministic X error to one of the qubits in the second pair
-            stim_noise("X_ERROR", 1.0, bell_pair_2[0])
-
-            m1_0 = measure(bell_pair_1[0]); m1_1 = measure(bell_pair_1[1])
-            m2_0 = measure(bell_pair_2[0]); m2_1 = measure(bell_pair_2[1])
-
-            # Detector 1: expectation=0 implies we expect even parity
-            d1 = parity(m1_0, m1_1, expectation=0)
-
-            # Detector 2: Checks parity of second, noisy pair
-            d2 = parity(m2_0, m2_1, expectation=0)
-
-            return d1, d2
-
-        d1, d2, stim_circuit = selective_noise_demo()
-
-        print(f"Detector 1 index: {d1}")  # StimDetectorHandles([0])
-        print(f"Detector 2 index: {d2}")  # StimDetectorHandles([1])
-
-        sampler = stim_circuit.compile_detector_sampler()
-        detector_samples = sampler.sample(1)
-
-        # Slice detector results using the handles
-        d1_result = detector_samples[:, d1]
-        d2_result = detector_samples[:, d2]
-        print(f"D1: {d1_result}, D2: {d2_result}")  # [[False]] [[True]] (error in pair 2)
+    >>> from qrisp.jasp import parity
+    >>> from qrisp.misc.stim_tools import stim_noise
+    >>>
+    >>> @extract_stim
+    ... def selective_noise_demo():
+    ...     bell_pair_1 = QuantumVariable(2)
+    ...     bell_pair_2 = QuantumVariable(2)
+    ...
+    ...     h(bell_pair_1[0]); cx(bell_pair_1[0], bell_pair_1[1])
+    ...     h(bell_pair_2[0]); cx(bell_pair_2[0], bell_pair_2[1])
+    ...
+    ...     # Apply deterministic X error to one of the qubits in the second pair
+    ...     stim_noise("X_ERROR", 1.0, bell_pair_2[0])
+    ...
+    ...     m1_0 = measure(bell_pair_1[0]); m1_1 = measure(bell_pair_1[1])
+    ...     m2_0 = measure(bell_pair_2[0]); m2_1 = measure(bell_pair_2[1])
+    ...
+    ...     d1 = parity(m1_0, m1_1, expectation=0)
+    ...     d2 = parity(m2_0, m2_1, expectation=0)
+    ...     return d1, d2
+    >>>
+    >>> d1, d2, stim_circuit = selective_noise_demo()
+    >>> d1.tolist(), d2.tolist()
+    (0, 1)
+    >>> sampler = stim_circuit.compile_detector_sampler()
+    >>> detector_samples = sampler.sample(1)
+    >>> bool(detector_samples[0, d1]), bool(detector_samples[0, d2])
+    (False, True)
 
     **Example 5: Defining Observables**
 
     Similarly, :func:`~qrisp.jasp.parity` with ``observable=True`` defines logical observables
     in Stim, returned as :class:`StimObservableHandles` arrays:
 
-    ::
-
-        @extract_stim
-        def observable_demo():
-            qv = QuantumVariable(2)
-            h(qv)
-            m0 = measure(qv[0]); m1 = measure(qv[1])
-
-            # Define an observable O = Z_0 Z_1
-            logical_obs = parity(m0, m1, observable=True)
-            return logical_obs
-
-        obs_idx, stim_circuit = observable_demo()
-        print(f"Observable index: {obs_idx}")  # StimObservableHandles([0])
-        # stim_circuit contains OBSERVABLE_INCLUDE(0) ...
+    >>> @extract_stim
+    ... def observable_demo():
+    ...     qv = QuantumVariable(2)
+    ...     h(qv)
+    ...     m0 = measure(qv[0]); m1 = measure(qv[1])
+    ...     # Define an observable O = Z_0 Z_1
+    ...     logical_obs = parity(m0, m1, observable=True)
+    ...     return logical_obs
+    >>>
+    >>> obs_idx, stim_circuit = observable_demo()
+    >>> obs_idx.tolist()
+    0
+    >>> isinstance(obs_idx, StimObservableHandles)
+    True
 
     **Example 6: Returning qubit indices**
 
     When returning an unmeasured QuantumVariable, you get :class:`StimQubitIndices` arrays
     containing the Stim qubit indices for that variable:
 
-    ::
-
-        @extract_stim
-        def qubit_index_demo():
-            qv1 = QuantumVariable(2)
-            qv2 = QuantumVariable(3)
-            h(qv1)
-            cx(qv1[0], qv2[0])
-            return qv1, qv2
-
-        qv1_indices, qv2_indices, stim_circuit = qubit_index_demo()
-        print(f"qv1 uses Stim qubits: {qv1_indices}")  # StimQubitIndices([0, 1])
-        print(f"qv2 uses Stim qubits: {qv2_indices}")  # StimQubitIndices([2, 3, 4])
+    >>> @extract_stim
+    ... def qubit_index_demo():
+    ...     qv1 = QuantumVariable(2)
+    ...     qv2 = QuantumVariable(3)
+    ...     h(qv1)
+    ...     cx(qv1[0], qv2[0])
+    ...     return qv1, qv2
+    >>>
+    >>> qv1_indices, qv2_indices, stim_circuit = qubit_index_demo()
+    >>> qv1_indices.tolist(), qv2_indices.tolist()
+    ([0, 1], [2, 3, 4])
+    >>> isinstance(qv1_indices, StimQubitIndices)
+    True
 
     """
     # Validate detector_order parameter

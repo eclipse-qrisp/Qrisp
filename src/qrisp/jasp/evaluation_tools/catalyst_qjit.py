@@ -68,29 +68,24 @@ def qjit(function=None, device=None):
     We write a simple function using the QuantumFloat quantum type and execute
     via ``qjit``:
 
-    ::
+    >>> from qrisp import QuantumFloat, cx, h, invert, measure
+    >>> from qrisp.jasp import qjit
+    >>>
+    >>> @qjit
+    ... def test_fun(i):
+    ...     qv = QuantumFloat(i, -2)
+    ...     with invert():
+    ...         cx(qv[0], qv[qv.size - 1])
+    ...         h(qv[0])
+    ...     meas_res = measure(qv)
+    ...     return meas_res + 3
 
-        from qrisp import *
-        from qrisp.jasp import qjit
+    We execute the function a couple of times to demonstrate the randomness:
 
-        @qjit
-        def test_fun(i):
-            qv = QuantumFloat(i, -2)
-            with invert():
-                cx(qv[0], qv[qv.size-1])
-                h(qv[0])
-            meas_res = measure(qv)
-            return meas_res + 3
-
-
-    We execute the function a couple of times to demonstrate the randomness
-
-    >>> test_fun(4)
-    Array(5.25, dtype=float64)
-    >>> test_fun(5)
-    Array(3., dtype=float64)
-    >>> test_fun(5)
-    Array(7.25, dtype=float64)
+    >>> float(test_fun(4)) in (3.0, 5.25)
+    True
+    >>> float(test_fun(5)) in (3.0, 7.25)
+    True
 
 
     For executing on "lightning.gpu" we specify the device:
