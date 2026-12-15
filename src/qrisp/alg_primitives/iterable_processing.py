@@ -87,16 +87,18 @@ def demux(
     >>> index = QuantumFloat(2)
     >>> h(index[1])
     >>> res_array = demux(qb, index)
-    >>> print(multi_measurement([index, res_array]))
-    {(0, OutcomeArray([True, False, False, False], dtype=object)): 0.5, (2, OutcomeArray([False, False, True, False], dtype=object)): 0.5}
+    >>> print(multi_measurement([index, res_array]))  # doctest: +NORMALIZE_WHITESPACE
+    {(0, OutcomeArray([True, False, False, False], dtype=object)): 0.5,
+     (2, OutcomeArray([False, False, True, False], dtype=object)): 0.5}
 
     Demux can also be used to move the 0-th entry of a ``QuantumArray`` in-place:
 
     >>> qa = QuantumArray(shape=4, qtype=qb)
     >>> x(qa[0])
     >>> _ = demux(qa[0], index, qa)
-    >>> print(multi_measurement([index, qa]))
-    {(0, OutcomeArray([True, False, False, False], dtype=object)): 0.5, (2, OutcomeArray([False, False, True, False], dtype=object)): 0.5}
+    >>> print(multi_measurement([index, qa]))  # doctest: +NORMALIZE_WHITESPACE
+    {(0, OutcomeArray([True, False, False, False], dtype=object)): 0.5,
+     (2, OutcomeArray([False, False, True, False], dtype=object)): 0.5}
 
     For low-level manipulations, demux can move information within ``QuantumVariables``:
 
@@ -241,7 +243,9 @@ def cyclic_shift(iterable, shift_amount=1):
     >>> cyclic_shift(qa, shift_amount)
     >>> res = qa.get_measurement()
     >>> print(res)  # doctest: +SKIP
-    {OutcomeArray([0, 1, 2, 3, 4, 5, 6, 7]): 0.33333, OutcomeArray([7, 0, 1, 2, 3, 4, 5, 6]): 0.33333, OutcomeArray([3, 4, 5, 6, 7, 0, 1, 2]): 0.33333}
+    {OutcomeArray([0, 1, 2, 3, 4, 5, 6, 7]): 0.33333,
+     OutcomeArray([7, 0, 1, 2, 3, 4, 5, 6]): 0.33333,
+     OutcomeArray([3, 4, 5, 6, 7, 0, 1, 2]): 0.33333}
     >>> len(res) == 3 and np.allclose(list(res.values()), 1 / 3, atol=1e-4)
     True
 
