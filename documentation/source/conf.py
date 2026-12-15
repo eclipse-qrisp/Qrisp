@@ -1,19 +1,19 @@
-"""********************************************************************************
-* Copyright (c) 2026 the Qrisp authors
-*
-* This program and the accompanying materials are made available under the
-* terms of the Eclipse Public License 2.0 which is available at
-* http://www.eclipse.org/legal/epl-2.0.
-*
-* This Source Code may also be made available under the following Secondary
-* Licenses when the conditions for such availability set forth in the Eclipse
-* Public License, v. 2.0 are satisfied: GNU General Public License, version 2
-* with the GNU Classpath Exception which is
-* available at https://www.gnu.org/software/classpath/license.html.
-*
-* SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
-********************************************************************************
-"""
+# ********************************************************************************
+# * Copyright (c) 2026 the Qrisp authors
+# *
+# * This program and the accompanying materials are made available under the
+# * terms of the Eclipse Public License 2.0 which is available at
+# * http://www.eclipse.org/legal/epl-2.0.
+# *
+# * This Source Code may also be made available under the following Secondary
+# * Licenses when the conditions for such availability set forth in the Eclipse
+# * Public License, v. 2.0 are satisfied: GNU General Public License, version 2
+# * with the GNU Classpath Exception which is
+# * available at https://www.gnu.org/software/classpath/license.html.
+# *
+# * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
+# ********************************************************************************
+
 
 # Configuration file for the Sphinx documentation builder.
 #
@@ -29,9 +29,26 @@
 #
 import os
 import sys
+import warnings
 
 sys.path.insert(0, os.path.abspath("../../src/qrisp"))
 sys.path.insert(0, os.path.abspath("_ext"))
+
+# Treat Python warnings raised while building the docs as errors so that
+# documentation regressions fail CI (Sphinx's ``-W`` only covers its own
+# logger, not ``warnings.warn`` calls made by extensions such as numpydoc).
+warnings.filterwarnings("error", message=r".*", category=UserWarning)
+# numpydoc parses the raw docstring text and mistakes the dashed underline in
+# printed circuit output (e.g. a "QuantumCircuit:" line inside a code block)
+# for a section header, emitting a spurious "wrong underline length" warning.
+# This is a false positive, so ignore it specifically.
+warnings.filterwarnings(
+    "ignore",
+    message=r"potentially wrong underline length.*",
+    category=UserWarning,
+)
+# os.fork() is flagged because JAX runs multiple threads; harmless here.
+warnings.filterwarnings("ignore", message=r".*os\.fork.*", category=RuntimeWarning)
 
 # -- Project information -----------------------------------------------------
 
@@ -46,24 +63,21 @@ copyright = "2026, Qrisp developers"
 # ones.
 
 extensions = [
-    "sphinx_toolbox.sidebar_links",
     "nbsphinx",
-    "myst_parser",
     "sphinx.ext.autosummary",
     "sphinx.ext.autodoc",
-    "sphinx.ext.coverage",
     "sphinx.ext.doctest",
     "sphinx.ext.intersphinx",
     "sphinx.ext.mathjax",
-    "sphinx.ext.todo",
     "sphinx.ext.viewcode",
+    # texext's math_dollar rewrites $...$ in docstrings/RST to :math:`...`; Sphinx core
+    # (incl. sphinx.ext.mathjax) does not parse dollar-delimited math itself.
     "texext",
     "numpydoc",
     "sphinx_sitemap",
     "sphinx_copybutton",
     "sphinx_design",
     "sphinx_thebe",
-    "sphinx_new_tab_link",
     "tutorial_authors",
 ]
 
@@ -106,6 +120,38 @@ exclude_patterns = [
     "**/.ipynb_checkpoints",
 ]
 
+# Changelogs of released versions are frozen and no longer edited, so do not
+# check their (increasingly stale) external links. ``_static`` holds assets,
+# not documentation pages, so its notebooks are not checked either.
+linkcheck_exclude_documents = [
+    r"^general/changelog/0\.",
+    r"^general/imprint$",
+    r"^_static/",
+]
+
+# The publisher sites below reject automated requests (403/401), so their links
+# cannot be verified. Internal cross-references use Sphinx roles (``:doc:`` /
+# ``:ref:``), which are validated at build time, so they must not be ignored
+# here.
+linkcheck_ignore = [
+    r"^https://dl\.acm\.org/",
+    r"^https://journals\.aps\.org/",
+    r"^https://link\.aps\.org/",
+    r"^https?://(?:dx\.)?doi\.org/",
+    r"^https://www\.cambridge\.org/de/",
+    r"^https://www\.sciencedirect\.com/",
+    r"^https://www\.mdpi\.com/",
+    r"^https://www\.researchgate\.net/",
+    r"^https://resonance\.meetiqm\.com/",
+    # Linked from the Windows/WSL note in general/tutorial/H2.ipynb.
+    r"^https://harshityadav95\.medium\.com/",
+    r"^https://iopscience\.iop\.org/",
+]
+
+# Some journal sites (e.g. quantum-journal.org) occasionally time out from CI
+# runners; retry before reporting a link as broken.
+linkcheck_retries = 3
+
 # Map external documentation inventories so that cross-references to Python
 # standard-library symbols (e.g. :exc:`RuntimeError`, :class:`~collections.abc.Mapping`)
 # resolve to clickable links pointing at the official Python 3 documentation.
@@ -141,6 +187,7 @@ html_theme_options = {
     ),
     "collapse_navigation": True,
     "navigation_depth": 4,
+    "header_links_before_dropdown": 4,
     "show_prev_next": False,
     "icon_links": [
         {
@@ -149,13 +196,17 @@ html_theme_options = {
             "icon": "fab fa-github-square",
         },
     ],
+    "logo": {
+        "image_dark": "_static/logo_white.png",
+    },
     "navbar_start": ["navbar-logo"],
     "navbar_center": ["navbar-nav"],
-    "navbar_end": ["navbar-icon-links"],
+    "navbar_end": ["theme-switcher", "navbar-icon-links"],
     "enable_search_shortcuts": True,
     "search_bar_text": "Search the docs... ",
     # "navbar_align": "content",
-    "pygment_light_style": "lovelace",
+    "pygments_light_style": "lovelace",
+    "pygments_dark_style": "monokai",
     "secondary_sidebar_items": [
         "page-toc.html",
         "discord_link.html",
@@ -183,6 +234,11 @@ autodoc_default_options = {
 autosummary_generate = True
 numpydoc_show_class_members = False
 
+# Optional runtime dependencies that are documented but not part of the
+# ``docs`` extra. Mock them so autodoc can import the wrapped modules without
+# the real package installed (and without emitting import warnings).
+autodoc_mock_imports = ["stim", "cudaq"]
+
 # Add any paths that contain custom static files (such as style sheets) here,
 # relative to this directory. They are copied after the builtin static files,
 # so a file named "default.css" will overwrite the builtin "default.css".
@@ -203,7 +259,7 @@ html_css_files = [
     "css/custom09.css",
 ]
 
-source_suffix = [".rst", ".md"]
+source_suffix = [".rst"]
 # Adds 'Edit on gitlab' in the upper right corner
 # html_context = {
 #     "display_gitlab": True, # Integrate Gitlab

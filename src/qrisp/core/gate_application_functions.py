@@ -17,15 +17,34 @@
 """Defines gate application functions (cx, h, mcx, rz, measure, ...) that append operations to circuits."""
 
 import jax
+import jax.core
 import sympy
 
 import qrisp.circuit.standard_operations as std_ops
-from qrisp.jasp import DynamicQubitArray, check_for_tracing_mode, jlen
+from qrisp.circuit import convert_to_qb_list
+from qrisp.core.quantum_array import QuantumArray
+from qrisp.core.quantum_variable import QuantumVariable
+from qrisp.jasp import (
+    AbstractQubit,
+    AbstractQubitArray,
+    DynamicQubitArray,
+    Measurement_p,
+    TracingQuantumSession,
+    check_for_tracing_mode,
+    jlen,
+    jrange,
+    reset_p,
+)
+from qrisp.misc.utility import find_qs
+
+_LOST_TRACK_MESSAGE = (
+    "Lost track of QuantumCircuit during tracing. This might have been caused by a missing "
+    "quantum_kernel decorator or not using quantum prefix control (like q_fori_loop, q_cond). "
+    "Please visit https://www.qrisp.eu/reference/Jasp/Quantum%20Kernel.html for more details"
+)
 
 
 def append_operation(operation, qubits=[], clbits=[], param_tracers=[]):
-    from qrisp import find_qs
-
     try:
         qs = find_qs(qubits)
         qs.append(operation, qubits, clbits, param_tracers=param_tracers)
@@ -57,10 +76,6 @@ def cx(control, target):
     """
     append_operation(std_ops.CXGate(), [control, target])
 
-    # std_ops.CXGate().append([qubits_0, qubits_1])
-
-    return control, target
-
 
 def cy(control, target):
     """Applies a CY gate.
@@ -74,7 +89,6 @@ def cy(control, target):
 
     """
     append_operation(std_ops.CYGate(), [control, target])
-    return control, target
 
 
 def cz(control, target):
@@ -89,7 +103,6 @@ def cz(control, target):
 
     """
     append_operation(std_ops.CZGate(), [control, target])
-    return control, target
 
 
 def h(qubits):
@@ -103,8 +116,6 @@ def h(qubits):
     """
     append_operation(std_ops.HGate(), [qubits])
 
-    return qubits
-
 
 def x(qubits):
     """Applies an X gate.
@@ -116,8 +127,6 @@ def x(qubits):
 
     """
     append_operation(std_ops.XGate(), [qubits])
-
-    return qubits
 
 
 def y(qubits):
@@ -131,8 +140,6 @@ def y(qubits):
     """
     append_operation(std_ops.YGate(), [qubits])
 
-    return qubits
-
 
 def z(qubits):
     """Applies a Z gate.
@@ -144,8 +151,6 @@ def z(qubits):
 
     """
     append_operation(std_ops.ZGate(), [qubits])
-
-    return qubits
 
 
 def mcx(controls, target, method="auto", ctrl_state=-1, num_ancilla=1):
@@ -482,7 +487,6 @@ def mcx(controls, target, method="auto", ctrl_state=-1, num_ancilla=1):
         jones_toffoli,
         khattar_mcx,
     )
-    from qrisp.core import QuantumVariable
     from qrisp.environments import invert
     from qrisp.misc import bin_rep
     from qrisp.qtypes import QuantumBool
@@ -509,7 +513,7 @@ def mcx(controls, target, method="auto", ctrl_state=-1, num_ancilla=1):
         n = len(qubits_0)
 
         if n == 0:
-            return controls, target
+            return
         elif n == 1:
             method = "gray"
             append_operation(
@@ -624,8 +628,6 @@ def mcx(controls, target, method="auto", ctrl_state=-1, num_ancilla=1):
     else:
         raise Exception(f"Don't know mcx method {method}")
 
-    return controls, target
-
 
 def mcz(qubits, method="auto", ctrl_state=-1, num_ancilla=1):
     """Applies a multi-controlled Z gate.
@@ -667,8 +669,6 @@ def mcz(qubits, method="auto", ctrl_state=-1, num_ancilla=1):
         if ctrl_state[-1] == "0":
             x(qubits[-1])
 
-        return qubits
-
     @gate_wrap(permeability="full", is_qfree=True, name="anc supported mcz")
     def jasp_mcz_inner(qubits, method="balauca", ctrl_state=-1):
         import jax.numpy as jnp
@@ -694,8 +694,6 @@ def mcz(qubits, method="auto", ctrl_state=-1, num_ancilla=1):
 
         with control((ctrl_state >> (n - 1)) & 1 == 0):
             x(qubits[-1])
-
-        return qubits
 
     n = jlen(qubits)
     if not check_for_tracing_mode():
@@ -725,7 +723,7 @@ def mcz(qubits, method="auto", ctrl_state=-1, num_ancilla=1):
         if ctrl_state[-1] == "0":
             x(qubits[-1])
 
-        return qubits
+        return
 
     return mcz_inner(qubits, method, ctrl_state)
 
@@ -764,8 +762,6 @@ def mcp(phi, qubits, method="auto", ctrl_state=-1):
 
     @gate_wrap(permeability="full", is_qfree=True, name="anc supported mcp")
     def balauca_mcp(phi, qubits, ctrl_state):
-        from qrisp.circuit.quantum_circuit import convert_to_qb_list
-
         qubits = convert_to_qb_list(qubits)
 
         temp = QuantumBool()
@@ -805,7 +801,6 @@ def mcp(phi, qubits, method="auto", ctrl_state=-1):
 
         if ctrl_state[-1] == "0":
             x(qubits[-1])
-        return qubits
 
     elif method == "balauca":
         if check_for_tracing_mode():
@@ -813,7 +808,6 @@ def mcp(phi, qubits, method="auto", ctrl_state=-1):
             return
         else:
             balauca_mcp(phi, qubits, ctrl_state=ctrl_state)
-        return qubits
 
     elif method == "khattar":
         khattar_mcp(phi, qubits, ctrl_state=ctrl_state)
@@ -845,10 +839,6 @@ def p(phi, qubits):
     else:
         append_operation(std_ops.PGate(phi), [qubits])
 
-    # std_ops.PGate(phi).append([qubits])
-
-    return qubits
-
 
 def cp(phi, qubits_0, qubits_1):
     """Applies a controlled phase gate.
@@ -870,8 +860,6 @@ def cp(phi, qubits_0, qubits_1):
         cp_gate = std_ops.CPGate(phi)
         append_operation(cp_gate, [qubits_0, qubits_1])
 
-    return qubits_0, qubits_1
-
 
 def rx(phi, qubits):
     """Applies an RX gate.
@@ -888,8 +876,6 @@ def rx(phi, qubits):
         append_operation(std_ops.RXGate(sympy.Symbol("alpha")), [qubits], param_tracers=[phi])
     else:
         append_operation(std_ops.RXGate(phi), [qubits])
-
-    return qubits
 
 
 def ry(phi, qubits):
@@ -908,8 +894,6 @@ def ry(phi, qubits):
     else:
         append_operation(std_ops.RYGate(phi), [qubits])
 
-    return qubits
-
 
 def rz(phi, qubits):
     """Applies an RZ gate.
@@ -926,8 +910,6 @@ def rz(phi, qubits):
         append_operation(std_ops.RZGate(sympy.Symbol("alpha")), [qubits], param_tracers=[phi])
     else:
         append_operation(std_ops.RZGate(phi), [qubits])
-
-    return qubits
 
 
 def crz(phi, qubits_0, qubits_1):
@@ -950,8 +932,6 @@ def crz(phi, qubits_0, qubits_1):
         crz_gate = std_ops.RZGate(phi).control(1)
         append_operation(crz_gate, [qubits_0, qubits_1])
 
-    return qubits_0, qubits_1
-
 
 def s(qubits):
     """Applies an S gate.
@@ -963,7 +943,6 @@ def s(qubits):
 
     """
     append_operation(std_ops.SGate(), [qubits])
-    return qubits
 
 
 def t(qubits):
@@ -976,7 +955,6 @@ def t(qubits):
 
     """
     append_operation(std_ops.TGate(), [qubits])
-    return qubits
 
 
 def s_dg(qubits):
@@ -989,7 +967,6 @@ def s_dg(qubits):
 
     """
     append_operation(std_ops.SGate().inverse(), [qubits])
-    return qubits
 
 
 def t_dg(qubits):
@@ -1002,7 +979,6 @@ def t_dg(qubits):
 
     """
     append_operation(std_ops.TGate().inverse(), [qubits])
-    return qubits
 
 
 def sx(qubits):
@@ -1016,8 +992,6 @@ def sx(qubits):
     """
     append_operation(std_ops.SXGate(), [qubits])
 
-    return qubits
-
 
 def sx_dg(qubits):
     """Applies a daggered SX gate.
@@ -1028,8 +1002,7 @@ def sx_dg(qubits):
         The Qubit to perform the daggered SX gate on.
 
     """
-    append_operation(std_ops.SXDGGate().inverse(), [qubits])
-    return qubits
+    append_operation(std_ops.SXDGGate(), [qubits])
 
 
 def gphase(phi, qubits):
@@ -1047,7 +1020,6 @@ def gphase(phi, qubits):
         append_operation(std_ops.GPhaseGate(sympy.Symbol("alpha")), [qubits], param_tracers=[phi])
     else:
         append_operation(std_ops.GPhaseGate(phi), [qubits])
-    return qubits
 
 
 def xxyy(phi, beta, qubits_0, qubits_1):
@@ -1073,8 +1045,6 @@ def xxyy(phi, beta, qubits_0, qubits_1):
         xxyy_gate = std_ops.XXYYGate(phi, beta)
         append_operation(xxyy_gate, [qubits_0, qubits_1])
 
-    return qubits_0, qubits_1
-
 
 def rzz(phi, qubits_0, qubits_1):
     """Applies an RZZ gate.
@@ -1095,7 +1065,6 @@ def rzz(phi, qubits_0, qubits_1):
     else:
         rzz_gate = std_ops.RZZGate(phi)
         append_operation(rzz_gate, [qubits_0, qubits_1])
-    return qubits_0, qubits_1
 
 
 def rxx(phi, qubits_0, qubits_1):
@@ -1117,7 +1086,6 @@ def rxx(phi, qubits_0, qubits_1):
     else:
         rxx_gate = std_ops.RXXGate(phi)
         append_operation(rxx_gate, [qubits_0, qubits_1])
-    return qubits_0, qubits_1
 
 
 def ryy(phi, qubits_0, qubits_1):
@@ -1139,7 +1107,6 @@ def ryy(phi, qubits_0, qubits_1):
     else:
         ryy_gate = std_ops.RYYGate(phi)
         append_operation(ryy_gate, [qubits_0, qubits_1])
-    return qubits_0, qubits_1
 
 
 def u3(theta, phi, lam, qubits):
@@ -1165,8 +1132,6 @@ def u3(theta, phi, lam, qubits):
         )
     else:
         append_operation(std_ops.U3Gate(theta, phi, lam), [qubits])
-
-    return qubits
 
 
 def unitary(unitary_array, qubits):
@@ -1205,59 +1170,92 @@ def unitary(unitary_array, qubits):
 
 
 def measure(qubits):
-    """Performs a measurement of the specified Qubit.
+    """Measure qubits in the computational basis.
+
+    Outside of :ref:`Jasp <jasp>`, the measurement is appended to the circuit and
+    the classical bits holding the outcome are returned. In a function traced with
+    Jasp, for example with :func:`~qrisp.jasp.jaspify` or
+    :ref:`make_jaspr <jaspr>`, the outcome itself is returned as a traced value.
 
     Parameters
     ----------
-    qubit : Qubit or list[Qubit] or QuantumVariable
-        The Qubit to measure.
-    clbit : Clbit, optional
-        The Clbit to store the result in. By default, a new Clbit will be created.
+    qubits : Qubit or QuantumVariable or QuantumArray or DynamicQubitArray or list[Qubit]
+        The qubits to measure. In Jasp mode, a list of qubits is not accepted:
+        measure a QuantumVariable or a slice of it instead.
+
+    Returns
+    -------
+    Clbit or list[Clbit] or jax.Array
+        Outside of Jasp, a :ref:`Clbit` for a single qubit, and otherwise a list
+        with one Clbit per qubit. In Jasp mode, a boolean for a
+        qubit, an integer for an array of qubits, and the decoded value for a
+        :ref:`QuantumVariable` or a :ref:`QuantumArray`.
+
+    Raises
+    ------
+    TypeError
+        In Jasp mode, if ``qubits`` has a type that cannot be measured.
+    RuntimeError
+        In Jasp mode, if the quantum state was lost, for example because
+        ``measure`` was called inside ``jax.lax.fori_loop`` instead of
+        :func:`qrisp.jasp.q_fori_loop`.
+
+    See Also
+    --------
+    QuantumVariable.get_measurement : Simulate a QuantumVariable and return its measurement results.
+    qrisp.jasp.terminal_sampling : Sample the measurement results of a Jasp function.
+
+    Examples
+    --------
+    >>> from qrisp import QuantumFloat, QuantumVariable, measure, x
+    >>> from qrisp.jasp import boolean_simulation
+    >>> qv = QuantumVariable(2)
+    >>> clbits = measure(qv)
+    >>> len(clbits), qv.qs.data[-1].op.name
+    (2, 'measure')
+
+    In Jasp mode, the outcome is a traced value:
+
+    >>> @boolean_simulation
+    ... def main():
+    ...     a = QuantumFloat(3)
+    ...     a[:] = 5
+    ...     x(a[1])
+    ...     return measure(a), measure(a[0])
+    >>> value, first_qubit = main()
+    >>> float(value), bool(first_qubit)
+    (7.0, True)
 
     """
-    from qrisp import find_qs
-    from qrisp.jasp import TracingQuantumSession
-
     qs = find_qs(qubits)
 
     if not isinstance(qs, TracingQuantumSession):
-        clbits = []
-        if hasattr(qubits, "__len__"):
-            for qb in qubits:
-                try:
-                    clbits.append(qs.add_clbit())
-                except AttributeError:
-                    clbits.append(qs.add_clbit())
-
+        # One new Clbit per qubit, or a single Clbit for a single qubit. The qubits of
+        # a QuantumArray are counted with convert_to_qb_list, like append_operation does.
+        # TODO: Other inputs with several qubits per item, such as a list of
+        # QuantumVariables, still fail. Count the qubits of every input this way.
+        if isinstance(qubits, QuantumArray):
+            clbits = [qs.add_clbit() for _ in convert_to_qb_list(qubits)]
+        elif hasattr(qubits, "__len__"):
+            clbits = [qs.add_clbit() for _ in qubits]
         else:
             clbits = qs.add_clbit()
-
         append_operation(std_ops.Measurement(), [qubits], [clbits])
-
         return clbits
-    else:
-        from qrisp import QuantumArray, QuantumVariable
-        from qrisp.jasp import (
-            AbstractQubit,
-            AbstractQubitArray,
-            DynamicQubitArray,
-            Measurement_p,
-        )
 
-        if qs.abs_qst._trace is not jax.core.trace_ctx.trace:
-            raise Exception(
-                """Lost track of QuantumCircuit during tracing. This might have been caused by a missing quantum_kernel decorator or not using quantum prefix control (like q_fori_loop, q_cond). Please visit https://www.qrisp.eu/reference/Jasp/Quantum%20Kernel.html for more details"""
-            )
+    # The quantum state belongs to the trace of the enclosing Jasp function. Inside a
+    # JAX control-flow primitive, such as jax.lax.fori_loop, the trace is different.
+    if qs.abs_qst._trace is not jax.core.trace_ctx.trace:
+        raise RuntimeError(_LOST_TRACK_MESSAGE)
 
-        if isinstance(qubits, (DynamicQubitArray, QuantumVariable, QuantumArray)):
-            res = qubits.measure()
-        elif isinstance(qubits, jax.core.Tracer) and isinstance(qubits.aval, (AbstractQubitArray, AbstractQubit)):
-            res, abs_qst = Measurement_p.bind(qubits, qs.abs_qst)
-            qs.abs_qst = abs_qst
-        else:
-            raise Exception(f"Tried to measure type {type(qubits)}")
+    if isinstance(qubits, (DynamicQubitArray, QuantumVariable, QuantumArray)):
+        return qubits.measure()
+    qubit_avals = (AbstractQubitArray, AbstractQubit)
+    if isinstance(qubits, jax.core.Tracer) and isinstance(qubits.aval, qubit_avals):
+        result, qs.abs_qst = Measurement_p.bind(qubits, qs.abs_qst)
+        return result
 
-        return res
+    raise TypeError(f"Tried to measure type {type(qubits)}")
 
 
 def measure_to_big_integer(qv, size):
@@ -1282,18 +1280,12 @@ def reset(qubits):
         The Qubit to measure.
 
     """
-    from qrisp import QuantumArray, find_qs
-    from qrisp.jasp import TracingQuantumSession, jrange
-
     qs = find_qs(qubits)
 
     if not isinstance(qs, TracingQuantumSession):
         append_operation(std_ops.Reset(), [qubits])
         return None
     else:
-        from qrisp import QuantumVariable
-        from qrisp.jasp import AbstractQubit, AbstractQubitArray, reset_p
-
         if isinstance(qubits, QuantumVariable):
             abs_qst = reset_p.bind(qubits.reg.tracer, qs.abs_qst)
         elif isinstance(qubits, QuantumArray):
@@ -1357,8 +1349,6 @@ def barrier(qubits):
 
     append_operation(std_ops.Barrier(len(qubits)), qubits)
 
-    return qubits
-
 
 def swap(qubits_0, qubits_1):
     """Applies a SWAP gate.
@@ -1372,5 +1362,3 @@ def swap(qubits_0, qubits_1):
 
     """
     append_operation(std_ops.SwapGate(), [qubits_0, qubits_1])
-
-    return qubits_0, qubits_1

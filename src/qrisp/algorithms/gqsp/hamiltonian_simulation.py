@@ -146,12 +146,12 @@ def hamiltonian_simulation(
 
             @jaspify(terminal_sampling=True)
             def magnetization(t):
-                magnetization = M.expectation_value(psi, precision=0.005)(t)
+                magnetization = M.expectation_value(psi, atol=0.005)(t)
                 return magnetization
 
             @jaspify(terminal_sampling=True)
             def energy(t):
-                energy = H.expectation_value(psi, precision=0.005)(t)
+                energy = H.expectation_value(psi, atol=0.005)(t)
                 return energy
 
             for t in T_values:
@@ -227,12 +227,6 @@ def hamiltonian_simulation(
         num_ops=BE_walk.num_ops,
         is_hermitian=False,
     )
-
-
-# Apply the qache decorator with the workaround in order to show in documentation
-# temp_docstring = hamiltonian_simulation.__doc__
-# hamiltonian_simulation = qache(static_argnames=["H", "N"])(hamiltonian_simulation)
-# hamiltonian_simulation.__doc__ = temp_docstring
 
 
 @jax.jit

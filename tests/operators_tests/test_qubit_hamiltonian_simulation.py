@@ -1,19 +1,20 @@
-"""********************************************************************************
-* Copyright (c) 2024 the Qrisp authors
-*
-* This program and the accompanying materials are made available under the
-* terms of the Eclipse Public License 2.0 which is available at
-* http://www.eclipse.org/legal/epl-2.0.
-*
-* This Source Code may also be made available under the following Secondary
-* Licenses when the conditions for such availability set forth in the Eclipse
-* Public License, v. 2.0 are satisfied: GNU General Public License, version 2
-* with the GNU Classpath Exception which is
-* available at https://www.gnu.org/software/classpath/license.html.
-*
-* SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
-********************************************************************************
-"""
+# ********************************************************************************
+# * Copyright (c) 2024 the Qrisp authors
+# *
+# * This program and the accompanying materials are made available under the
+# * terms of the Eclipse Public License 2.0 which is available at
+# * http://www.eclipse.org/legal/epl-2.0.
+# *
+# * This Source Code may also be made available under the following Secondary
+# * Licenses when the conditions for such availability set forth in the Eclipse
+# * Public License, v. 2.0 are satisfied: GNU General Public License, version 2
+# * with the GNU Classpath Exception which is
+# * available at https://www.gnu.org/software/classpath/license.html.
+# *
+# * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
+# ********************************************************************************
+
+"""Tests QubitOperator trotterization, ground state energy, and QPE-based Hamiltonian simulation."""
 
 from unittest.mock import patch
 
@@ -42,7 +43,7 @@ def test_qubit_hamiltonian_simulation():
             x(qv[0])
             return qv
 
-        E1 = H.expectation_value(state_prep, precision=0.001)()
+        E1 = H.expectation_value(state_prep, atol=0.001)()
         assert abs(E1 - E0) < 5e-2
 
         qpe_res = QPE(state_prep(), U, precision=6, kwargs={"steps": 3}, iter_spec=True)

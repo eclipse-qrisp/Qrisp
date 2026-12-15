@@ -1,21 +1,23 @@
-"""********************************************************************************
-* Copyright (c) 2026 the Qrisp authors
-*
-* This program and the accompanying materials are made available under the
-* terms of the Eclipse Public License 2.0 which is available at
-* http://www.eclipse.org/legal/epl-2.0.
-*
-* This Source Code may also be made available under the following Secondary
-* Licenses when the conditions for such availability set forth in the Eclipse
-* Public License, v. 2.0 are satisfied: GNU General Public License, version 2
-* with the GNU Classpath Exception which is
-* available at https://www.gnu.org/software/classpath/license.html.
-*
-* SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
-********************************************************************************
-"""
+# ********************************************************************************
+# * Copyright (c) 2026 the Qrisp authors
+# *
+# * This program and the accompanying materials are made available under the
+# * terms of the Eclipse Public License 2.0 which is available at
+# * http://www.eclipse.org/legal/epl-2.0.
+# *
+# * This Source Code may also be made available under the following Secondary
+# * Licenses when the conditions for such availability set forth in the Eclipse
+# * Public License, v. 2.0 are satisfied: GNU General Public License, version 2
+# * with the GNU Classpath Exception which is
+# * available at https://www.gnu.org/software/classpath/license.html.
+# *
+# * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
+# ********************************************************************************
+
+"""Tests the quantum carry-lookahead adder (qcla) carry generation and addition for qq and cq cases."""
 
 import numpy as np
+import pytest
 
 from qrisp import (
     QuantumBool,
@@ -24,12 +26,27 @@ from qrisp import (
     bin_rep,
     control,
     cq_calc_carry,
+    cq_qcla,
     h,
     multi_measurement,
     qcla,
     qq_calc_carry,
+    qq_qcla,
     x,
 )
+from qrisp.misc.exceptions import QrispDeprecationWarning
+
+
+def test_qcla_deprecation_warning():
+    """The QCLA entry points emit a deprecation warning announcing removal in v0.12."""
+    with pytest.warns(QrispDeprecationWarning, match="QCLA.*v0.12"):
+        qcla(QuantumFloat(3), QuantumFloat(3))
+
+    with pytest.warns(QrispDeprecationWarning, match="QCLA.*v0.12"):
+        cq_qcla(3, QuantumFloat(3))
+
+    with pytest.warns(QrispDeprecationWarning, match="QCLA.*v0.12"):
+        qq_qcla(QuantumFloat(3), QuantumFloat(3))
 
 
 def test_qq_carry_generation():

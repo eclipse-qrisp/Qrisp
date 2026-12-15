@@ -1,19 +1,20 @@
-"""********************************************************************************
-* Copyright (c) 2026 the Qrisp authors
-*
-* This program and the accompanying materials are made available under the
-* terms of the Eclipse Public License 2.0 which is available at
-* http://www.eclipse.org/legal/epl-2.0.
-*
-* This Source Code may also be made available under the following Secondary
-* Licenses when the conditions for such availability set forth in the Eclipse
-* Public License, v. 2.0 are satisfied: GNU General Public License, version 2
-* with the GNU Classpath Exception which is
-* available at https://www.gnu.org/software/classpath/license.html.
-*
-* SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
-********************************************************************************
-"""
+# ********************************************************************************
+# * Copyright (c) 2026 the Qrisp authors
+# *
+# * This program and the accompanying materials are made available under the
+# * terms of the Eclipse Public License 2.0 which is available at
+# * http://www.eclipse.org/legal/epl-2.0.
+# *
+# * This Source Code may also be made available under the following Secondary
+# * Licenses when the conditions for such availability set forth in the Eclipse
+# * Public License, v. 2.0 are satisfied: GNU General Public License, version 2
+# * with the GNU Classpath Exception which is
+# * available at https://www.gnu.org/software/classpath/license.html.
+# *
+# * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
+# ********************************************************************************
+
+"""Tests QDrift Hamiltonian simulation on an Ising chain."""
 
 import jax.numpy as jnp
 import networkx as nx
@@ -57,7 +58,7 @@ def test_qdrift_ising_chain():
     # Compute magnetization expectation values over time
     M_values = []
     for t in T_values:
-        ev_M = M.expectation_value(psi, precision=0.05)
+        ev_M = M.expectation_value(psi, atol=0.05)
         M_values.append(float(ev_M(t)))
 
     assert M_values[0] - M_values[-1] > 0.5
@@ -99,7 +100,7 @@ def test_jasp_qdrift_ising_chain():
 
         M_values = jnp.zeros(len(T_values))
         for i in range(len(T_values)):
-            ev_M = M.expectation_value(psi, precision=0.01)(T_values[i])
+            ev_M = M.expectation_value(psi, atol=0.01)(T_values[i])
             M_values = M_values.at[i].set(ev_M)
 
         return M_values

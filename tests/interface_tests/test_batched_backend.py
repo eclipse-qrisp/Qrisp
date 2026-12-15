@@ -1,22 +1,20 @@
-"""********************************************************************************
-* Copyright (c) 2026 the Qrisp authors
-*
-* This program and the accompanying materials are made available under the
-* terms of the Eclipse Public License 2.0 which is available at
-* http://www.eclipse.org/legal/epl-2.0.
-*
-* This Source Code may also be made available under the following Secondary
-* Licenses when the conditions for such availability set forth in the Eclipse
-* Public License, v. 2.0 are satisfied: GNU General Public License, version 2
-* with the GNU Classpath Exception which is
-* available at https://www.gnu.org/software/classpath/license.html.
-*
-* SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
-********************************************************************************
-"""
+# ********************************************************************************
+# * Copyright (c) 2026 the Qrisp authors
+# *
+# * This program and the accompanying materials are made available under the
+# * terms of the Eclipse Public License 2.0 which is available at
+# * http://www.eclipse.org/legal/epl-2.0.
+# *
+# * This Source Code may also be made available under the following Secondary
+# * Licenses when the conditions for such availability set forth in the Eclipse
+# * Public License, v. 2.0 are satisfied: GNU General Public License, version 2
+# * with the GNU Classpath Exception which is
+# * available at https://www.gnu.org/software/classpath/license.html.
+# *
+# * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
+# ********************************************************************************
 
 """Tests for BatchedBackend."""
-
 
 import pytest
 from conftest import CountingWrapper
@@ -628,13 +626,13 @@ def test_hamiltonian_measurement_uses_single_run_async_call():
         return qv
 
     # Unequal coefficients → different operator variances → different shot budgets
-    # per group (~799 shots for 3*X(0), ~266 shots for Z(0) at precision=0.1).
+    # per group (~800 shots for 3*X(0), ~267 shots for Z(0) at atol=0.1).
     H = 3 * X(0) + Z(0)
 
     counting = CountingWrapper(QrispSimulatorBackend())
     bb = counting.batched()
 
-    H.expectation_value(state_prep, precision=0.1, backend=bb)()
+    H.expectation_value(state_prep, atol=0.1, backend=bb)()
 
     # One run_async call regardless of how many commuting groups
     # the Hamiltonian decomposes into

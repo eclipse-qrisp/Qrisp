@@ -1,19 +1,20 @@
-"""********************************************************************************
-* Copyright (c) 2024 the Qrisp authors
-*
-* This program and the accompanying materials are made available under the
-* terms of the Eclipse Public License 2.0 which is available at
-* http://www.eclipse.org/legal/epl-2.0.
-*
-* This Source Code may also be made available under the following Secondary
-* Licenses when the conditions for such availability set forth in the Eclipse
-* Public License, v. 2.0 are satisfied: GNU General Public License, version 2
-* with the GNU Classpath Exception which is
-* available at https://www.gnu.org/software/classpath/license.html.
-*
-* SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
-********************************************************************************
-"""
+# ********************************************************************************
+# * Copyright (c) 2024 the Qrisp authors
+# *
+# * This program and the accompanying materials are made available under the
+# * terms of the Eclipse Public License 2.0 which is available at
+# * http://www.eclipse.org/legal/epl-2.0.
+# *
+# * This Source Code may also be made available under the following Secondary
+# * Licenses when the conditions for such availability set forth in the Eclipse
+# * Public License, v. 2.0 are satisfied: GNU General Public License, version 2
+# * with the GNU Classpath Exception which is
+# * available at https://www.gnu.org/software/classpath/license.html.
+# *
+# * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
+# ********************************************************************************
+
+"""Tests the QITE algorithm on a Heisenberg model Hamiltonian."""
 
 import networkx as nx
 import numpy as np
@@ -70,12 +71,8 @@ def test_qite_heisenberg():
         qc = qv.qs.compile()
 
         # Find optimal evolution time
-        energies = [
-            H.expectation_value(
-                state_prep, subs_dic={theta: s_}, precompiled_qc=qc, diagonalisation_method="commuting"
-            )()
-            for s_ in s_values
-        ]
+        ev_function = H.expectation_value(state_prep, precompiled_qc=qc, diagonalization_method="commuting", atol=0.01)
+        energies = [ev_function(subs_dic={theta: s_}) for s_ in s_values]
         index = np.argmin(energies)
         s_min = s_values[index]
 
