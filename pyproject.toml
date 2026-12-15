@@ -168,8 +168,10 @@ ignore = [
 [tool.pytest.ini_options]
 filterwarnings = [
     # The QCLA adder is deprecated (removal planned for v0.12) but still
-    # tested until then. Only its warnings are silenced.
-    "ignore:.*QCLA adder:qrisp.misc.exceptions.QrispDeprecationWarning",
+    # tested until then. Only its warnings are silenced. The category is
+    # UserWarning (the base of QrispDeprecationWarning) because naming a Qrisp
+    # class here would import Qrisp before pytest-cov starts.
+    "ignore:.*QCLA adder:UserWarning",
 ]
 
 [tool.coverage.run]
