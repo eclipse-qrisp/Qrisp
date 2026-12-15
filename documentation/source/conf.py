@@ -120,6 +120,38 @@ exclude_patterns = [
     "**/.ipynb_checkpoints",
 ]
 
+# Changelogs of released versions are frozen and no longer edited, so do not
+# check their (increasingly stale) external links. ``_static`` holds assets,
+# not documentation pages, so its notebooks are not checked either.
+linkcheck_exclude_documents = [
+    r"^general/changelog/0\.",
+    r"^general/imprint$",
+    r"^_static/",
+]
+
+# The publisher sites below reject automated requests (403/401), so their links
+# cannot be verified. Internal cross-references use Sphinx roles (``:doc:`` /
+# ``:ref:``), which are validated at build time, so they must not be ignored
+# here.
+linkcheck_ignore = [
+    r"^https://dl\.acm\.org/",
+    r"^https://journals\.aps\.org/",
+    r"^https://link\.aps\.org/",
+    r"^https?://(?:dx\.)?doi\.org/",
+    r"^https://www\.cambridge\.org/de/",
+    r"^https://www\.sciencedirect\.com/",
+    r"^https://www\.mdpi\.com/",
+    r"^https://www\.researchgate\.net/",
+    r"^https://resonance\.meetiqm\.com/",
+    # Linked from the Windows/WSL note in general/tutorial/H2.ipynb.
+    r"^https://harshityadav95\.medium\.com/",
+    r"^https://iopscience\.iop\.org/",
+]
+
+# Some journal sites (e.g. quantum-journal.org) occasionally time out from CI
+# runners; retry before reporting a link as broken.
+linkcheck_retries = 3
+
 # Map external documentation inventories so that cross-references to Python
 # standard-library symbols (e.g. :exc:`RuntimeError`, :class:`~collections.abc.Mapping`)
 # resolve to clickable links pointing at the official Python 3 documentation.
@@ -155,6 +187,7 @@ html_theme_options = {
     ),
     "collapse_navigation": True,
     "navigation_depth": 4,
+    "header_links_before_dropdown": 4,
     "show_prev_next": False,
     "icon_links": [
         {
@@ -163,13 +196,17 @@ html_theme_options = {
             "icon": "fab fa-github-square",
         },
     ],
+    "logo": {
+        "image_dark": "_static/logo_white.png",
+    },
     "navbar_start": ["navbar-logo"],
     "navbar_center": ["navbar-nav"],
-    "navbar_end": ["navbar-icon-links"],
+    "navbar_end": ["theme-switcher", "navbar-icon-links"],
     "enable_search_shortcuts": True,
     "search_bar_text": "Search the docs... ",
     # "navbar_align": "content",
     "pygments_light_style": "lovelace",
+    "pygments_dark_style": "monokai",
     "secondary_sidebar_items": [
         "page-toc.html",
         "discord_link.html",

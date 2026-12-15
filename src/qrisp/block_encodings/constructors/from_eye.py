@@ -17,6 +17,7 @@
 """Builds a BlockEncoding of a shifted identity matrix with ones on a chosen diagonal."""
 
 from qrisp.block_encodings.block_encoding_base import BlockEncoding
+from qrisp.jasp import qache
 from qrisp.qtypes import QuantumBool
 
 
@@ -84,6 +85,7 @@ def build_from_eye(
         # Shift |x> -> |x - diagonal_index> can be implemented as cyclic shift |x> -> |x - diagonal_index mod N>
         # followed by a comparator checking if x >= 2**n - diagonal_index.
 
+        @qache
         def unitary(*args):
             anc = args[0]
             operand = args[1]
@@ -113,6 +115,7 @@ def build_from_eye(
         # Shift |x> -> |x - diagonal_index> can be implemented as cyclic shift |x> -> |x - diagonal_index mod N>
         # followed by a comparator checking if x < -diagonal_index.
 
+        @qache
         def unitary(*args):
             anc = args[0]
             operand = args[1]

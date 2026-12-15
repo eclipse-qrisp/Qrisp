@@ -128,6 +128,18 @@ New Features
 Improvements
 ------------
 
+- **Fewer qubits for block-encoding arithmetic**
+  Adding and multiplying multiple :class:`~qrisp.block_encodings.BlockEncoding`
+  objects now requires significantly fewer ancilla qubits: instead of
+  allocating fresh ancillas for every ``+`` or ``@`` operation, sums and
+  products reuse a single shared ancilla workspace across all terms and
+  factors. Linear combinations and products can also be built directly from
+  lists via :meth:`~qrisp.block_encodings.BlockEncoding.linear_combination`
+  and :meth:`~qrisp.block_encodings.BlockEncoding.product` (with
+  ``method="separate"`` available if distinct ancillas per factor are
+  preferred)
+  (`PR #1041 <https://github.com/eclipse-qrisp/Qrisp/pull/1041>`_).
+
 - **Cheaper tracing for** :func:`q_switch <qrisp.q_switch>`
   The ``"tree"`` method resolves conditionals whose predicate is already known at
   trace time instead of tracing both arms and discarding one. The emitted circuit
@@ -239,6 +251,44 @@ Improvements
   Redirected or captured output, such as log files, CI runs and doctests, no
   longer contains progress bar text
   (`PR #991 <https://github.com/eclipse-qrisp/Qrisp/pull/991>`_).
+
+- **Refactored Qiskit converter**
+  The converter behind :meth:`~qrisp.QuantumCircuit.to_qiskit` and
+  :meth:`~qrisp.QuantumCircuit.from_qiskit` was restructured into small helpers
+  in both directions.
+
+  * Qiskit ``IfElseOp``\ s convert to classically controlled Qrisp operations.
+    Loops, switches and other unsupported control flow raise
+    ``NotImplementedError`` instead of being silently approximated.
+  * Classically controlled Qrisp operations convert to Qiskit ``IfElseOp``\ s
+    for any number of control clbits and any control state.
+  * The fourth parameter ``gamma`` of Qiskit's ``CUGate`` is no longer
+    dropped, and a Qrisp ``U3Gate`` with a global phase keeps it when
+    converted to Qiskit. With one control, it is exported as a standard
+    ``CUGate``.
+  * Importing a Qiskit circuit names each bit after its register with a
+    dictionary lookup instead of searching the register, so large registers
+    import faster (0.19 s instead of 1.02 s for 4000 qubits).
+  * Controlled gates that Qiskit represents as an ``AnnotatedOperation``, such
+    as a ``U3Gate`` with symbolic parameters and two or more controls, convert
+    to controlled Qrisp operations and no longer raise an error.
+  * A symbolic global phase on a Qiskit circuit is kept instead of raising
+    an error.
+  * Qiskit's ``GlobalPhaseGate`` converts to the circuit's global phase instead
+    of raising an ``IndexError``. A circuit with a global phase but no qubits
+    raises ``NotImplementedError``. The global phase is placed at the start of
+    the Qrisp circuit, so final measurements stay last.
+  * The global phase of an uncontrolled Qrisp ``gphase`` or ``U3Gate`` is added
+    to the Qiskit circuit's ``global_phase``, so the exported circuit uses only
+    standard gates. Previously ``gphase`` lost its phase in a round trip.
+
+  (`PR #1027 <https://github.com/eclipse-qrisp/Qrisp/pull/1027>`_).
+
+* **Faster modular inversion for** ``BigInteger`` **and Jasp Montgomery arithmetic:**
+  ``bi_modinv`` and Montgomery multiplication setup are now significantly faster
+  for large integers, speeding up Jasp resource estimation such as Shor's order
+  finding
+  (`PR #1055 <https://github.com/eclipse-qrisp/Qrisp/pull/1055>`_).
 
 Other New Features
 ------------------
@@ -750,6 +800,20 @@ Compatibility
   ``except Exception:`` is unaffected
   (`PR #912 <https://github.com/eclipse-qrisp/Qrisp/pull/912>`_).
 
+* :meth:`BlockEncoding.dagger <qrisp.block_encodings.BlockEncoding.dagger>`
+  now only guarantees that the returned encoding represents the Hermitian
+  conjugate :math:`A^\dagger` with the same normalization, rather than
+  inverting the original block-encoding unitary directly. For sums and
+  products, ``dagger()`` conjugates each term or reverses and conjugates the
+  factors
+  (`PR #1041 <https://github.com/eclipse-qrisp/Qrisp/pull/1041>`_).
+
+* For :class:`~qrisp.block_encodings.BlockEncoding` linear combinations and
+  products, ``alpha`` is now read-only (assigning to it raises
+  ``AttributeError``), and the size, type, and number of ancillas returned by
+  ``apply()`` have changed
+  (`PR #1041 <https://github.com/eclipse-qrisp/Qrisp/pull/1041>`_).
+
 * :ref:`IQPE <IQPE>` returns the phase instead of twice the phase modulo 1
   (see Bug Fixes). It raises a ``TypeError`` for a precision that is not an
   integer and, unless the precision is traced, a ``ValueError`` for a precision
@@ -775,6 +839,29 @@ Compatibility
   new quantum adder interface that will provide a single, unified way to select
   an in-place adder
   (`PR #1028 <https://github.com/eclipse-qrisp/Qrisp/pull/1028>`_).
+
+* :meth:`BlockEncoding.from_array <qrisp.block_encodings.BlockEncoding.from_array>`
+  and :meth:`BlockEncoding.from_operator <qrisp.block_encodings.BlockEncoding.from_operator>`
+  no longer implicitly hermitize non-Hermitian inputs. They now encode the given
+  array or operator directly via
+  :meth:`QubitOperator.lcu_decomposition <qrisp.operators.qubit.QubitOperator.lcu_decomposition>`,
+  setting ``is_hermitian=False`` for non-Hermitian inputs. Hermitian inputs are
+  unaffected. For non-Hermitian inputs, ``.inv()`` now inverts the operator
+  itself (rather than its Hermitian part), while qubitization-based
+  transformations (``.sim()``, ``.poly()``) still act on the Hermitian part
+  $(A + A^{\dagger})/2$ but with a larger normalization $\alpha$, an extra
+  ancilla, and lower accuracy at fixed truncation order; pass
+  ``0.5 * (A + A.conj().T)`` or ``O.hermitize()`` explicitly if the Hermitian
+  part is desired
+  (`PR #1047 <https://github.com/eclipse-qrisp/Qrisp/pull/1047>`_).
+
+* :meth:`QubitOperator.unitaries <qrisp.operators.qubit.QubitOperator.unitaries>`
+  is deprecated (emits ``QrispDeprecationWarning``) in favor of
+  :meth:`QubitOperator.lcu_decomposition <qrisp.operators.qubit.QubitOperator.lcu_decomposition>`,
+  which returns ``(coeffs, unitaries, is_hermitian)`` without
+  hermitizing. Note the swapped return order compared to ``unitaries()``, which
+  returned ``(unitaries, coeffs)``
+  (`PR #1047 <https://github.com/eclipse-qrisp/Qrisp/pull/1047>`_).
 
 .. Add compatibility notes above this line
 
@@ -813,6 +900,17 @@ New Tutorials/ Updated Documentation
   on using Qrisp to implement the ground state preparation algorithm
   by `Motlagh et al. <https://arxiv.org/abs/2404.05810>`_ with BlockEncodings
   (`PR #987 <https://github.com/eclipse-qrisp/Qrisp/pull/987>`_).
+
+* Added the missing ``convert_to_prx`` pass to the pass table on the
+  :doc:`Pass Management </reference/Circuit Manipulation/Pass Management/index>`
+  page. The ``visualize`` debugging helper, which does not transform the
+  circuit, is now described in a separate "Debugging" section instead of the
+  pass tables
+  (`PR #1070 <https://github.com/eclipse-qrisp/Qrisp/pull/1070>`_).
+
+* Added a light/dark theme switcher to the documentation and fixed
+  light-only colors on the front page for dark mode
+  (`PR #1003 <https://github.com/eclipse-qrisp/Qrisp/pull/1003>`_).
 
 .. Add new tutorials above this line
 
@@ -1075,6 +1173,16 @@ Development
   gate now running on both pull requests and pushes to ``main``
   (`PR #836 <https://github.com/eclipse-qrisp/Qrisp/pull/836>`_).
 
+* Added a CI test workflow for macOS and Windows, in addition to the existing Linux workflow.
+  The new ``qrisp_test_cross_platform.yml`` workflow runs on Python 3.11, 3.12, and 3.13 on the latest macOS and Windows runners.
+  The workflow will run only on branch ``main``.
+  (`PR #697 <https://github.com/eclipse-qrisp/Qrisp/pull/697>`_).
+* Added ``pytest-rerunfailures`` to the unit-test workflows to retry flaky
+  ``AssertionError`` failures
+  (`PR #1083 <https://github.com/eclipse-qrisp/Qrisp/pull/1083>`_).
+* Minor fixes to the ``pytest-rerunfailures`` usage and the project
+  classifiers
+  (`PR #1086 <https://github.com/eclipse-qrisp/Qrisp/pull/1086>`_).
 * Added a ``docs build`` workflow that builds the Sphinx documentation on pull
   requests and treats any warning as an error. Building it fresh surfaced and
   fixed several issues: numpydoc-unknown docstring sections (``Properties``,
@@ -1100,6 +1208,11 @@ Development
 * Added a doctest workflow that runs the docstring examples of ``qrisp.qtypes``
   on pull requests. Further packages are added as their examples are fixed
   (`PR #991 <https://github.com/eclipse-qrisp/Qrisp/pull/991>`_).
+
+* Added a weekly link check workflow that runs Sphinx's ``linkcheck`` builder
+  over the documentation, so broken links are reported regularly instead of
+  only when someone happens to build the docs
+  (`PR #998 <https://github.com/eclipse-qrisp/Qrisp/pull/998>`_).
 
 * Updated the ``pyproject.toml`` license metadata to the
   `PEP 639 <https://peps.python.org/pep-0639/>`_ SPDX format and removed the
@@ -1168,3 +1281,4 @@ First Time Contributors 🎉
 * `micpap25 <https://github.com/micpap25>`_
 * `JiriGuthJarkovsky <https://github.com/JiriGuthJarkovsky>`_
 * `Joswin-10 <https://github.com/Joswin-10>`_
+* `Mittalnew <https://github.com/Mittalnew>`_
