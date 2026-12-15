@@ -2593,11 +2593,7 @@ class TestQuantumCircuitGateMethodUnitaries:
         [(np.pi / 4, 0.0), (np.pi / 2, np.pi / 4), (1.2, 0.7), (2.5, -1.3)],
     )
     def test_prx_unitary(self, theta, phi):
-        """qc.prx(theta, phi) produces the PRX(theta, phi) unitary.
-
-        This is the regression test for the parameter-order bug: the method
-        previously called RGate(phi, theta) instead of RGate(theta, phi).
-        """
+        """qc.prx(theta, phi) produces the PRX(theta, phi) unitary."""
         from qrisp.circuit.standard_operations import PRXGate
 
         qc = QuantumCircuit(1)
