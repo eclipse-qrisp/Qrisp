@@ -46,13 +46,16 @@ def reflection(
     phase: FloatLike = np.pi,
     reflection_indices: list[int] | None = None,
 ):
-    r"""Applies a reflection around a state $\ket{\psi}$ of (multiple) QuantumVariables, i.e., applies the operator
+    r"""Applies a reflection around a state of (multiple) QuantumVariables.
+
+    Applies the operator
 
     .. math::
 
-        R = ((1-e^{i\phi})\ket{\psi}\bra{\psi}-\mathbb I) = U((1-e^{i\phi})\ket{0}\bra{0}-I)U^{\dagger},
+        R = ((1 - e^{i\phi})\ket{\psi}\bra{\psi} - \mathbb{I})
+          = U((1 - e^{i\phi})\ket{0}\bra{0} - \mathbb{I})U^{\dagger},
 
-    where $\ket{\psi} = U\ket{0}$.
+    where $\ket{\psi} = U\ket{0}$ is the state prepared by ``state_function`` (or $\ket{0}$ by default).
 
 
     Parameters
