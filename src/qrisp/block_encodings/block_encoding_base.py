@@ -250,7 +250,8 @@ class BlockEncoding:
 
     >>> res_dict = BE.resources(QuantumFloat(3))
     >>> print(res_dict)  # doctest: +SKIP
-    {'gate counts': {'gphase': 10, 'cx': 54, 'x': 5, 't_dg': 16, 'h': 16, 's': 4, 'u3': 6, 't': 14, 'p': 2, 'measure': 4}, 'depth': 51, 'qubits': 9}
+    {'gate counts': {'gphase': 10, 'cx': 54, 'x': 5, 't_dg': 16, 'h': 16, 's': 4, 'u3': 6,
+     't': 14, 'p': 2, 'measure': 4}, 'depth': 51, 'qubits': 9}
     >>> set(res_dict) == {"gate counts", "depth", "qubits"} and res_dict["depth"] > 0 and res_dict["qubits"] <= 12
     True
 
@@ -418,7 +419,11 @@ class BlockEncoding:
         {3: 0.6828427278345078, 0: 0.17071065215630213, 2: 0.11715730494804945, 1: 0.02928931506114055}
         >>> sorted(res_rus) == sorted(filtered_dict)
         True
-        >>> np.allclose([res_rus[k] for k in sorted(res_rus)], [filtered_dict[k] for k in sorted(filtered_dict)], atol=0.05)
+        >>> np.allclose(
+        ...     [res_rus[k] for k in sorted(res_rus)],
+        ...     [filtered_dict[k] for k in sorted(filtered_dict)],
+        ...     atol=0.05,
+        ... )
         True
 
         """

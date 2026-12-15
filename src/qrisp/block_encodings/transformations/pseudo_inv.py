@@ -53,8 +53,9 @@ def apply_pseudo_inv(
 
         A_{\theta}^{+} = V f_{\theta}(\Sigma)U^{\dagger} = \sum_{\sigma_i\geq\theta}\frac{1}{\sigma_i}v_iu_i^{\dagger}
 
-    For a block-encoded matrix $A$ with normalization factor $\alpha$, this function returns a BlockEncoding of an operator
-    $\tilde{A}_{\alpha\cdot\theta}^{+}$ such that $\|\tilde{A}_{\alpha\cdot\theta}^{+} - A_{\alpha\cdot\theta}^{+}\| \leq \epsilon$.
+    For a block-encoded matrix $A$ with normalization factor $\alpha$, this function returns a
+    BlockEncoding of an operator $\tilde{A}_{\alpha\cdot\theta}^{+}$ such that
+    $\|\tilde{A}_{\alpha\cdot\theta}^{+} - A_{\alpha\cdot\theta}^{+}\| \leq \epsilon$.
 
     The pseudo inverse is implemented via Quantum Singular Value Transform (QSVT)
     using a polynomial approximation of $1/x$ over the domain $D_{\theta} = [-1, -\theta] \cup [\theta, 1]$,
