@@ -159,13 +159,12 @@ def _ylc_phases(p_min: float, delta: float) -> tuple[np.ndarray, np.ndarray]:
     if p_min >= 1.0 - delta:
         return np.array([], dtype=float), np.array([], dtype=float)
 
-    delta_amp = np.sqrt(delta)
-    L_min = np.arccosh(1.0 / delta_amp) / np.arccosh(1.0 / np.sqrt(1.0 - p_min))
+    arccosh_inv_delta = np.arccosh(1.0 / np.sqrt(delta))
+    L_min = arccosh_inv_delta / np.arctanh(np.sqrt(p_min))
     num_iters = int(np.ceil((L_min - 1.0) / 2.0))
 
     L = 2 * num_iters + 1
-    gamma = 1.0 / np.cosh(np.arccosh(1.0 / delta_amp) / L)
-    sqrt_1_m_gamma2 = np.sqrt(max(0.0, 1.0 - gamma**2))
+    sqrt_1_m_gamma2 = np.tanh(arccosh_inv_delta / L)
     j = np.arange(1, num_iters + 1, dtype=float)
     alphas = 2.0 * np.arctan2(1.0, np.tan(2.0 * np.pi * j / L) * sqrt_1_m_gamma2)
     betas = -alphas[::-1]
