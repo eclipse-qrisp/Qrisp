@@ -35,7 +35,6 @@ from qrisp.circuit.standard_operations import (
     QubitAlloc,
     QubitDealloc,
     Reset,
-    RGate,
     RXGate,
     RXXGate,
     RYYGate,
@@ -47,7 +46,6 @@ from qrisp.circuit.standard_operations import (
     XXYYGate,
     u3Gate,
 )
-from qrisp.misc.exceptions import QrispDeprecationWarning
 
 
 class TestSXGate:
@@ -267,28 +265,6 @@ class TestPRXGateUnitary:
         for beta in [0.0, 1.0, np.pi]:
             gate = PRXGate(0.0, beta)
             assert np.allclose(gate.get_unitary(), np.eye(2), atol=1e-6)
-
-
-class TestRGate:
-    """Tests for the deprecated RGate alias of PRXGate."""
-
-    def test_r_is_deprecated_alias_of_prx(self):
-        """RGate(theta, phi) warns and builds PRXGate(theta, phi)."""
-        theta, phi = 1.2, 0.8
-        with pytest.warns(QrispDeprecationWarning, match="RGate is deprecated"):
-            gate = RGate(theta, phi)
-        assert isinstance(gate, PRXGate)
-        assert gate.name == "prx"
-        assert (gate.alpha, gate.beta) == (theta, phi)
-        assert np.allclose(gate.get_unitary(), PRXGate(theta, phi).get_unitary())
-
-    def test_r_bind_parameters_returns_prx_gate(self):
-        """Binding symbolic parameters returns a PRXGate, not a plain U3Gate."""
-        theta, phi = sympy.symbols("theta phi")
-        gate = RGate(theta, phi).bind_parameters({theta: 1.2, phi: 0.7})
-        assert isinstance(gate, PRXGate)
-        assert np.allclose([gate.alpha, gate.beta], [1.2, 0.7])
-        assert np.allclose(gate.get_unitary(), PRXGate(1.2, 0.7).get_unitary())
 
 
 class TestCPGate:
