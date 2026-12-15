@@ -255,6 +255,26 @@ Explore the Jasp pipeline to build highly performant algorithms, and ensure your
 
         .. raw:: html
 
+            <a href="./JaspQAOAtutorial.html">
+            <div class="example-img-plot-overlay">
+            <p class="sd-card-text">Build an efficient custom QAOA implementation in Jasp using a JAX-traceable objective function for the MaxCut problem.</p>
+            </div>
+            </a>
+
+        .. image:: ../../_static/maxcut_jasp.png
+            :alt: MaxCut QAOA Tutorial
+
+        +++
+        **Building a QAOA implementation in Jasp**
+
+.. grid:: 1 1 2 2
+
+    .. grid-item-card::
+        :shadow: sm
+        :text-align: center
+
+        .. raw:: html
+
             <a href="./BigInteger.html">
             <div class="example-img-plot-overlay">
             <p class="sd-card-text">Use the BigInteger class to avoid integer overflow in JAX and perform resource estimation of large-scale quantum algorithms.</p>
@@ -267,25 +287,23 @@ Explore the Jasp pipeline to build highly performant algorithms, and ensure your
         +++
         **Using BigInteger to compile Shor's at 2048 bit**
 
-.. grid:: 1 1 2 2
-
     .. grid-item-card::
         :shadow: sm
         :text-align: center
 
         .. raw:: html
 
-            <a href="./JaspQAOAtutorial.html">
+            <a href="./RLWE.html">
             <div class="example-img-plot-overlay">
-            <p class="sd-card-text">Build an efficient custom QAOA implementation in Jasp using a JAX-traceable objective function for the MaxCut problem.</p>
+            <p class="sd-card-text">Implement the quantum Number Theoretic Transform in Jasp, attack RLWE with Grover's algorithm, and estimate ML-KEM-scale resources.</p>
             </div>
             </a>
 
-        .. image:: ../../_static/maxcut_jasp.png
-            :alt: MaxCut QAOA Tutorial
+        .. image:: ../../_static/rlwe.png
+            :alt: Solving RLWE with Grover's algorithm Tutorial
 
         +++
-        **Building a QAOA implementation in Jasp**
+        **Solving RLWE with Grover's algorithm**
 
 
 Scientific Computing and Quantum Numerical Linear Algebra
@@ -412,11 +430,11 @@ So, take these concepts, experiment, and start building the future of quantum co
    Jasp.ipynb
    CUDAQ.ipynb
    FT_compilation.ipynb
-   BigInteger.ipynb
    JaspQAOAtutorial.ipynb
+   BigInteger.ipynb
+   RLWE.ipynb
    H2.ipynb
    BE_tutorial/index
    GQSP_filtering.ipynb
    HHL.ipynb
    dynamical_cooling.ipynb
-   RLWE.ipynb
