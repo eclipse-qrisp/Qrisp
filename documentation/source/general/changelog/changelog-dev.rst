@@ -1198,6 +1198,10 @@ Development
 * Added ``AGENTS.md`` to ``.gitignore`` so that developers can keep their own
   agent conventions locally without committing them.
 
+* Extended the doctest workflow to ``qrisp.alg_primitives`` (excluding
+  ``arithmetic``, ``logic_synthesis``, and ``mcx_algs``) and converted its
+  docstring examples to be doctest-compatible.
+
 Dependency Upgrades
 -------------------
 

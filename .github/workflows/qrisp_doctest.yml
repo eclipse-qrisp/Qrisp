@@ -33,6 +33,12 @@ jobs:
         package:
           - name: qtypes
             path: src/qrisp/qtypes
+          - name: alg_primitives
+            path: src/qrisp/alg_primitives
+            args: >-
+              --ignore=src/qrisp/alg_primitives/arithmetic
+              --ignore=src/qrisp/alg_primitives/logic_synthesis
+              --ignore=src/qrisp/alg_primitives/mcx_algs
 
     steps:
       - name: Harden the runner (Audit all outbound calls)
@@ -54,4 +60,4 @@ jobs:
           pip install -e ".[all]"
       - name: Run ${{ matrix.package.name }} doctests
         run: |
-          pytest --doctest-modules --doctest-continue-on-failure ${{ matrix.package.path }}
+          pytest --doctest-modules --doctest-continue-on-failure ${{ matrix.package.args }} ${{ matrix.package.path }}

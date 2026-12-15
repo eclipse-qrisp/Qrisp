@@ -78,42 +78,31 @@ def demux(
 
     Examples
     --------
-    We create a ``QuantumBool`` and demux it into a ``QuantumArray`` ::
+    We create a ``QuantumBool`` and demux it into a ``QuantumArray``:
 
-        from qrisp import *
-
-        qb = QuantumBool()
-        qb.flip()
-
-        index = QuantumFloat(2)
-
-        h(index[1])
-
-        res_array = demux(qb, index)
-
+    >>> from qrisp import QuantumArray, QuantumBool, QuantumFloat, QuantumVariable, demux, h, multi_measurement, x
+    >>>
+    >>> qb = QuantumBool()
+    >>> x(qb)
+    >>> index = QuantumFloat(2)
+    >>> h(index[1])
+    >>> res_array = demux(qb, index)
     >>> print(multi_measurement([index, res_array]))
-    {(0, OutcomeArray([1., 0., 0., 0.])): 0.5, (2, OutcomeArray([0., 0., 1., 0.])): 0.5}
+    {(0, OutcomeArray([True, False, False, False], dtype=object)): 0.5, (2, OutcomeArray([False, False, True, False], dtype=object)): 0.5}
 
-    Demux can also be used to move the 0-th entry of a ``QuantumArray`` in-place. ::
+    Demux can also be used to move the 0-th entry of a ``QuantumArray`` in-place:
 
-        qa = QuantumArray(shape = 4, qtype = qb)
-
-        qa[0].flip()
-
-        demux(qa[0], index, qa)
-
+    >>> qa = QuantumArray(shape=4, qtype=qb)
+    >>> x(qa[0])
+    >>> _ = demux(qa[0], index, qa)
     >>> print(multi_measurement([index, qa]))
-    {(0, OutcomeArray([1., 0., 0., 0.])): 0.5, (2, OutcomeArray([0., 0., 1., 0.])): 0.5}
+    {(0, OutcomeArray([True, False, False, False], dtype=object)): 0.5, (2, OutcomeArray([False, False, True, False], dtype=object)): 0.5}
 
-    For low-level manipulations, demux can move information within ``QuantumVariables``.
-    ::
+    For low-level manipulations, demux can move information within ``QuantumVariables``:
 
-        qf = QuantumVariable(4)
-
-        qf[:] = "1000"
-
-        demux(qf[0], index, qf)
-
+    >>> qf = QuantumVariable(4)
+    >>> qf[:] = "1000"
+    >>> _ = demux(qf[0], index, qf)
     >>> print(multi_measurement([index, qf]))
     {(0, '1000'): 0.5, (2, '0010'): 0.5}
 
@@ -245,13 +234,16 @@ def cyclic_shift(iterable, shift_amount=1):
     We do something similar to demonstrate the shift by quantum values.
     For this we initiate a :ref:`QuantumFloat` in the superposition of 0, 1 and -3.
 
-    >>> shift_amount = QuantumFloat(3, signed = True)
-    >>> shift_amount[:] = {0 : 3**-0.5, 1: 3**-0.5, -3 : 3**-0.5}
+    >>> shift_amount = QuantumFloat(3, signed=True)
+    >>> shift_amount[:] = {0: 3**-0.5, 1: 3**-0.5, -3: 3**-0.5}
     >>> qa = QuantumArray(QuantumFloat(3), 8)
     >>> qa[:] = np.arange(8)
     >>> cyclic_shift(qa, shift_amount)
-    >>> print(qa)
-    {OutcomeArray([0, 1, 2, 3, 4, 5, 6, 7]): 0.3333, OutcomeArray([7, 0, 1, 2, 3, 4, 5, 6]): 0.3333, OutcomeArray([3, 4, 5, 6, 7, 0, 1, 2]): 0.3333}
+    >>> res = qa.get_measurement()
+    >>> print(res)  # doctest: +SKIP
+    {OutcomeArray([0, 1, 2, 3, 4, 5, 6, 7]): 0.33333, OutcomeArray([7, 0, 1, 2, 3, 4, 5, 6]): 0.33333, OutcomeArray([3, 4, 5, 6, 7, 0, 1, 2]): 0.33333}
+    >>> len(res) == 3 and np.allclose(list(res.values()), 1 / 3, atol=1e-4)
+    True
 
     """
     from qrisp import QuantumFloat, control
@@ -472,7 +464,7 @@ def permute_iterable(iterable, perm):
     >>> permute_iterable(qa, perm = [1,0,3,7,5,2,6,4])
     >>> print(qa)
     {OutcomeArray([1, 0, 3, 7, 5, 2, 6, 4]): 1.0}
-    >>> print(qa.qs)
+    >>> print(qa.qs)  # doctest: +SKIP
 
     .. code-block:: none
 

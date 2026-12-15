@@ -91,23 +91,19 @@ def amplitude_amplification(
     We define a function that prepares the state :math:`\ket{\Psi}=\cos(\frac{\pi}{16})\ket{0}+\sin(\frac{\pi}{16})\ket{1}`
     and an oracle that tags the good state :math:`\ket{1}`. In this case, we have :math:`a=\sin^2(\frac{\pi}{16})\approx 0.19509`.
 
-    ::
-
-        from qrisp import z, ry, QuantumBool, amplitude_amplification
-        import numpy as np
-
-        def state_function(qb):
-            ry(np.pi/8,qb)
-
-        def oracle_function(qb):
-            z(qb)
-
-        qb = QuantumBool()
-
-        state_function(qb)
-
+    >>> import numpy as np
+    >>> from qrisp import QuantumBool, amplitude_amplification, ry, z
+    >>>
+    >>> def state_function(qb):
+    ...     ry(np.pi / 8, qb)
+    >>>
+    >>> def oracle_function(qb):
+    ...     z(qb)
+    >>>
+    >>> qb = QuantumBool()
+    >>> state_function(qb)
     >>> qb.qs.statevector(decimals=5)
-    0.98079∣False⟩+0.19509∣True⟩
+    0.98079*|False> + 0.19509*|True>
 
     We can enhance the probability of measuring the good state with amplitude amplification:
 
