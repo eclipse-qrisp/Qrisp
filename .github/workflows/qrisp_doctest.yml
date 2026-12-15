@@ -22,19 +22,13 @@ permissions:
 
 jobs:
   doctest:
-    name: Doctest Py${{ matrix.python-version }} (${{ matrix.package.name }})
+    name: Doctest Py${{ matrix.python-version }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
         python-version: ["3.12.*"]
-        # Doctests are enabled package by package as their examples are fixed
-        package:
-          - name: qtypes
-            path: src/qrisp/qtypes
-          - name: block_encodings
-            path: src/qrisp/block_encodings
 
     steps:
       - name: Harden the runner (Audit all outbound calls)
@@ -54,6 +48,9 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[all]"
-      - name: Run ${{ matrix.package.name }} doctests
+      # Doctests are enabled package by package as their examples are fixed
+      - name: Run doctests
         run: |
-          pytest --doctest-modules --doctest-continue-on-failure ${{ matrix.package.path }}
+          pytest --doctest-modules --doctest-continue-on-failure \
+            src/qrisp/qtypes \
+            src/qrisp/block_encodings
