@@ -814,6 +814,9 @@ Compatibility
   new quantum adder interface that will provide a single, unified way to select
   an in-place adder
   (`PR #1028 <https://github.com/eclipse-qrisp/Qrisp/pull/1028>`_).
+  The QCLA deprecation warnings are suppressed in the test suite through a
+  ``filterwarnings`` entry in ``pyproject.toml``, so they no longer clutter
+  the CI logs.
 
 * :meth:`BlockEncoding.from_array <qrisp.block_encodings.BlockEncoding.from_array>`
   and :meth:`BlockEncoding.from_operator <qrisp.block_encodings.BlockEncoding.from_operator>`
