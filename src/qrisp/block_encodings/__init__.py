@@ -15,7 +15,7 @@
 # ********************************************************************************
 
 
-from .block_encoding import BlockEncoding
+from .block_encoding import BlockEncoding, LinearCombinationBlockEncoding, ProductBlockEncoding
 from .constructors.from_one_sparse import OneSparseLayout, one_sparse_layout
 from .constructors.one_sparse_decomposition import (
     OneSparseDecomposition,
@@ -25,8 +25,10 @@ from .constructors.one_sparse_decomposition import (
 
 __all__ = [
     "BlockEncoding",
+    "LinearCombinationBlockEncoding",
     "OneSparseDecomposition",
     "OneSparseLayout",
+    "ProductBlockEncoding",
     "decompose_one_sparse",
     "one_sparse_layout",
     "rcm_reorder",
