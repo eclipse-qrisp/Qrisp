@@ -16,6 +16,8 @@
 
 """Defines DynamicQubitArray, a Jasp-compatible tracer-backed dynamic array of qubits."""
 
+from typing import Any
+
 from jax import tree_util
 
 from qrisp.jasp.primitives import AbstractQubit, fuse_qb_array, get_size, slice_qb_array
@@ -28,10 +30,12 @@ from qrisp.jasp.primitives.abstract_quantum_register import (
 class DynamicQubitArray:
     """A Jasp-compatible dynamic array of qubits."""
 
-    def __init__(self, tracer):
+    def __init__(self, tracer: Any) -> None:
+        """Initialize the array around the given tracer."""
         self.tracer = tracer
 
-    def __getitem__(self, key):
+    def __getitem__(self, key: Any) -> Any:
+        """Return the qubit at ``key``, or a new array for a slice."""
         if isinstance(key, slice):
             start, stop = _normalize_slice_bounds(self.tracer, key)
             return DynamicQubitArray(slice_qb_array(self.tracer, start, stop))
@@ -39,10 +43,12 @@ class DynamicQubitArray:
         return _get_or_cache_qubit(self.tracer, key)
 
     @property
-    def size(self):
+    def size(self) -> Any:
+        """Return the number of qubits in the array."""
         return get_size(self.tracer)
 
-    def __add__(self, other):
+    def __add__(self, other: Any) -> "DynamicQubitArray":
+        """Concatenate an array, a list of qubits, or a single qubit onto this array."""
         if isinstance(other, DynamicQubitArray):
             other = other.tracer
         if isinstance(other, list):
@@ -56,7 +62,8 @@ class DynamicQubitArray:
             return temp
         return DynamicQubitArray(fuse_qb_array(self.tracer, other))
 
-    def __radd__(self, other):
+    def __radd__(self, other: Any) -> "DynamicQubitArray":
+        """Prepend an array, a list of qubits, or a single qubit to this array."""
         if isinstance(other, DynamicQubitArray):
             other = other.tracer
         if isinstance(other, list):
@@ -65,17 +72,20 @@ class DynamicQubitArray:
                     raise ValueError(
                         "Can only concatenate type AbstractQubit or list[AbstractQubit] to DynamicQubitArray"
                     )
+            result = self
             for x in reversed(other):
-                self = DynamicQubitArray(fuse_qb_array(x, self.tracer))
-            return self
+                result = DynamicQubitArray(fuse_qb_array(x, result.tracer))
+            return result
 
         return DynamicQubitArray(fuse_qb_array(other, self.tracer))
 
     @property
-    def reg(self):
+    def reg(self) -> "DynamicQubitArray":
+        """Return the register backing this array (the array itself)."""
         return self
 
-    def measure(self):
+    def measure(self) -> Any:
+        """Measure the array and return the measurement result."""
         from qrisp.jasp import Measurement_p, TracingQuantumSession
 
         qs = TracingQuantumSession.get_instance()
@@ -83,11 +93,13 @@ class DynamicQubitArray:
         return res
 
 
-def flatten_dqa(dqa):
+def flatten_dqa(dqa: DynamicQubitArray) -> tuple[tuple[Any, ...], None]:
+    """Flatten the array into its single tracer child."""
     return (dqa.tracer,), None
 
 
-def unflatten_dqa(_, children):
+def unflatten_dqa(_: Any, children: tuple[Any, ...]) -> DynamicQubitArray:
+    """Reconstruct a DynamicQubitArray from its tracer child."""
     return DynamicQubitArray(children[0])
 
 
