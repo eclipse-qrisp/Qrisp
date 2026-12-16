@@ -241,6 +241,8 @@ def apply_add(self, other: BlockEncoding) -> BlockEncoding:  # noqa: D417
     """
     if not isinstance(other, BlockEncoding):
         return NotImplemented
+    if getattr(other, "_lifts_static_operands", False) and not getattr(self, "_lifts_static_operands", False):
+        return NotImplemented
 
     return type(self)._from_lcu_terms(self._get_lcu_terms() + other._get_lcu_terms())
 
@@ -307,6 +309,8 @@ def apply_sub(self, other: BlockEncoding) -> BlockEncoding:  # noqa: D417
 
     """
     if not isinstance(other, BlockEncoding):
+        return NotImplemented
+    if getattr(other, "_lifts_static_operands", False) and not getattr(self, "_lifts_static_operands", False):
         return NotImplemented
 
     other_terms = tuple((-coefficient, block_encoding) for coefficient, block_encoding in other._get_lcu_terms())

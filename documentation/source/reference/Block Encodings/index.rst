@@ -22,6 +22,8 @@ The Abstraction Layer for Quantum Linear Algebra
    :hidden:
    
    BlockEncoding
+   TimeDependentBlockEncoding
+   TimeIndexedBlockEncoding
    applications
    nisq
 
@@ -129,3 +131,30 @@ In general, implementing **non-unitary Hermitian operators** on a quantum comput
     # qrisp: [0.44630489 0.66211377 0.41182956 0.43910558]
 
 The results agree within the approximation error of the quantum matrix inversion. 
+
+
+Time-dependent Hamiltonian simulation
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+For time-dependent Hamiltonians $H(t) = \sum_k f_k(t) H_k$, construct a :ref:`TimeDependentBlockEncoding` via :meth:`~qrisp.block_encodings.BlockEncoding.from_time_dependent` and simulate time-ordered evolution $\mathcal{T}\exp(-i\int_{t_0}^{t_0+t} H(s)\,ds)$ directly with ``.sim(t, eps)``:
+
+::
+
+    import numpy as np
+    from qrisp import QuantumFloat, terminal_sampling
+    from qrisp.block_encodings import BlockEncoding
+    from qrisp.operators import X, Z
+
+    H_t = BlockEncoding.from_time_dependent([
+        (lambda t: np.cos(1.5 * t), BlockEncoding.from_operator(Z(0))),
+        (lambda t: np.sin(1.5 * t), BlockEncoding.from_operator(X(0))),
+    ])
+
+    U_t = H_t.sim(t=1.0, eps=1e-2)
+
+    @terminal_sampling
+    def evolve():
+        return U_t.apply_rus(lambda: QuantumFloat(1))()
+
+    evolve()
+

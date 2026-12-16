@@ -58,6 +58,12 @@ def apply_sim(self, t: "ArrayLike" = 1, N: int = 1) -> BlockEncoding:
     - **Normalization**: The resulting operator is nearly unitary, meaning its 
       block-encoding normalization factor $\alpha$ will be close to 1.
 
+    See Also
+    --------
+    BlockEncoding.from_time_dependent : Construct a time-dependent Hamiltonian $H(t)$ whose
+        :meth:`~qrisp.block_encodings.TimeDependentBlockEncoding.sim` simulates time-ordered
+        evolution $\mathcal{T}\exp(-i\int_{t_0}^{t_0+t} H(s)\,ds)$ to precision ``eps``.
+
     References
     ----------
     - Low & Chuang (2019) `Hamiltonian Simulation by Qubitization <https://quantum-journal.org/papers/q-2019-07-12-163/>`_.

@@ -851,38 +851,31 @@ class BlockEncoding:
                 is_hermitian=True,
             )
 
-        # We construct a strictly Hermitian block-encoding of A = (A + A†)/2.
-        # To guarantee Hermiticity, we use an off-diagonal control structure:
-        # S = (|0><1| ⊗ U) + (|1><0| ⊗ U†)
-        # S is strictly Hermitian (S = S†). We implement S by applying an X gate
-        # to the control ancilla before the controlled-U and controlled-U† operations.
-        #
-        # We then conjugate S by (H ⊗ I) to form U_tilde = (H ⊗ I) S (H ⊗ I).
-        # This unitary is still strictly Hermitian, and the Hadamard sandwich
-        # rotates the basis so that the new ancilla is initialized and projected in |0>.
-        # Therefore, A cleanly sits in the upper-left block because:
-        # <0| U_tilde |0> = <+| S |+> = (U + U†)/2.
-        #
-        # The qubitization walk operator is W = (2*|0><0| - I) U_tilde.
+        return self._hermitian_dilation().qubitization()
+
+    def _hermitian_dilation(self) -> BlockEncoding:
+        r"""Return a self-inverse block encoding of :math:`(A + A^{\dagger})/2` using one ``QuantumBool`` flag.
+
+        Constructs :math:`\tilde{U} = (H \otimes \mathbb I)(|0\rangle\langle 1| \otimes U + |1\rangle\langle 0| \otimes U^{\dagger})(H \otimes \mathbb I)`,
+        which is strictly Hermitian (:math:`\tilde{U}^2 = \mathbb I`) and satisfies
+        :math:`\langle 0|\tilde{U}|0\rangle = (U + U^{\dagger})/2`. Returns ``self`` unchanged
+        when ``self.is_hermitian`` is already ``True``.
+        """
+        if self.is_hermitian:
+            return self
+
         def new_unitary(*args):
             with conjugate(h)(args[0]):
-                # (|0><1| + |1><0|) = X
                 x(args[0])
-
-                # (|0><0| ⊗ U)
                 with control(args[0], ctrl_state=0):
                     self.unitary(*args[1:])
-                # (|1><1| ⊗ U†)
                 with control(args[0], ctrl_state=1):
                     with invert():
                         self.unitary(*args[1:])
 
-            reflection(args[0 : 1 + m])
-
-        new_anc_templates = [QuantumBool().template()] + self._anc_templates
         return BlockEncoding(
             self.alpha,
-            new_anc_templates,
+            [QuantumBool().template(), *self._anc_templates],
             new_unitary,
             num_ops=self.num_ops,
             is_hermitian=True,
@@ -1065,6 +1058,7 @@ class BlockEncoding:
             build_from_lcu,
             build_from_operator,
             build_from_projector,
+            build_from_time_dependent,
         )
         from .transformations import (
             apply_inv,
@@ -1081,6 +1075,7 @@ class BlockEncoding:
         from_foqcs_lcu_operator = classmethod(build_from_foqcs_lcu_operator)
         from_operator = classmethod(build_from_operator)
         from_projector = classmethod(build_from_projector)
+        from_time_dependent = classmethod(build_from_time_dependent)
 
         inv = apply_inv
         poly = apply_poly

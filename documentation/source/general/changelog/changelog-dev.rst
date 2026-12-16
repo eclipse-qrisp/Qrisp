@@ -17,6 +17,14 @@ changelog enforcement.
 New Features
 ------------
 
+- **Time-dependent Hamiltonian simulation for** :class:`~qrisp.block_encodings.BlockEncoding`
+  Added :meth:`~qrisp.block_encodings.BlockEncoding.from_time_dependent`,
+  :class:`~qrisp.block_encodings.TimeDependentBlockEncoding`, and
+  :class:`~qrisp.block_encodings.TimeIndexedBlockEncoding` (HAM-T) for simulating
+  time-ordered evolution :math:`\mathcal{T}\exp(-i\int_0^t H(s)\,ds)` via a
+  clock-unrolled dyadic unitary transducer backend with optional one-step
+  oblivious amplitude amplification (``coherent=True``).
+
 - **Pytree-aware return signatures for** ``sample()`` **and**
   ``expectation_value()``
   The return structure now mirrors the structure of the sampling kernel's

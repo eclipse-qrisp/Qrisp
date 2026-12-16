@@ -15,6 +15,18 @@
 # ********************************************************************************
 
 
-from .block_encoding import BlockEncoding, LinearCombinationBlockEncoding, ProductBlockEncoding
+from .block_encoding import (
+    BlockEncoding,
+    LinearCombinationBlockEncoding,
+    ProductBlockEncoding,
+    TimeDependentBlockEncoding,
+    TimeIndexedBlockEncoding,
+)
 
-__all__ = ["BlockEncoding", "LinearCombinationBlockEncoding", "ProductBlockEncoding"]
+__all__ = [
+    "BlockEncoding",
+    "LinearCombinationBlockEncoding",
+    "ProductBlockEncoding",
+    "TimeDependentBlockEncoding",
+    "TimeIndexedBlockEncoding",
+]

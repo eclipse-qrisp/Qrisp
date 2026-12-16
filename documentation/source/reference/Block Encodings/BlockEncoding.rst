@@ -27,6 +27,8 @@ Constructors
      - Constructs a BlockEncoding using the Fast One-Qubit-Controlled Select Linear Combination of Unitaries (FOQCS-LCU) protocol.
    * - :func:`~qrisp.block_encodings.BlockEncoding.from_projector`
      - Constructs a BlockEncoding of a projector.
+   * - :func:`~qrisp.block_encodings.BlockEncoding.from_time_dependent`
+     - Constructs a grid-free time-dependent operator $H(t) = \sum_k f_k(t) H_k$.
 
 .. toctree:: 
    :hidden:
@@ -38,6 +40,7 @@ Constructors
    methods/from_foqcs_lcu_operator
    methods/from_foqcs_lcu_prep
    methods/from_projector
+   methods/from_time_dependent
 
 Utilities
 ---------
