@@ -1049,6 +1049,12 @@ API Changes
 Development
 -----------
 
+* The test suite no longer uses the deprecated ``RGate`` and
+  ``QuantumCircuit.r``: tests now use ``PRXGate`` and ``QuantumCircuit.prx``,
+  and only the test of the ``QuantumCircuit.r`` deprecation warning still
+  calls ``r``
+  (`PR #1104 <https://github.com/eclipse-qrisp/Qrisp/pull/1104>`_).
+
 * Removed the obsolete ``src/qrisp/examples`` directory. These standalone
   scripts were not part of the installed package and duplicated examples that
   are maintained in the documentation
