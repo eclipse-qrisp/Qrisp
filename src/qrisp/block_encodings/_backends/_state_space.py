@@ -27,6 +27,7 @@ import numpy.typing as npt
 from qrisp.alg_primitives.state_preparation import prepare
 from qrisp.block_encodings.ancilla_layout import (
     _AncillaLayout,
+    _make_workspace_branch,
     _maximum_layout_size,
     _qf_template,
 )
@@ -94,25 +95,6 @@ def _lift_coord_encoding(cls: type[BlockEncoding], be_coord: BlockEncoding, sys_
     )
 
 
-def _make_select_branch(
-    child_unitary: Callable[..., None],
-    layout: _AncillaLayout,
-    has_workspace: bool,
-) -> Callable[..., None]:
-    """Build one branch of the multiplexed oracle Delta(X)."""
-    if not has_workspace:
-
-        def branch(*sys_operands):
-            child_unitary(*sys_operands)
-
-        return branch
-
-    def branch(shared_workspace, *sys_operands):
-        child_unitary(*layout.construct_views(shared_workspace), *sys_operands)
-
-    return branch
-
-
 def _build_select_encoding(
     cls: type[BlockEncoding],
     block_encodings: Sequence[BlockEncoding],
@@ -146,7 +128,7 @@ def _build_select_encoding(
     has_workspace = _as_static_size(workspace_size) != 0
 
     branches: list[Callable[..., None]] = [
-        _make_select_branch(be.unitary, layout, has_workspace) for be, layout in zip(block_encodings, layouts)
+        _make_workspace_branch(be.unitary, layout, has_workspace) for be, layout in zip(block_encodings, layouts)
     ]
     # Unused padded coordination indices act as identity.
     branches.extend((lambda *args: None) for _ in range(coord_dim - len(branches)))
