@@ -25,8 +25,9 @@ from qrisp.jasp import RUS, make_jaspr, q_switch
 
 
 def inner_LCU(operand_prep, state_prep, unitaries, num_unitaries=None, oaa_iter=0):
-    r"""Core implementation of the Linear Combination of Unitaries (LCU) protocol without
-    Repeat-Until-Success (RUS) protocol. The LCU method is a foundational quantum algorithmic
+    r"""Core implementation of the Linear Combination of Unitaries (LCU) protocol without Repeat-Until-Success (RUS).
+
+    The LCU method is a foundational quantum algorithmic
     primitive that enables the application of a non-unitary operator $A$, expressed as a weighted
     sum of unitaries $U_i$ as $A=\sum_i\alpha_i U_i$, to a quantum state, by embedding $A$ into a larger unitary circuit. This is
     central to quantum algorithms for `Hamiltonian simulation <https://www.taylorfrancis.com/chapters/edit/10.1201/9780429500459-11/simulating-physics-computers-richard-feynman>`_, `Linear Combination of Hamiltonian Simulation (LCHS) <https://journals.aps.org/prl/pdf/10.1103/PhysRevLett.131.150603>`_, Quantum Linear Systems (e.g. `HHL algorithm <https://pennylane.ai/qml/demos/linear_equations_hhl_qrisp_catalyst>`_), `Quantum Signal
@@ -198,8 +199,7 @@ def inner_LCU(operand_prep, state_prep, unitaries, num_unitaries=None, oaa_iter=
 
 
 def LCU(operand_prep, state_prep, unitaries, num_unitaries=None, oaa_iter=0):
-    r"""Full implementation of the Linear Combination of Unitaries (LCU) algorithmic primitive using the
-    Repeat-Until-Success (RUS) protocol.
+    r"""Full implementation of the Linear Combination of Unitaries (LCU) primitive using Repeat-Until-Success (RUS).
 
     This function constructs and executes the LCU protocol using the provided state preparation function
     and unitaries. It utilizes the :func:`qrisp.jasp.RUS` decorator from Jasp to handle the repeat-until-success
@@ -392,8 +392,7 @@ LCU = RUS(static_argnums=[3, 4])(LCU)
 
 
 def view_LCU(operand_prep, state_prep, unitaries, num_unitaries=None):
-    r"""Generate and return the quantum circuit for the LCU algorithm without utilizing
-    the Repeat-Until-Success (RUS) protocol.
+    r"""Generate and return the quantum circuit for the LCU algorithm without Repeat-Until-Success (RUS).
 
     This function constructs the LCU primitive and returns the corresponding quantum
     circuit representation. It's useful for visualization and analysis of the

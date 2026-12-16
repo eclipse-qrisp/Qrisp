@@ -31,10 +31,10 @@ def demux(
     permit_mismatching_size=False,
     parallelize_qc=False,
 ):
-    """This functions allows moving an input value into an iterable output, where the
-    position is specified by a ``QuantumFloat``. Demux is short for demultiplexer and
-    is a standard component in `classical electrical circuitry
-    <https://en.wikipedia.org/wiki/Multiplexer>`_.
+    """Move an input value into an iterable output at a position specified by a ``QuantumFloat``.
+
+    Demux is short for demultiplexer and is a standard component in `classical
+    electrical circuitry <https://en.wikipedia.org/wiki/Multiplexer>`_.
 
     Demux can either move qubit states into a QuantumVariable or ``QuantumVariables``
     into ``QuantumArrays``.
@@ -211,8 +211,8 @@ def q_swap_into(q_array, index, qv):
 
 def cyclic_shift(iterable, shift_amount=1):
     r"""Performs a cyclic shift of the values of an iterable with logarithmic depth.
-    The shifting amount can be specified.
 
+    The shifting amount can be specified.
 
     Parameters
     ----------

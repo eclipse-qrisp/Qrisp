@@ -24,8 +24,12 @@ from qrisp.jasp import check_for_tracing_mode, expectation_value
 
 
 def IQAE(qargs, state_function, eps, alpha, mes_kwargs={}):
-    r"""Accelerated Quantum Amplitude Estimation (IQAE). This function performs :ref:`QAE <QAE>` with a fraction of the quantum resources of the well-known `QAE algorithm <https://arxiv.org/abs/quant-ph/0005055>`_.
-    See `Accelerated Quantum Amplitude Estimation without QFT <https://arxiv.org/abs/2407.16795>`_.
+    r"""Accelerated Quantum Amplitude Estimation (IQAE).
+
+    This function performs :ref:`QAE <QAE>` with a fraction of the quantum resources of
+    the well-known `QAE algorithm <https://arxiv.org/abs/quant-ph/0005055>`_.
+    See `Accelerated Quantum Amplitude Estimation without QFT
+    <https://arxiv.org/abs/2407.16795>`_.
 
     The problem of iterative quantum amplitude estimation is described as follows:
 

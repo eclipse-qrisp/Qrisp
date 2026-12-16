@@ -481,39 +481,6 @@ def _q_switch_q(  # noqa: PLR0913
     ctrl : :ref:`Qubit`, optional
         Qubit the whole switch is conditioned on. Supplied by the
         :func:`custom_control <qrisp.custom_control>` wrapper. Default is ``None``.
-
-    Examples
-    --------
-    We write a script that uses a :ref:`QuantumFloat` as index to select
-    different operations on another operand :ref:`QuantumFloat`. The index variable is
-    put into superposition such that all branches are executed in superposition.
-
-    >>> import numpy as np
-    >>> from qrisp import QuantumFloat, h
-    >>> from qrisp.jasp import q_switch, terminal_sampling
-    >>>
-    >>> @terminal_sampling
-    ... def main():
-    ...     def f0(x): x += 1
-    ...     def f1(x): x += 2
-    ...     def f2(x): pass
-    ...     def f3(x): h(x[1])
-    ...     branches = [f0, f1, f2, f3]
-    ...     operand = QuantumFloat(4)
-    ...     operand[:] = 1
-    ...     index = QuantumFloat(2)
-    ...     h(index)
-    ...     q_switch(index, branches, operand)
-    ...     return index, operand
-    >>>
-    >>> res = main()
-    >>> print(res)  # doctest: +SKIP
-    {(0.0, 2.0): 0.25, (1.0, 3.0): 0.25, (2.0, 1.0): 0.25, (3.0, 1.0): 0.125, (3.0, 3.0): 0.125}
-    >>> sorted(res)
-    [(0.0, 2.0), (1.0, 3.0), (2.0, 1.0), (3.0, 1.0), (3.0, 3.0)]
-    >>> np.allclose([res[k] for k in sorted(res)], [0.25, 0.25, 0.25, 0.125, 0.125])
-    True
-
     """
     # Checked before _normalize_branches, which keys on ``method`` itself and would
     # otherwise skip its own checks for a misspelled method.

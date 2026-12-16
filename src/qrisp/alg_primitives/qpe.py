@@ -22,11 +22,11 @@ from qrisp.jasp import jrange
 
 
 def QPE(args, U, precision=None, target=None, iter_spec=False, ctrl_method=None, kwargs={}):
-    r"""Evaluates the `quantum phase estimation algorithm
-    <https://en.wikipedia.org/wiki/Quantum_phase_estimation_algorithm>`_.
+    r"""Evaluates the quantum phase estimation algorithm.
 
     The unitary to estimate is expected to be given as Python function, which is called
-    on ``args``.
+    on ``args``. For background, see the `quantum phase estimation algorithm
+    <https://en.wikipedia.org/wiki/Quantum_phase_estimation_algorithm>`_.
 
     Parameters
     ----------
