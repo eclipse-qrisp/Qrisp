@@ -814,6 +814,9 @@ Compatibility
   new quantum adder interface that will provide a single, unified way to select
   an in-place adder
   (`PR #1028 <https://github.com/eclipse-qrisp/Qrisp/pull/1028>`_).
+  The QCLA deprecation warnings are suppressed in the test suite through a
+  ``filterwarnings`` entry in ``pyproject.toml``, so they no longer clutter
+  the CI logs.
 
 * :meth:`BlockEncoding.from_array <qrisp.block_encodings.BlockEncoding.from_array>`
   and :meth:`BlockEncoding.from_operator <qrisp.block_encodings.BlockEncoding.from_operator>`
@@ -1046,6 +1049,12 @@ API Changes
 Development
 -----------
 
+* The test suite no longer uses the deprecated ``RGate`` and
+  ``QuantumCircuit.r``: tests now use ``PRXGate`` and ``QuantumCircuit.prx``,
+  and only the test of the ``QuantumCircuit.r`` deprecation warning still
+  calls ``r``
+  (`PR #1104 <https://github.com/eclipse-qrisp/Qrisp/pull/1104>`_).
+
 * Removed the obsolete ``src/qrisp/examples`` directory. These standalone
   scripts were not part of the installed package and duplicated examples that
   are maintained in the documentation
@@ -1201,6 +1210,11 @@ Development
 * Extended the doctest workflow to ``qrisp.block_encodings`` and converted its
   docstring examples to be doctest-compatible
   (`PR #1101 <https://github.com/eclipse-qrisp/Qrisp/pull/1101>`_).
+
+* Extended the doctest workflow to ``qrisp.alg_primitives`` (excluding
+  ``arithmetic``, ``logic_synthesis``, and ``mcx_algs``) and converted its
+  docstring examples to be doctest-compatible
+  (`PR #1102 <https://github.com/eclipse-qrisp/Qrisp/pull/1102>`_).
 
 Dependency Upgrades
 -------------------

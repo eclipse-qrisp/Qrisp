@@ -95,29 +95,25 @@ def prepare(
     In this example, we create a :ref:`QuantumFloat` and prepare the normalized state
     $\sum_{i=0}^3 \tilde b_i\ket{i}$ for $\tilde b=(0,1,2,3)/\sqrt{14}$.
 
-    ::
-
-        import numpy as np
-        from qrisp import QuantumFloat, prepare
-
-        b = np.array([0, 1, 2, 3], dtype=float)
-        b /= np.linalg.norm(b)
-
-        qf = QuantumFloat(2)
-        prepare(qf, b)
+    >>> import numpy as np
+    >>> from qrisp import QuantumFloat, prepare
+    >>>
+    >>> b = np.array([0, 1, 2, 3], dtype=float)
+    >>> b /= np.linalg.norm(b)
+    >>> qf = QuantumFloat(2)
+    >>> prepare(qf, b)
 
     We can verify that the state has been correctly prepared.
 
     For example, we can use the ``statevector`` method to get a function that maps basis states to amplitudes:
 
-    ::
-
-        sv_function = qf.qs.statevector("function")
-
-        print(f"b[1]: {b[1]:.6f} -> {sv_function({qf: 1}):.6f}")
-        # b[1]: 0.267261 -> 0.267261-0.000000j
-        print(f"b[2]: {b[2]:.6f} -> {sv_function({qf: 2}):.6f}")
-        # b[2]: 0.534522 -> 0.534522-0.000000j
+    >>> sv_function = qf.qs.statevector("function")
+    >>> print(f"b[1]: {b[1]:.6f} -> {sv_function({qf: 1}):.6f}")  # doctest: +SKIP
+    b[1]: 0.267261 -> 0.267261-0.000000j
+    >>> print(f"b[2]: {b[2]:.6f} -> {sv_function({qf: 2}):.6f}")  # doctest: +SKIP
+    b[2]: 0.534522 -> 0.534522-0.000000j
+    >>> np.allclose([sv_function({qf: i}) for i in range(4)], b)
+    True
 
     where index 1 in little-endian corresponds to the basis state :math:`\ket{q_0=1, q_1=0}`
     and index 2 to :math:`\ket{q_0=0, q_1=1}`.  With ``reversed=True``, we can
@@ -127,18 +123,13 @@ def prepare(
     We can perform a similar verification even if the statevector is not directly
     accessible (for example when running on hardware), by using measurement results:
 
-    ::
-
-        qf = QuantumFloat(2)
-        prepare(qf, b)
-
-        res_dict = qf.get_measurement()
-
-        ref = np.sqrt(res_dict[1])
-        amps = {k: round(np.sqrt(v) / ref) for k, v in res_dict.items()}
-
-        print(amps)
-        # Yields: {3: 3, 2: 2, 1: 1}
+    >>> qf = QuantumFloat(2)
+    >>> prepare(qf, b)
+    >>> res_dict = qf.get_measurement()
+    >>> ref = np.sqrt(res_dict[1])
+    >>> amps = {k: round(np.sqrt(v) / ref) for k, v in res_dict.items()}
+    >>> amps == {1: 1, 2: 2, 3: 3}
+    True
 
     The output indicates that the magnitudes of the amplitudes for the basis states
     :math:`\ket{1}`, :math:`\ket{2}`, and :math:`\ket{3}` are in the ratio :math:`1 : 2 : 3`,
