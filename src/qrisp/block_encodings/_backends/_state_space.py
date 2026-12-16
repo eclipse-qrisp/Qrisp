@@ -104,7 +104,7 @@ def _build_select_encoding(
     sys_num_ops = block_encodings[0].num_ops
 
     # Fast path when every port shares the exact same BlockEncoding (e.g. univariate rational functions):
-    # I_coord (x) X_tilde acts identically on the active port subspace because A_pad, B_pad, C_pad are zero
+    # I_coord ⊗ X_tilde acts identically on the active port subspace because A_pad, B_pad, C_pad are zero
     # on padded indices, avoiding q_switch control overhead completely.
     if all(be is block_encodings[0] for be in block_encodings):
         be = block_encodings[0]

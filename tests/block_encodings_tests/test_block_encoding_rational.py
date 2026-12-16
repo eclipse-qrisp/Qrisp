@@ -22,6 +22,7 @@ from _helpers import compare_distributions, sample_postselected
 
 from qrisp import QuantumFloat, QuantumVariable, h, make_jaspr
 from qrisp.block_encodings import BlockEncoding
+from qrisp.block_encodings.transformations.rational import _companion_realization, _convert_kappa_bound
 from qrisp.jasp import count_ops
 from qrisp.operators import X, Z
 
@@ -60,6 +61,60 @@ def test_rational_validation():
         be.rational([1.0, 2.0], [0.0, 1.0])
     with pytest.raises(ValueError, match="nonzero constant term"):
         be.rational([1.0], [0.0])
+    with pytest.raises(ValueError, match="kappa > 0"):
+        be.rational([1.0, 0.5], [1.0, -0.5], kappa=0.0)
+    be_non_herm = BlockEncoding.from_array(np.array([[0.2, 0.6], [-0.3, 0.4]], dtype=complex))
+    with pytest.raises(ValueError, match=r"Cannot infer kappa automatically.*\|\|q\(X\)\^\{-1\}\|\|_2"):
+        be_non_herm.rational([1.0, 1.0], [1.0, -2.0])
+
+
+@pytest.mark.parametrize(
+    ("p", "q"),
+    [
+        pytest.param([2.0, 1.0], [2.0, -0.8j], id="deg1-complex"),
+        pytest.param([1.0, 0.3, 0.05], [2.5, -0.5, 0.12], id="deg2-real"),
+        pytest.param([0.5, -0.2, 0.1, 0.02], [1.5, 0.3, -0.1, 0.04], id="deg3-real"),
+    ],
+)
+def test_convert_kappa_bound_upper_bounds_companion_inverse(p, q):
+    """_convert_kappa_bound rigorously upper-bounds ||(I - A_tilde ⊗ X_tilde)^{-1}||_2."""
+    # Non-Hermitian contraction X_tilde with ||X_tilde||_2 <= 1, alpha = 1.5, q0 != 1.
+    alpha = 1.5
+    X_mat = np.array([[0.3, 0.7], [-0.4, 0.2]], dtype=complex)
+    X_tilde = X_mat / alpha
+    assert np.linalg.norm(X_tilde, ord=2) <= 1.0
+
+    A, _, _, _, q_pad, q0, gamma = _companion_realization(p, q, alpha)
+    A_tilde = alpha * A
+    m = A.shape[0]
+    Q_mat = sum(c * np.linalg.matrix_power(X_mat, k) for k, c in enumerate(q))
+    kappa_true = float(np.linalg.norm(np.linalg.inv(Q_mat), ord=2))
+    L = np.eye(2 * m, dtype=complex) - np.kron(A_tilde, X_tilde)
+    L_inv_true = float(np.linalg.norm(np.linalg.inv(L), ord=2))
+
+    bound = _convert_kappa_bound(kappa_true, q_pad, q0, alpha, gamma)
+    assert bound >= L_inv_true - 1e-12
+    if m == 1:
+        assert np.isclose(bound, L_inv_true, rtol=1e-12)
+
+
+def test_rational_hermitian_auto_kappa_non_contractive():
+    """Hermitian Cayley transform infers kappa automatically even when |q1/q0| * alpha >= 1."""
+    H = X(0) + 0.5 * Z(0)
+    BE_H = BlockEncoding.from_operator(H)
+    t = 1.0  # t * BE_H.alpha == 1.5 >= 1, so Neumann bound fails but Hermitian spectral bound succeeds.
+
+    BE_cayley = BE_H.rational([1.0, 1j * t], [1.0, -1j * t], eps=1e-2)
+    M_cayley = _eval_matrix_rational(H.to_array(), [1.0, 1j * t], [1.0, -1j * t])
+
+    def prep():
+        qv = QuantumVariable(1)
+        h(qv[0])
+        return qv
+
+    psi = np.array([1.0, 1.0]) / np.sqrt(2)
+    res = sample_postselected(BE_cayley, prep)
+    compare_distributions(res, _expected_distribution_from_matrix(M_cayley, psi), 1, atol=2e-2)
 
 
 def test_rational_constant_and_polynomial_unroll():

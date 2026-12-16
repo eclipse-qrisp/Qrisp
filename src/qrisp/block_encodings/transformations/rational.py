@@ -27,6 +27,8 @@ from qrisp.block_encodings._backends._state_space import build_state_space_trans
 from qrisp.block_encodings.block_encoding_base import BlockEncoding
 
 _ZERO_TOL = 1e-12
+_HERMITIAN_GRID_POINTS = 201
+_HERMITIAN_SAFETY_MARGIN = 1.05
 
 
 def _strip_trailing_zeros(coeffs: np.ndarray, tol: float = _ZERO_TOL) -> np.ndarray:
@@ -41,10 +43,11 @@ def _companion_realization(
     p: npt.ArrayLike,
     q: npt.ArrayLike,
     alpha: float,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, complex]:
-    """Convert ``p(x) / q(x)`` into a balanced controllable companion realization ``(A, B, C, D)``.
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, complex, np.ndarray, complex, float]:
+    """Convert ``p(x) / q(x)`` into a balanced controllable companion realization.
 
     Coefficients are ordered from lowest to highest power, matching :meth:`BlockEncoding.poly`.
+    Returns ``(A, B, C, D, q_pad, q0, gamma)``.
     """
     p_arr = np.asarray(p, dtype=complex)
     q_arr = np.asarray(q, dtype=complex)
@@ -59,7 +62,7 @@ def _companion_realization(
     if abs(q_arr[0]) <= _ZERO_TOL:
         raise ValueError("Denominator polynomial q must have a nonzero constant term q[0].")
 
-    q0 = q_arr[0]
+    q0 = complex(q_arr[0])
     p_norm = p_arr / q0
     q_norm = q_arr / q0
 
@@ -70,6 +73,9 @@ def _companion_realization(
             np.zeros(1, dtype=complex),
             np.zeros(1, dtype=complex),
             complex(p_norm[0]),
+            q_norm,
+            q0,
+            1.0,
         )
 
     p_pad = np.zeros(m + 1, dtype=complex)
@@ -99,7 +105,91 @@ def _companion_realization(
     B[0] = 1.0
     C = r * powers
 
-    return A, B, C, D
+    return A, B, C, D, q_pad, q0, gamma
+
+
+def _convert_kappa_bound(
+    kappa: float,
+    q_pad: np.ndarray,
+    q0: complex,
+    alpha: float,
+    gamma: float,
+) -> float:
+    """Convert an upper bound ``kappa >= ||q(X)^{-1}||_2`` to a bound on ``||(I - A_tilde ⊗ X_tilde)^{-1}||_2``.
+
+    Uses the exact block factorization ``L = U T`` of ``L = I - A_tilde ⊗ X_tilde``, where
+    ``A_tilde = alpha * A`` is the scaled companion matrix (determined solely by ``q_pad`` on its
+    first row and ``gamma * S_m`` on its subdiagonal, so ``A`` is not needed explicitly),
+    ``X_tilde = X / alpha``, and:
+
+    - ``T = I - (gamma * S_m) ⊗ X_tilde`` is lower-bidiagonal (``S_m`` is the lower shift),
+      with finite inverse ``T^{-1} = sum_{r=0}^{m-1} (gamma * S_m)^r ⊗ X_tilde^r``, and
+    - ``U = L T^{-1}`` is block upper-triangular with ``q(X) / q0`` in its ``(0, 0)`` block,
+      ``I`` on the remaining diagonal, and ``u_j = gamma^{-j} sum_{k=j+1}^m q_tilde_k alpha^k X_tilde^{k-j}``
+      in the ``(0, j)`` blocks (``j >= 1``).
+    """
+    kappa_val = float(kappa)
+    if kappa_val <= 0.0:
+        raise ValueError(f"Expected kappa > 0, got {kappa}.")
+
+    # Normalize to q_tilde(X) = q(X) / q0, so ||q_tilde(X)^{-1}||_2 <= |q0| * kappa.
+    kappa_q = abs(q0) * kappa_val
+    m = q_pad.size - 1
+    if m <= 1:
+        # For m = 1, L == q_tilde(X) directly, so the bound is exact.
+        return kappa_q
+
+    # ||T^{-1}||_2 <= sum_{r=0}^{m-1} gamma^r (since ||S_m^r||_2 = 1 and ||X_tilde||_2 <= 1).
+    t_inv_bound = float(np.sum(gamma ** np.arange(m, dtype=float)))
+
+    # Bound the block row u = [u_1, ..., u_{m-1}] via ||u||_2^2 <= sum_j ||u_j||_2^2 <= sum_j beta_j^2,
+    # where scaled_q[k - 1] = |q_tilde_k| * alpha^k for k = 1..m.
+    scaled_q = np.abs(q_pad[1:]) * (alpha ** np.arange(1, m + 1, dtype=float))
+    beta_sq = 0.0
+    for j in range(1, m):
+        beta_j = float(np.sum(scaled_q[j:])) / (gamma**j)
+        beta_sq += beta_j * beta_j
+    beta = float(np.sqrt(beta_sq))
+
+    # U^{-1} = diag(q_tilde(X)^{-1}, I) @ [[I, -u], [0, I]].
+    # The second factor has norm <= sigma_max([[1, beta], [0, 1]]) = (beta + sqrt(beta^2 + 4)) / 2.
+    u_inv_bound = max(kappa_q, 1.0) * 0.5 * (beta + float(np.sqrt(beta * beta + 4.0)))
+    return t_inv_bound * u_inv_bound
+
+
+def _estimate_hermitian_kappa_bound(
+    A_tilde: np.ndarray,
+    q_pad: np.ndarray,
+    alpha: float,
+) -> float | None:
+    """Estimate ``max_{lam in [-1, 1]} ||(I - lam * A_tilde)^{-1}||_2`` for Hermitian ``X``.
+
+    When ``X`` is Hermitian, all eigenvalues of ``X_tilde = X / alpha`` lie in ``[-1, 1]``, so
+    ``L = I - A_tilde ⊗ X_tilde`` is unitarily equivalent to a direct sum of tiny ``m x m``
+    matrices ``I - lam * A_tilde`` over ``lam in sigma(X_tilde) <= [-1, 1]``. Returns ``None``
+    if ``q`` is constant (no inversion needed) or has a root on ``[-alpha, alpha]`` (pole in the
+    spectral interval, requiring an explicit ``kappa``).
+    """
+    q_trimmed = _strip_trailing_zeros(q_pad)
+    if q_trimmed.size <= 1:
+        # Constant denominator -> nilpotent A -> exact unroll, no kappa needed.
+        return None
+
+    # np.roots expects highest-degree-first ordering, whereas q_trimmed is lowest-degree-first.
+    roots = np.roots(q_trimmed[::-1])
+    tol = 1e-6 * max(1.0, alpha)
+    if any(abs(r.imag) <= tol and -alpha - tol <= r.real <= alpha + tol for r in roots):
+        # A pole lies on [-alpha, alpha]; cannot bound uniformly without knowing X's spectral gap.
+        return None
+
+    # Maximize ||(I - lam * A_tilde)^{-1}||_2 = 1 / sigma_min(I - lam * A_tilde) on [-1, 1].
+    m = A_tilde.shape[0]
+    eye_m = np.eye(m, dtype=complex)
+    lambdas = np.linspace(-1.0, 1.0, _HERMITIAN_GRID_POINTS)
+    min_sv = min(float(np.linalg.svd(eye_m - lam * A_tilde, compute_uv=False)[-1]) for lam in lambdas)
+    if min_sv <= _ZERO_TOL:
+        return None
+    return _HERMITIAN_SAFETY_MARGIN / min_sv
 
 
 def apply_rational(
@@ -115,12 +205,8 @@ def apply_rational(
 
     For a block-encoded operator :math:`X` (Hermitian or non-Hermitian) and polynomials
     :math:`p(x) = \sum_k p_k x^k`, :math:`q(x) = \sum_k q_k x^k` with :math:`q_0 \neq 0`,
-    this method constructs a controllable companion-matrix state-space realization and lowers
-    it via the private state-space transducer backend.
-
-    When :math:`\max(\deg p, \deg q) = 1` (e.g., the Cayley transform
-    :math:`(I + i t H)(I - i t H)^{-1}`), the 1-port scalar fast path is used with zero
-    coordination qubits.
+    this method returns a BlockEncoding approximating :math:`p(X) q(X)^{-1}` using a single
+    inversion pass (or an exact finite evaluation when :math:`q` is constant).
 
     Parameters
     ----------
@@ -130,12 +216,14 @@ def apply_rational(
         1-D sequence of denominator polynomial coefficients, ordered from lowest to highest degree.
         Must have a nonzero constant term ``q[0]``.
     eps : float, optional
-        Target precision for QSVT/GQSVT inversion. Default is ``1e-3``.
+        Target precision for the underlying inversion. Default is ``1e-3``.
     kappa : float, optional
-        Upper bound on :math:`\|(I - A\,\Delta(X))^{-1}\|_2` for the companion state-space
-        realization. If omitted, inferred automatically when :math:`\|\tilde{A}\|_2 < 1`.
+        Upper bound on :math:`\|q(X)^{-1}\|_2`. If omitted, inferred automatically when possible
+        (for Hermitian operators whenever :math:`q` has no roots on :math:`[-\alpha, \alpha]`, or
+        for general operators when the denominator coefficients are sufficiently small relative to
+        ``self.alpha``); otherwise must be provided explicitly.
     inv_method : {"QSVT", "GQSVT"}, optional
-        Inversion backend forwarded to :meth:`BlockEncoding.inv`. Default is ``"QSVT"``.
+        Inversion method forwarded to :meth:`BlockEncoding.inv`. Default is ``"QSVT"``.
 
     Returns
     -------
@@ -176,16 +264,32 @@ def apply_rational(
     True
 
     """
-    A, B, C, D = _companion_realization(p, q, float(self.alpha))
+    alpha = float(self.alpha)
+    A, B, C, D, q_pad, q0, gamma = _companion_realization(p, q, alpha)
+
+    if kappa is not None:
+        internal_kappa: float | None = _convert_kappa_bound(kappa, q_pad, q0, alpha, gamma)
+    elif self.is_hermitian:
+        internal_kappa = _estimate_hermitian_kappa_bound(alpha * A, q_pad, alpha)
+    else:
+        internal_kappa = None
+
     m = A.shape[0]
-    return build_state_space_transducer(
-        type(self),
-        A,
-        B,
-        C,
-        D,
-        [self] * m,
-        eps=eps,
-        kappa=kappa,
-        inv_method=inv_method,
-    )
+    try:
+        return build_state_space_transducer(
+            type(self),
+            A,
+            B,
+            C,
+            D,
+            [self] * m,
+            eps=eps,
+            kappa=internal_kappa,
+            inv_method=inv_method,
+        )
+    except ValueError as err:
+        if kappa is None and "Cannot infer kappa" in str(err):
+            raise ValueError(
+                "Cannot infer kappa automatically; pass an upper bound on ||q(X)^{-1}||_2 via kappa."
+            ) from None
+        raise
