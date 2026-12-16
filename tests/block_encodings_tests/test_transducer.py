@@ -14,22 +14,31 @@
 # * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
 # ********************************************************************************
 
-"""Tests for the private transducer core (milestone M0) and BlockEncoding.as_oracle."""
+"""Tests for the private unitary transducer core."""
 
-import jax
 import numpy as np
 import pytest
-from jax.tree_util import tree_flatten, tree_unflatten
+from scipy.linalg import expm
 
-from qrisp import QuantumFloat, make_jaspr, merge, ry, z
+from qrisp import QuantumFloat, make_jaspr, merge, p, ry, z
 from qrisp.block_encodings import BlockEncoding
-from qrisp.block_encodings._transducer import _resolve_port_costs, _Transducer
+from qrisp.block_encodings._backends._clocks import smoothed_clock
+from qrisp.block_encodings._backends._unitary_transducer import (
+    _hermitian_embedding,
+    _oaa_one_step,
+    _Transducer,
+    select_optimal_delays,
+)
 from qrisp.block_encodings.ancilla_layout import _qf_template
-from qrisp.block_encodings.block_encoding_oracle import OracleBlockEncoding
 from qrisp.jasp import count_ops
 from qrisp.operators import X, Z
 
 ATOL = 1e-6
+EXP_TOL = 5e-3
+COARSE_TOL = 1e-2
+ORDER_GAP = 0.1
+TWO_OPS = 2
+MIN_SKEWED_DELAY = 8
 # Cayley of Y = (Z + X)/2: the catalyst weight is W = 2 (I + Y^2)^{-1} = 4/3, and the
 # uniform-clock error for this transfer function is exactly W / N.
 W_ZX = 4 / 3
@@ -222,9 +231,12 @@ def test_trace_size_grows_with_log_N_only_T5():
 @pytest.mark.parametrize("N", [8, 32])
 def test_oracle_call_count_and_ancillas_T6(N):
     """Each port is called N - 1 times; ancillas are the port flag and log2(N) index qubits."""
-    be = _Transducer.weighted_cayley(0.5 * BZ + 0.5 * BX).to_block_encoding(N)
+    from qrisp import y  # noqa: PLC0415
+
+    BY = BlockEncoding(1.0, [], y, is_hermitian=True)
+    be = _Transducer.weighted_cayley(0.5 * BY + 0.5 * BX).to_block_encoding(N)
     counts = count_ops(meas_behavior="0")(_main_for(be))()
-    assert counts.get("cz", 0) == N - 1  # the Z port (last round: S only)
+    assert counts.get("cy", 0) == N - 1  # the Y port (last round: S only)
     assert [t.qv_size for t in be._anc_templates] == [1, int(np.log2(N))]
     assert be.alpha == 1.0
 
@@ -288,74 +300,6 @@ def test_arbitrary_rank_one_clock_exact(N):
     assert np.allclose(_block(be, 1), ref, atol=ATOL)
 
 
-def test_cost_resolution_T7():
-    """Costs come from costs=[...] or as_oracle; mismatches and conflicts raise."""
-    expensive = 100.0
-    H = BZ + BX.as_oracle(cost=expensive)
-    assert _resolve_port_costs(H.terms) == [1.0, expensive]
-    assert _resolve_port_costs(H.terms, [5, None]) == [5.0, expensive]
-    with pytest.raises(ValueError, match="2 terms after flattening"):
-        _resolve_port_costs(H.terms, [1, 2, 3])
-    with pytest.raises(ValueError, match="attached cost"):
-        _resolve_port_costs(H.terms, [None, 7])
-
-
-@pytest.mark.parametrize("bad", [0, -1, float("inf"), 1j])
-def test_invalid_cost_rejected_T7(bad):
-    """Costs must be finite, positive real numbers."""
-    with pytest.raises((ValueError, TypeError)):
-        BZ.as_oracle(cost=bad)
-
-
-def test_traced_cost_rejected_T7():
-    """A traced cost cannot fix the query schedule."""
-
-    @jax.jit
-    def f(c):
-        BZ.as_oracle(cost=c)
-        return c
-
-    with pytest.raises(TypeError, match="static"):
-        f(1.0)
-
-
-# ---------------------------------------------------------------------------------------------------
-# as_oracle contract
-# ---------------------------------------------------------------------------------------------------
-
-
-def test_as_oracle_stops_flattening():
-    """A wrapped sum stays one term of an enclosing sum."""
-    cost = 2.0
-    inner = BZ + BX
-    assert len((inner + BZ).terms) == len(inner.terms) + 1
-    H = inner.as_oracle(cost=cost) + 0.01 * BX
-    assert len(H.terms) == len(inner.terms)
-    assert isinstance(H.terms[0][1], OracleBlockEncoding)
-    assert H.terms[0][1].cost == cost
-
-
-def test_as_oracle_preserves_block_encoding():
-    """Wrapping changes neither the encoded matrix nor an existing cost unless asked."""
-    cost, new_cost = 3.0, 4.0
-    wrapped = (0.5 * BZ + 0.5 * BX).as_oracle(cost=cost)
-    assert np.allclose(_block(wrapped, 1), _block(0.5 * BZ + 0.5 * BX, 1), atol=ATOL)
-    assert wrapped.as_oracle() is wrapped
-    assert wrapped.as_oracle(cost=new_cost).cost == new_cost
-
-
-def test_as_oracle_pytree_roundtrip_keeps_cost():
-    """The static cost survives a JAX pytree flatten/unflatten."""
-    cost = 7.0
-    wrapped = BZ.as_oracle(cost=cost)
-    leaves, treedef = tree_flatten(wrapped)
-    rebuilt = tree_unflatten(treedef, leaves)
-    assert isinstance(rebuilt, OracleBlockEncoding)
-    assert rebuilt.cost == cost
-    assert rebuilt.alpha == wrapped.alpha
-    assert rebuilt.is_hermitian == wrapped.is_hermitian
-
-
 # ---------------------------------------------------------------------------------------------------
 # port delays: G(z) = F(z^{r_1}, ..., z^{r_m})
 # ---------------------------------------------------------------------------------------------------
@@ -406,9 +350,12 @@ def test_delayed_ports_exact(coeffs, delays, N):
 @pytest.mark.parametrize(("r", "N"), [(2, 9), (4, 11), (4, 16)])
 def test_delayed_port_call_count(r, N):
     """A port with delay r is called floor((N - 1)/r) times; the undelayed port N - 1 times."""
-    be = _Transducer.weighted_cayley(0.5 * BZ + 0.5 * BX, delays=[r, 1]).to_block_encoding(N)
+    from qrisp import y  # noqa: PLC0415
+
+    BY = BlockEncoding(1.0, [], y, is_hermitian=True)
+    be = _Transducer.weighted_cayley(0.5 * BY + 0.5 * BX, delays=[r, 1]).to_block_encoding(N)
     counts = count_ops(meas_behavior="0")(_main_for(be))()
-    assert counts.get("cz", 0) == (N - 1) // r  # the Z port
+    assert counts.get("cy", 0) == (N - 1) // r  # the Y port
 
 
 @pytest.mark.parametrize("delays", [[1, 3], [1], [0, 1], [1, 2.0]])
@@ -416,3 +363,212 @@ def test_invalid_delays_rejected(delays):
     """Delays must be one Python int power of two per port."""
     with pytest.raises(ValueError, match="delays"):
         _Transducer.weighted_cayley(0.5 * BZ + 0.5 * BX, delays=delays)
+
+
+# ---------------------------------------------------------------------------------------------------
+# M-QSP extensions: non-Hermitian ports, Hermitian embedding, optimal delays, Exp, combinators, OAA
+# ---------------------------------------------------------------------------------------------------
+
+
+def _non_hermitian_be():
+    """Return a non-Hermitian 1-qubit unitary BlockEncoding U = Ry(0.7) P(0.9)."""
+    th, ph = 0.7, 0.9
+
+    def unitary(op):
+        p(ph, op)
+        ry(th, op)
+
+    P_mat = np.diag([1.0, np.exp(1j * ph)])
+    R_mat = np.array([[np.cos(th / 2), -np.sin(th / 2)], [np.sin(th / 2), np.cos(th / 2)]])
+    return BlockEncoding(1.0, [], unitary, is_hermitian=False), R_mat @ P_mat
+
+
+def test_non_hermitian_query_and_adjoint():
+    """query() supports non-Hermitian ports directly, including adjoint=True and delays."""
+    be, U = _non_hermitian_be()
+    N = 8
+    B_fwd = _block(_Transducer.query(be).to_block_encoding(N), 1)
+    B_adj = _block(_Transducer.query(be, adjoint=True).to_block_encoding(N), 1)
+    B_del = _block(_Transducer.query(be, delay=2).to_block_encoding(N), 1)
+    assert np.allclose(B_fwd, (N - 1) / N * U, atol=ATOL)
+    assert np.allclose(B_adj, (N - 1) / N * U.conj().T, atol=ATOL)
+    assert np.allclose(B_del, (N - 2) / N * U, atol=ATOL)
+
+
+def test_hermitian_embedding_for_non_hermitian_be():
+    """_hermitian_embedding encodes [[0, A], [A^dagger, 0]] with is_hermitian=True."""
+    be, U = _non_hermitian_be()
+    emb = _hermitian_embedding(be)
+    assert emb.is_hermitian and emb.num_ops == TWO_OPS
+    # Joint matrix over (flag, op) with flag lowest bit:
+    # |flag=0, op> -> |flag=1> U^dagger |op>, |flag=1, op> -> |flag=0> U |op>
+    from test_transducer_time_dependent import _joint_block  # noqa: PLC0415
+
+    M = _joint_block(emb, [1, 1])
+    assert np.allclose(M, M.conj().T, atol=ATOL)
+    assert np.allclose(M[0::2, 1::2], U, atol=ATOL)
+    assert np.allclose(M[1::2, 0::2], U.conj().T, atol=ATOL)
+    assert np.allclose(M[0::2, 0::2], 0.0, atol=ATOL)
+
+
+def test_select_optimal_delays_reduces_weighted_cost():
+    """Cost-aware power-of-two delays beat uniform delays on skewed multi-oracle costs."""
+    weights = [0.9, 0.1]
+    costs = [1.0, 100.0]
+    delays = select_optimal_delays(weights, costs)
+    assert delays[0] == 1 and delays[1] >= MIN_SKEWED_DELAY and (delays[1] & (delays[1] - 1)) == 0
+    uniform_obj = sum(weights) * sum(costs)
+    opt_obj = sum(w * r for w, r in zip(weights, delays)) * sum(c / r for c, r in zip(costs, delays))
+    assert opt_obj < uniform_obj / 3
+
+
+def test_exp_dyadic_converges_and_matches_naive():
+    """_Transducer.exp implements exp(-i t H) via dyadic factorization and matches naive taps."""
+    t = 0.8
+    H_be = 0.6 * BZ - 0.4 * BX
+    H_mat = 0.6 * Zm - 0.4 * Xm
+    # Exact match between dyadic and naive factorizations on a small horizon
+    B_dyad_small = _block(_Transducer.exp(H_be, t, steps=4, factorization="dyadic").to_block_encoding(4), 1)
+    B_naiv_small = _block(_Transducer.exp(H_be, t, steps=4, factorization="naive").to_block_encoding(4), 1)
+    assert np.allclose(B_dyad_small, B_naiv_small, atol=ATOL)
+
+    # Full convergence to exp(-i t H) with dyadic factorization and a smoothed clock
+    T_exp = _Transducer.exp(H_be, t, steps=8, factorization="dyadic")
+    assert np.isclose(T_exp.catalyst_weight_bound(), t)
+    clock = smoothed_clock(2, 0, 8, width=2, folds=2)
+    B = _block(T_exp.to_block_encoding(clock=clock), 1)
+    assert np.linalg.norm(B - expm(-1j * t * H_mat), 2) < EXP_TOL
+
+
+def test_exp_delayed_multi_oracle_accuracy_and_call_count():
+    """Multi-oracle exp with port delays converges to exp(-i t H) while reducing expensive port calls."""
+    from qrisp import y  # noqa: PLC0415
+
+    t = 0.6
+    BY = BlockEncoding(1.0, [], y, is_hermitian=True)
+    Ym = np.array([[0.0, -1j], [1j, 0.0]])
+    T_exp = _Transducer.exp([(0.8, BZ), (0.2, BY)], t, steps=4, delays=[1, 2])
+    assert np.isclose(T_exp.catalyst_weight_bound(), t * (0.8 * 1 + 0.2 * 2))
+    clock = smoothed_clock(2, 0, 10, width=2, folds=2)
+    be = T_exp.to_block_encoding(clock=clock)
+    B = _block(be, 1)
+    assert np.linalg.norm(B - expm(-1j * t * (0.8 * Zm + 0.2 * Ym)), 2) < COARSE_TOL
+
+    # Verify delayed Y port is queried floor((N - 1) / 2) times in Jasp.
+    N = len(clock[0])
+    counts = count_ops(meas_behavior="0")(_main_for(be))()
+    assert counts.get("cy", 0) == (N - 1) // 2
+
+
+def test_cascade_non_commuting_order_and_additive_catalyst():
+    """Cascade(T_left, T_right) (T_left @ T_right) realizes F_left @ F_right under a single clock."""
+    H1 = 0.6 * BZ + 0.4 * BX
+    H2 = 0.3 * BZ - 0.7 * BX
+    T1 = _Transducer.weighted_cayley(H1)
+    T2 = _Transducer.weighted_cayley(H2)
+    T_prod = T1 @ T2
+    assert np.isclose(T_prod.catalyst_weight_bound(), T1.catalyst_weight_bound() + T2.catalyst_weight_bound())
+
+    # Exact verification at N = 4 against product of transfer-function power series:
+    # (sum_a G1_a z^a)(sum_b G2_b z^b) = sum_n (sum_{a+b=n} G1_a G2_b) z^n.
+    G1 = _delayed_coefficients(np.array([0.6, 0.4]), [Zm, Xm], [1, 1], 4)
+    G2 = _delayed_coefficients(np.array([0.3, -0.7]), [Zm, Xm], [1, 1], 4)
+    G_prod = [sum(G1[a] @ G2[n - a] for a in range(n + 1)) for n in range(4)]
+    c4 = (4 - np.arange(4)) / 4
+    ref_n4 = sum(cn * Gn for cn, Gn in zip(c4, G_prod))
+    B_n4 = _block(T_prod.to_block_encoding(4), 1)
+    assert np.allclose(B_n4, ref_n4, atol=ATOL)
+
+    # Non-commuting order check: T2 @ T1 differs from T1 @ T2
+    G_rev = [sum(G2[a] @ G1[n - a] for a in range(n + 1)) for n in range(4)]
+    ref_rev = sum(cn * Gn for cn, Gn in zip(c4, G_rev))
+    assert np.linalg.norm(B_n4 - ref_rev, 2) > ORDER_GAP
+
+    # Also verify Jasp tracing of composed cascade.
+    be_jasp = T_prod.to_block_encoding(8)
+    counts = count_ops(meas_behavior="0")(_main_for(be_jasp))()
+    assert sum(counts.values()) > 0
+
+
+def test_cascade_time_ordered_with_query_single_clock():
+    """Multi-stage pipeline time_ordered(HT) @ query(U) compiles under a single clock (RFC PR 4 target)."""
+    from test_transducer_time_dependent import _chain_lift_reference, _drive_oracle_matrices, rotating_drive  # noqa: PLC0415
+
+    omega, T, J, N = 1.5, 0.8, 4, 6
+    HT = rotating_drive(omega, T, J)
+    be_u, U = _non_hermitian_be()
+    pipe = _Transducer.time_ordered(HT) @ _Transducer.query(be_u)
+    assert np.isclose(pipe.catalyst_weight_bound(), T + 1.0)
+
+    # F_pipe(z) = F_chain(z) * (z U), so coefficient n of F_pipe is G_{n-1}^{chain} @ U (0 for n=0).
+    c_u = (N - np.arange(N)) / N
+    c_shifted = np.append(c_u[1:], 0.0)
+    mats = _drive_oracle_matrices(omega, T, J)
+    ref = _chain_lift_reference(mats, 2, T / J, c_shifted) @ U
+    B = _block(pipe.to_block_encoding(N), 1)
+    assert np.allclose(B, ref, atol=ATOL)
+
+
+def test_parallel_and_linear_combination_single_clock():
+    """Parallel implements diag(F_0, F_1); linear_combination implements w_0 F_0 + w_1 F_1 under one clock."""
+    from test_transducer_time_dependent import _joint_block  # noqa: PLC0415
+
+    T0 = _Transducer.cayley(BZ)
+    T1 = _Transducer.cayley(BX)
+    N = 6
+    c = (N - np.arange(N)) / N
+    ref0 = _weighted_cayley_reference(np.array([1.0]), [Zm], N, clock_c=c)
+    ref1 = _weighted_cayley_reference(np.array([1.0]), [Xm], N, clock_c=c)
+
+    be_par = _Transducer.parallel(T0, T1).to_block_encoding(N)
+    M = _joint_block(be_par, [1, 1])
+    assert np.allclose(M[0::2, 0::2], ref0, atol=ATOL)
+    assert np.allclose(M[1::2, 1::2], ref1, atol=ATOL)
+    assert np.allclose(M[0::2, 1::2], 0.0, atol=ATOL)
+
+    be_lc = _Transducer.linear_combination([0.6, -0.4], [T0, T1], N=N)
+    B_lc = _block(be_lc, 1)
+    assert np.allclose(B_lc, 0.6 * ref0 - 0.4 * ref1, atol=ATOL)
+
+
+def test_feedback_redheffer_star_product():
+    """Feedback(M, T) realizes M_00 + M_01 F_T (I - M_11 F_T)^{-1} M_10 exactly."""
+    theta = 0.7
+    c, s = np.cos(theta / 2), np.sin(theta / 2)
+    be_u, U = _non_hermitian_be()
+
+    def phased_router(fb_bit, _op):
+        ry(theta, fb_bit)
+        p(np.pi / 2, fb_bit)
+
+    # M = diag(1, i) @ Ry(theta) = [[c, -s], [i*s, i*c]]
+    M00, M01, M10, M11 = c * np.eye(2), -s * np.eye(2), 1j * s * np.eye(2), 1j * c * np.eye(2)
+    ref = M00 + M01 @ U @ np.linalg.inv(np.eye(2) - M11 @ U) @ M10
+
+    fb = _Transducer.feedback(phased_router, _Transducer.query(be_u), catalyst_bound=4.0)
+    clock = smoothed_clock(2, 0, 12, width=2, folds=2)
+    B = _block(fb.to_block_encoding(clock=clock), 1)
+    assert np.linalg.norm(B - ref, 2) < COARSE_TOL
+
+
+def test_oaa_one_step_amplifies_to_unit_alpha():
+    """_oaa_one_step amplifies a near-unitary block encoding with 1 < alpha <= 2 to alpha = 1.0."""
+    # Exact unitary block encoding with alpha = 1.5 -> OAA restores alpha = 1.0 exactly
+    be_u, U = _non_hermitian_be()
+    alpha_in = 1.5
+
+    def atten_u(anc, op):
+        ry(2 * np.arccos(1.0 / alpha_in), anc)
+        be_u.unitary(op)
+
+    be_raw = BlockEncoding(alpha_in, [_qf_template(1)], atten_u, is_hermitian=False)
+    be_amp = _oaa_one_step(be_raw)
+    assert be_amp.alpha == 1.0
+    assert np.allclose(_block(be_amp, 1), U, atol=ATOL)
+
+    # Also verify OAA on a transducer block encoding in Jasp mode
+    clock = smoothed_clock(2, 0, 6, width=2, folds=1)
+    be_t = _Transducer.weighted_cayley(0.5 * BZ + 0.5 * BX).to_block_encoding(clock=clock, coherent=True)
+    assert be_t.alpha == 1.0
+    counts = count_ops(meas_behavior="0")(_main_for(be_t))()
+    assert sum(counts.values()) > 0

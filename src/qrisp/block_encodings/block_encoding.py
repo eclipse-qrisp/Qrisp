@@ -29,7 +29,6 @@ from .block_encoding_arithmetic import (
 )
 from .block_encoding_base import BlockEncoding
 from .block_encoding_linear_combination import LinearCombinationBlockEncoding
-from .block_encoding_oracle import OracleBlockEncoding, apply_as_oracle
 from .block_encoding_product import ProductBlockEncoding
 from .constructors import (
     build_from_array,
@@ -39,7 +38,9 @@ from .constructors import (
     build_from_lcu,
     build_from_operator,
     build_from_projector,
+    build_from_time_dependent,
 )
+from .time_indexed import TimeDependentBlockEncoding, TimeIndexedBlockEncoding
 from .transformations import apply_inv, apply_poly, apply_pseudo_inv, apply_sim, apply_svt
 
 BlockEncoding.from_array = classmethod(build_from_array)
@@ -49,6 +50,7 @@ BlockEncoding.from_foqcs_lcu_prep = classmethod(build_from_foqcs_lcu_prep)
 BlockEncoding.from_foqcs_lcu_operator = classmethod(build_from_foqcs_lcu_operator)
 BlockEncoding.from_operator = classmethod(build_from_operator)
 BlockEncoding.from_projector = classmethod(build_from_projector)
+BlockEncoding.from_time_dependent = classmethod(build_from_time_dependent)
 
 BlockEncoding.linear_combination = classmethod(build_linear_combination)
 BlockEncoding.product = classmethod(build_product)
@@ -63,7 +65,6 @@ BlockEncoding.__rmul__ = apply_mul
 BlockEncoding.__matmul__ = apply_matmul
 BlockEncoding.__neg__ = apply_neg
 BlockEncoding.kron = apply_kron
-BlockEncoding.as_oracle = apply_as_oracle
 
 BlockEncoding.inv = apply_inv
 BlockEncoding.poly = apply_poly
@@ -71,4 +72,10 @@ BlockEncoding.pseudo_inv = apply_pseudo_inv
 BlockEncoding.sim = apply_sim
 BlockEncoding.svt = apply_svt
 
-__all__ = ["BlockEncoding", "LinearCombinationBlockEncoding", "OracleBlockEncoding", "ProductBlockEncoding"]
+__all__ = [
+    "BlockEncoding",
+    "LinearCombinationBlockEncoding",
+    "ProductBlockEncoding",
+    "TimeDependentBlockEncoding",
+    "TimeIndexedBlockEncoding",
+]

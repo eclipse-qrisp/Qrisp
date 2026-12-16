@@ -21,10 +21,9 @@ import pytest
 from jax.tree_util import tree_flatten, tree_unflatten
 
 from qrisp import QuantumFloat, control, make_jaspr, merge, ry, z
-from qrisp.block_encodings import BlockEncoding
-from qrisp.block_encodings._clocks import clock_weights, smoothed_clock, uniform_clock
-from qrisp.block_encodings._time_indexed import TimeIndexedBlockEncoding
-from qrisp.block_encodings._transducer import _Transducer
+from qrisp.block_encodings import BlockEncoding, TimeDependentBlockEncoding, TimeIndexedBlockEncoding
+from qrisp.block_encodings._backends._clocks import clock_weights, smoothed_clock, uniform_clock
+from qrisp.block_encodings._backends._unitary_transducer import _Transducer
 from qrisp.block_encodings.ancilla_layout import _qf_template
 from qrisp.jasp import count_ops
 from qrisp.operators import X, Z
@@ -33,6 +32,9 @@ ATOL = 1e-6
 Zm = np.diag([1.0, -1.0])
 Xm = np.array([[0.0, 1.0], [1.0, 0.0]])
 TWO_ANCILLAS = 2
+MIN_J = 2
+COARSE_PROP_ERR = 0.15
+COHERENT_SIM_ERR = 1.5e-2
 
 # ---------------------------------------------------------------------------------------------------
 # helpers
@@ -294,11 +296,17 @@ def test_traces_in_jasp():
     assert large <= 4 * small  # J grew 64x, log2(J) 4x
 
 
-@pytest.mark.parametrize(("T", "J"), [(1.0, 3), (1.0, 1), (0.0, 4), (-1.0, 4), (1.0, 4.0)])
+@pytest.mark.parametrize(("T", "J"), [(1.0, 3), (1.0, 1), (0.0, 4), (-1.0, 4), (1.0, 4.0), (True, 4)])
 def test_invalid_grid_rejected(T, J):
-    """J must be a Python int power of two >= 2 and T finite and positive."""
+    """J must be a Python int power of two >= 2 and T finite and positive (not bool)."""
     with pytest.raises(ValueError):
         TimeIndexedBlockEncoding(1.0, [], lambda t, o: None, T, J)
+
+
+def test_from_blocks_empty_rejected():
+    """Empty block list is rejected."""
+    with pytest.raises(ValueError, match="power of two"):
+        TimeIndexedBlockEncoding.from_blocks([], 1.0)
 
 
 def test_mismatched_blocks_rejected():
@@ -589,3 +597,106 @@ def test_separable_traces_in_jasp_with_linear_prep_cost():
 
     small, large = gates(4), gates(16)
     assert 2 < large / small < 6  # noqa: PLR2004  (J grew 4x)
+
+
+def test_separable_with_workspace_empty_branch_and_non_hermitian_block():
+    """from_separable handles ancilla-bearing + non-Hermitian blocks alongside the empty branch."""
+    non_herm = BlockEncoding(1.0, [_qf_template(1)], lambda anc, op: ry(0.8, anc), is_hermitian=False)
+    lcu = BlockEncoding.from_operator(0.5 * Z(0) + 0.5 * X(0))
+    terms = [(lambda t: 0.5 * np.cos(2.0 * t), non_herm), (lambda t: np.sin(2.0 * t), lcu)]
+    HT = TimeIndexedBlockEncoding.from_separable(terms, T=1.0, J=4)
+    assert HT.is_hermitian
+    mats = [0.5 * np.cos(2.0 * t) * np.cos(0.4) * np.eye(2) + np.sin(2.0 * t) * 0.5 * (Zm + Xm) for t in HT.times]
+    assert np.allclose(_joint_block(HT, [2, 1]), _time_block_diagonal(mats), atol=ATOL)
+
+
+# ---------------------------------------------------------------------------------------------------
+# Design 1 public API: TimeDependentBlockEncoding + TimeIndexedBlockEncoding arithmetic & .sim()
+# ---------------------------------------------------------------------------------------------------
+
+
+def test_time_dependent_constructor_eval_and_arithmetic():
+    """from_time_dependent supports H_t(t), H_0 + H_t, H_t1 + H_t2 (merging terms), and c * H_t."""
+    H_drive = BlockEncoding.from_time_dependent([(lambda t: np.cos(2.0 * t), BZ), (lambda t: np.sin(2.0 * t), BX)])
+    assert isinstance(H_drive, TimeDependentBlockEncoding)
+    assert H_drive.num_ops == 1
+
+    # Pointwise evaluation
+    assert np.allclose(_joint_block(H_drive(0.0), [1]), Zm, atol=ATOL)
+    assert np.allclose(_joint_block(H_drive(np.pi / 4), [1]), Xm, atol=ATOL)
+
+    # Composition with static BlockEncoding (drift + drive) and scalar multiplication
+    H_total = 0.5 * BZ + H_drive
+    assert isinstance(H_total, TimeDependentBlockEncoding)
+    assert np.allclose(_joint_block(H_total(0.3), [1]), (0.5 + np.cos(0.6)) * Zm + np.sin(0.6) * Xm, atol=ATOL)
+
+    # Adding two TimeDependentBlockEncodings merges identical BlockEncoding terms
+    H_double = H_drive + H_drive
+    assert len(H_double.terms) == len(H_drive.terms)
+    assert np.allclose(_joint_block((2.0 * H_drive)(0.4), [1]), _joint_block(H_double(0.4), [1]), atol=ATOL)
+
+
+def test_time_dependent_sim_end_to_end():
+    """H_t.sim(t, eps) auto-selects J and clock (or accepts explicit J) and tracks the propagator."""
+    omega, T = 1.5, 1.0
+    H_t = BlockEncoding.from_time_dependent([(lambda t: np.cos(omega * t), BZ), (lambda t: np.sin(omega * t), BX)])
+    U_exact = _time_ordered_propagator(omega, T)
+    U_sim = H_t.sim(t=T, eps=1e-2, J=8)
+    assert isinstance(U_sim, BlockEncoding)
+    assert np.linalg.norm(_joint_block(U_sim, [1]) - U_exact, 2) < COARSE_PROP_ERR
+
+
+def test_time_indexed_lifted_arithmetic_and_sim():
+    """Eager TimeIndexedBlockEncoding supports HT + B, c * HT, same-grid HT1 + HT2, and HT.sim(eps)."""
+    T, J = 1.0, 4
+    HT = rotating_drive(1.5, T, J)
+
+    # Scalar multiplication preserves TimeIndexedBlockEncoding with zero extra ancillas
+    HT_scaled = -2.0 * HT
+    assert isinstance(HT_scaled, TimeIndexedBlockEncoding)
+    assert HT_scaled.num_ancs == HT.num_ancs
+    assert np.allclose(_joint_block(HT_scaled, [2, 1]), -2.0 * _joint_block(HT, [2, 1]), atol=ATOL)
+
+    # Static BlockEncoding lifting: HT + BZ and BZ + HT
+    HT_plus = HT + BZ
+    assert isinstance(HT_plus, TimeIndexedBlockEncoding)
+    ref = _time_block_diagonal([_drive(1.5 * t) + Zm for t in HT.times])
+    assert np.allclose(_joint_block(HT_plus, [2, 1]), ref, atol=ATOL)
+    assert np.allclose(_joint_block(BZ + HT, [2, 1]), ref, atol=ATOL)
+
+    # Mismatched grids raise
+    with pytest.raises(ValueError, match="different grids"):
+        _ = HT + rotating_drive(1.5, T, 2)
+
+    # Eager HT.sim(eps)
+    U_sim = HT.sim(eps=1e-2)
+    U_C = _cayley_product([_drive(1.5 * t) for t in HT.times], T / J)
+    assert np.linalg.norm(_joint_block(U_sim, [1]) - U_C, 2) <= 1e-2 + 1e-5
+
+    # Coherent HT.sim(eps, coherent=True) applies 1-step OAA and returns alpha == 1.0
+    U_coh = HT.sim(eps=1e-2, coherent=True)
+    assert U_coh.alpha == 1.0
+    assert np.linalg.norm(_joint_block(U_coh, [1]) - U_C, 2) <= COHERENT_SIM_ERR
+
+    with pytest.raises(ValueError, match="method"):
+        HT.sim(eps=1e-2, method="unknown")
+
+
+def test_time_dependent_sim_coherent_and_explicit_bounds():
+    """H_t.sim supports coherent=True (alpha == 1.0 via OAA), explicit bounds, and method validation."""
+    omega, T = 1.5, 1.0
+    H_t = BlockEncoding.from_time_dependent([(lambda t: np.cos(omega * t), BZ), (lambda t: np.sin(omega * t), BX)])
+    U_exact = _time_ordered_propagator(omega, T)
+
+    U_coh = H_t.sim(t=T, eps=1e-2, J=8, coherent=True)
+    assert U_coh.alpha == 1.0
+    assert np.linalg.norm(_joint_block(U_coh, [1]) - U_exact, 2) < COARSE_PROP_ERR
+
+    # Explicit alpha/lipschitz overrides work cleanly without relying on the heuristic probe
+    J_auto = H_t._select_time_steps(T, 0.1, alpha=2.0, lipschitz=3.0)
+    assert J_auto >= MIN_J and (J_auto & (J_auto - 1)) == 0
+
+    with pytest.raises(ValueError, match="method"):
+        H_t.sim(t=T, method="unknown")
+    with pytest.raises(ValueError, match="exceeded"):
+        H_t._select_time_steps(T, 1e-12, alpha=10.0, lipschitz=1e6)

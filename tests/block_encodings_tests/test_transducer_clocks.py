@@ -22,7 +22,7 @@ import numpy as np
 import pytest
 from test_transducer import ATOL, BX, BZ, Xm, Zm, _block, _weighted_cayley_reference
 
-from qrisp.block_encodings._clocks import (
+from qrisp.block_encodings._backends._clocks import (
     boxcar_weights,
     clock_weights,
     flat_alpha,
@@ -31,7 +31,7 @@ from qrisp.block_encodings._clocks import (
     smoothed_clock,
     uniform_clock,
 )
-from qrisp.block_encodings._transducer import _Transducer
+from qrisp.block_encodings._backends._unitary_transducer import _Transducer
 
 X_EIG = 1 / math.sqrt(2)  # eigenvalue magnitude of (Z + X)/2
 CAYLEY_SCALAR = (1 - 1j * X_EIG) / (1 + 1j * X_EIG)

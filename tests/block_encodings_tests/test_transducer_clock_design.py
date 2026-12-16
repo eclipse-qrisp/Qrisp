@@ -20,20 +20,23 @@ import numpy as np
 import pytest
 from test_transducer_time_dependent import _chain_lift_reference, _joint_block, rotating_drive
 
-from qrisp.block_encodings._clock_design import (
+from qrisp.block_encodings._backends._clocks import (
     _family_coefficients,
     _instance,
     _unit,
+    analytic_clock,
     chain_coefficients,
+    clock_weights,
+    smoothed_clock,
     time_ordered_clock,
     worst_error,
 )
-from qrisp.block_encodings._clocks import clock_weights, smoothed_clock
-from qrisp.block_encodings._transducer import _Transducer
+from qrisp.block_encodings._backends._unitary_transducer import _Transducer
 
 EPS = 1e-3
 EPS_TIGHT = 1e-6
 ALPHA_COHERENT_MAX = 2
+BANK_HORIZON_LIMIT = 1024
 OLD_H0_CLOCK = (2, 0, 7, 5, 1)  # the smoothed clock chosen in H0 for alpha T = 1, eps = 1e-3 (N = 26)
 
 
@@ -107,3 +110,43 @@ def test_selected_and_signed_clocks_in_the_circuit_match_the_classical_lift(sign
     orc, _, w = _instance(lambda j: omega * j * T / J, _unit, J, T / J)
     ref = _chain_lift_reference(list(orc), 2, w, clock_weights(g, h, alpha))
     assert np.allclose(_joint_block(be, [1]), ref, atol=1e-6)
+
+
+def test_chain_coefficients_stable_at_large_alpha_T_and_c_zero():
+    """Lfilter recurrence stays finite and exact at large alpha*T and at w = 2 (c = 0)."""
+    orc_big, _, w_big = _instance(lambda j: 0.2 * j, _unit, 64, 50.0 / 64)
+    G_big = chain_coefficients(orc_big, w_big, 16)
+    assert np.all(np.isfinite(G_big))
+
+    orc_c0, _, w_c0 = _instance(lambda j: 0.3 * j, _unit, 4, 2.0)
+    G_c0 = chain_coefficients(orc_c0, w_c0, 6)
+    assert np.all(np.isfinite(G_c0))
+    c = np.ones(6) / 6
+    assert np.allclose(np.tensordot(c, G_c0, axes=1), _chain_lift_reference(list(orc_c0), 2, w_c0, c), atol=1e-12)
+
+
+@pytest.mark.parametrize(("alpha_T", "J", "eps"), [(0.0, 4, 1e-3), (-1.0, 4, 1e-3), (1.0, 1, 1e-3), (1.0, 4, 0.0)])
+def test_time_ordered_clock_validation(alpha_T, J, eps):
+    """Invalid alpha_T, J, or eps raise ValueError."""
+    with pytest.raises(ValueError):
+        time_ordered_clock(alpha_T, J, eps)
+
+
+def test_analytic_clock_scales_beyond_bank_limit_and_validates():
+    """Analytic clock has no N <= 1024 ceiling and meets eps on the validation family."""
+    (g_big, h_big, a_big), info_big = time_ordered_clock(400.0, 512, 1e-4)
+    assert info_big["kind"] == "analytic"
+    assert info_big["N"] > BANK_HORIZON_LIMIT
+    assert a_big <= ALPHA_COHERENT_MAX
+    assert np.isclose(np.linalg.norm(g_big), 1.0) and np.isclose(np.linalg.norm(h_big), 1.0)
+    assert (g_big >= 0).all() and (h_big >= 0).all()
+
+    clock, info = time_ordered_clock(1.0, 32, EPS, strategy="analytic")
+    assert info["kind"] == "analytic"
+    _, validation = _family_coefficients(1.0, 32, info["N"])
+    assert worst_error(clock_weights(*clock), validation) <= EPS
+
+    with pytest.raises(ValueError, match="strategy"):
+        time_ordered_clock(1.0, 32, EPS, strategy="invalid")
+    with pytest.raises(ValueError):
+        analytic_clock(0.0, 1e-3)
