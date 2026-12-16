@@ -96,23 +96,24 @@ def QAE(
     We define a function that prepares the state :math:`\ket{\Psi}=\cos(\frac{\pi}{8})\ket{0}+\sin(\frac{\pi}{8})\ket{1}`
     and an oracle that tags the good state :math:`\ket{1}`. In this case, we have :math:`a=\sin^2(\frac{\pi}{8})`.
 
-    ::
-
-        from qrisp import z, ry, QuantumBool, QAE
-        import numpy as np
-
-        def state_function(qb):
-            ry(np.pi/4,qb)
-
-        def oracle_function(qb):
-            z(qb)
-
-        qb = QuantumBool()
-
-        res = QAE([qb], state_function, oracle_function, precision=3)
-
-    >>> res.get_measurement()
+    >>> import numpy as np
+    >>> from qrisp import QAE, QuantumBool, ry, z
+    >>>
+    >>> def state_function(qb):
+    ...     ry(np.pi / 4, qb)
+    >>>
+    >>> def oracle_function(qb):
+    ...     z(qb)
+    >>>
+    >>> qb = QuantumBool()
+    >>> res = QAE([qb], state_function, oracle_function, precision=3)
+    >>> meas = res.get_measurement()
+    >>> print(meas)  # doctest: +SKIP
     {0.125: 0.5, 0.875: 0.5}
+    >>> sorted(meas)
+    [0.125, 0.875]
+    >>> np.allclose(list(meas.values()), 0.5, atol=0.05)
+    True
 
     That is, after measurement we find $\theta=\frac{\pi}{8}$ or $\theta=\frac{7\pi}{8}$ with probability $\frac12$, respectively.
     Therefore, we obtain the estimate $\tilde{a}=\sin^2(\frac{\pi}{8})$ or $\tilde{a}=\sin^2(\frac{7\pi}{8})$.
@@ -132,15 +133,13 @@ def QAE(
 
     For this, we set up the corresponding ``state_function`` acting on the ``input_list``:
 
-    ::
-
-        from qrisp import QuantumFloat, QuantumBool, control, z, h, ry, QAE
-        import numpy as np
-
-        n = 6
-        inp = QuantumFloat(n,-n)
-        tar = QuantumBool()
-        input_list = [inp, tar]
+    >>> import numpy as np
+    >>> from qrisp import QAE, QuantumBool, QuantumFloat, control, h, ry, z
+    >>>
+    >>> n = 6
+    >>> inp = QuantumFloat(n, -n)
+    >>> tar = QuantumBool()
+    >>> input_list = [inp, tar]
 
     Here, $N=2^n$ is the number of sampling points the function $f$ is evaluated on. The ``state_function`` acts as
 
@@ -158,36 +157,29 @@ def QAE(
 
     The ``oracle_function``, therefore, tags the $\ket{1}$ state of the target state:
 
-    ::
-
-        def oracle_function(inp, tar):
-            z(tar)
+    >>> def oracle_function(inp, tar):
+    ...     z(tar)
 
     For example, if $f(x)=\sin^2(x)$ the ``state_function`` can be implemented as follows:
 
-    ::
-
-        def state_function(inp, tar):
-            h(inp)
-
-            N = 2**inp.size
-            for k in range(inp.size):
-                with control(inp[k]):
-                    ry(2**(k+1)/N,tar)
+    >>> def state_function(inp, tar):
+    ...     h(inp)
+    ...     N = 2**inp.size
+    ...     for k in range(inp.size):
+    ...         with control(inp[k]):
+    ...             ry(2**(k + 1) / N, tar)
 
     Finally, we apply QAE and obtain an estimate $a$ for the value of the integral $A=0.27268$.
 
-    ::
-
-        prec = 6
-        res = QAE(input_list, state_function, oracle_function, precision=prec)
-        meas_res = res.get_measurement()
-
-        theta = np.pi*max(meas_res, key=meas_res.get)
-        a = np.sin(theta)**2
-
-    >>> a
+    >>> prec = 6
+    >>> res = QAE(input_list, state_function, oracle_function, precision=prec)
+    >>> meas_res = res.get_measurement()
+    >>> theta = np.pi * max(meas_res, key=meas_res.get)
+    >>> a = np.sin(theta) ** 2
+    >>> print(a)  # doctest: +SKIP
     0.26430
+    >>> bool(np.isclose(a, 0.27268, atol=0.02))
+    True
 
     """
     if kwargs_oracle is None:
