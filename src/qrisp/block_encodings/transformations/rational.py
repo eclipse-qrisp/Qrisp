@@ -144,17 +144,36 @@ def apply_rational(
 
     Examples
     --------
-    Construct the Cayley transform :math:`(I + i t H)(I - i t H)^{-1}` of a Hermitian operator:
+    Construct the Cayley transform :math:`(I + i t H)(I - i t H)^{-1}` of a Hermitian operator
+    and compare the quantum simulation result against the classical matrix solution:
 
-    ::
-
-        from qrisp.block_encodings import BlockEncoding
-        from qrisp.operators import X, Z
-
-        H = X(0) + 0.5 * Z(0)
-        BE_H = BlockEncoding.from_operator(H)
-        t = 0.4
-        BE_cayley = BE_H.rational([1.0, 1j * t], [1.0, -1j * t], eps=1e-2, kappa=1.0)
+    >>> import numpy as np
+    >>> from qrisp import QuantumVariable, h, terminal_sampling
+    >>> from qrisp.block_encodings import BlockEncoding
+    >>> from qrisp.operators import X, Z
+    >>>
+    >>> H = X(0) + 0.5 * Z(0)
+    >>> BE_H = BlockEncoding.from_operator(H)
+    >>> t = 0.4
+    >>> BE_cayley = BE_H.rational([1.0, 1j * t], [1.0, -1j * t], eps=1e-2, kappa=1.0)
+    >>>
+    >>> def prep():
+    ...     qv = QuantumVariable(1)
+    ...     h(qv[0])
+    ...     return qv
+    >>>
+    >>> @terminal_sampling
+    ... def main():
+    ...     return BE_cayley.apply_rus(prep)()
+    >>>
+    >>> res_dict = main()
+    >>> amps = np.sqrt([res_dict.get(i, 0.0) for i in range(2)])
+    >>>
+    >>> M_H = H.to_array()
+    >>> M_cayley = (np.eye(2) + 1j * t * M_H) @ np.linalg.inv(np.eye(2) - 1j * t * M_H)
+    >>> c = M_cayley @ (np.array([1.0, 1.0]) / np.sqrt(2))
+    >>> np.allclose(amps, np.abs(c) / np.linalg.norm(c), atol=2e-2)
+    True
 
     """
     A, B, C, D = _companion_realization(p, q, float(self.alpha))
