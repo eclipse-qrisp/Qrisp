@@ -147,115 +147,113 @@ class BlockEncoding:
     Define a :ref:`QubitOperator` repesenting a Heisenberg Hamiltonian,
     and construct a block-encoding based on LCU for its Pauli strings.
 
-    ::
+    >>> import numpy as np
+    >>> from qrisp import QuantumFloat, h, terminal_sampling
+    >>> from qrisp.block_encodings import BlockEncoding
+    >>> from qrisp.operators import X, Y, Z
+    >>>
+    >>> H = sum(X(i) * X(i + 1) + Y(i) * Y(i + 1) + Z(i) * Z(i + 1) for i in range(3))
+    >>> BE = BlockEncoding.from_operator(H)
 
-        from qrisp import *
-        from qrisp.block_encodings import BlockEncoding
-        from qrisp.operators import X, Y, Z
+    Apply the Hermitian operator to an initial system state:
 
-        H = sum(X(i)*X(i+1) + Y(i)*Y(i+1) + Z(i)*Z(i+1) for i in range(3))
-        BE = BlockEncoding.from_operator(H)
-
-        # Apply the Hermitian operator to an initial system state
-
-        # Prepare initial system state
-        def operand_prep():
-            operand = QuantumFloat(4)
-            h(operand[0])
-            return operand
-
-        @terminal_sampling
-        def main():
-            return BE.apply_rus(operand_prep)()
-
-        main()
-        # {0.0: 0.6428571295525347, 2.0: 0.2857142963579722, 1.0: 0.07142857408949305}
+    >>> def operand_prep():
+    ...     operand = QuantumFloat(4)
+    ...     h(operand[0])
+    ...     return operand
+    >>>
+    >>> @terminal_sampling
+    ... def main():
+    ...     return BE.apply_rus(operand_prep)()
+    >>>
+    >>> res = main()
+    >>> print(res)  # doctest: +SKIP
+    {0.0: 0.6428571295525347, 2.0: 0.2857142963579722, 1.0: 0.07142857408949305}
+    >>> sorted(res)
+    [0.0, 1.0, 2.0]
+    >>> np.allclose([res[0.0], res[1.0], res[2.0]], [9 / 14, 1 / 14, 4 / 14])
+    True
 
     **Example 2: Custom LCU Block Encoding**
 
     Define a block-encoding for a discrete Laplace operator in one dimension with periodic boundary conditions.
 
-    ::
-
-        import numpy as np
-
-        N = 8
-        I = np.eye(N)
-        A = 2*I - np.eye(N, k=1) - np.eye(N, k=-1)
-        A[0, N-1] = -1
-        A[N-1, 0] = -1
-
-        print(A)
-        #[[ 2. -1.  0.  0.  0.  0.  0. -1.]
-        # [-1.  2. -1.  0.  0.  0.  0.  0.]
-        # [ 0. -1.  2. -1.  0.  0.  0.  0.]
-        # [ 0.  0. -1.  2. -1.  0.  0.  0.]
-        # [ 0.  0.  0. -1.  2. -1.  0.  0.]
-        # [ 0.  0.  0.  0. -1.  2. -1.  0.]
-        # [ 0.  0.  0.  0.  0. -1.  2. -1.]
-        # [-1.  0.  0.  0.  0.  0. -1.  2.]]
+    >>> import numpy as np
+    >>> N = 8
+    >>> I = np.eye(N)
+    >>> A = 2 * I - np.eye(N, k=1) - np.eye(N, k=-1)
+    >>> A[0, N - 1] = -1
+    >>> A[N - 1, 0] = -1
+    >>> print(A)
+    [[ 2. -1.  0.  0.  0.  0.  0. -1.]
+     [-1.  2. -1.  0.  0.  0.  0.  0.]
+     [ 0. -1.  2. -1.  0.  0.  0.  0.]
+     [ 0.  0. -1.  2. -1.  0.  0.  0.]
+     [ 0.  0.  0. -1.  2. -1.  0.  0.]
+     [ 0.  0.  0.  0. -1.  2. -1.  0.]
+     [ 0.  0.  0.  0.  0. -1.  2. -1.]
+     [-1.  0.  0.  0.  0.  0. -1.  2.]]
 
     This matrix is decomposed as linear combination of three unitaries: the identity $I$, 
     and two shift operators $V\colon\ket{k}\rightarrow-\ket{k+1\mod N}$ and $V^{\dagger}\colon\ket{k}\rightarrow-\ket{k-1\mod N}$.
 
-    ::
-
-        from qrisp import *
-        from qrisp.block_encodings import BlockEncoding
-
-        def I(qv):
-            pass
-
-        def V(qv):
-            qv += 1
-            gphase(np.pi, qv[0])
-
-        def V_dg(qv):
-            qv -= 1
-            gphase(np.pi, qv[0])
-
-        unitaries = [I, V, V_dg]
-        coeffs = np.array([2.0, 1.0, 1.0])
-        
-        BE = BlockEncoding.from_lcu(coeffs, unitaries)
+    >>> from qrisp import QuantumFloat, count_ops, gphase, terminal_sampling
+    >>> from qrisp.block_encodings import BlockEncoding
+    >>>
+    >>> def I(qv):
+    ...     pass
+    >>>
+    >>> def V(qv):
+    ...     qv += 1
+    ...     gphase(np.pi, qv[0])
+    >>>
+    >>> def V_dg(qv):
+    ...     qv -= 1
+    ...     gphase(np.pi, qv[0])
+    >>>
+    >>> unitaries = [I, V, V_dg]
+    >>> coeffs = np.array([2.0, 1.0, 1.0])
+    >>> BE = BlockEncoding.from_lcu(coeffs, unitaries)
 
     Apply the operator to the initial system state $\ket{0}$.
 
-    :: 
-
-        # Prepare initial system state |0>
-        def operand_prep():
-            return QuantumFloat(3)
-
-        @terminal_sampling
-        def main():
-            operand = BE.apply_rus(operand_prep)()
-            return operand
-
-        main()
-        # {0.0: 0.6666666567325588, 7.0: 0.16666667908430155, 1.0: 0.1666666641831397}
+    >>> def operand_prep():
+    ...     return QuantumFloat(3)
+    >>>
+    >>> @terminal_sampling
+    ... def main():
+    ...     operand = BE.apply_rus(operand_prep)()
+    ...     return operand
+    >>>
+    >>> res = main()
+    >>> print(res)  # doctest: +SKIP
+    {0.0: 0.6666666567325588, 7.0: 0.16666667908430155, 1.0: 0.1666666641831397}
+    >>> sorted(res)
+    [0.0, 1.0, 7.0]
+    >>> np.allclose([res[0.0], res[1.0], res[7.0]], [2 / 3, 1 / 6, 1 / 6])
+    True
 
     To perform quantum resource estimation for the quantum program (not counting repetitions), 
     replace the ``@terminal_sampling`` decorator with ``@count_ops(meas_behavior="0")``:
 
-    ::
-
-        @count_ops(meas_behavior="0")
-        def main():
-            operand = BE.apply_rus(operand_prep)()
-            return operand
-
-        main()
-        # {'s': 4, 'gphase': 2, 'u3': 6, 't': 14, 't_dg': 16, 'x': 5, 'cx': 54, 
-        # 'p': 2, 'h': 16, 'measure': 10}
+    >>> @count_ops(meas_behavior="0")
+    ... def main():
+    ...     operand = BE.apply_rus(operand_prep)()
+    ...     return operand
+    >>> ops = main()
+    >>> print(ops)  # doctest: +SKIP
+    {'gphase': 10, 'cx': 54, 'x': 5, 't_dg': 16, 'h': 16, 's': 4, 'u3': 6, 't': 14, 'p': 2, 'measure': 6}
+    >>> ops["cx"] > 0 and ops["measure"] > 0
+    True
 
     To perform resource estimations for the block-encoding use :meth:`resources`:
 
-    ::
-
-        BE.resources(QuantumFloat(3))
-        # {'gate counts': {'s': 4, 't_dg': 16, 'h': 16, 't': 14, 'gphase': 2, 
-        # 'p': 2, 'x': 5, 'cx': 54, 'u3': 6, 'measure': 4}, 'depth': 48, 'qubits': 9}
+    >>> res_dict = BE.resources(QuantumFloat(3))
+    >>> print(res_dict)  # doctest: +SKIP
+    {'gate counts': {'gphase': 10, 'cx': 54, 'x': 5, 't_dg': 16, 'h': 16, 's': 4, 'u3': 6,
+     't': 14, 'p': 2, 'measure': 4}, 'depth': 51, 'qubits': 9}
+    >>> set(res_dict) == {"gate counts", "depth", "qubits"} and res_dict["depth"] > 0 and res_dict["qubits"] <= 12
+    True
 
     """
 
@@ -339,7 +337,7 @@ class BlockEncoding:
         Raises
         ------
         ValueError
-            If the number of provided operands does not match 
+            If the number of provided operands does not match
             the required number of operands (self.num_ops).
 
         Examples
@@ -348,83 +346,85 @@ class BlockEncoding:
 
         Define a block-encoding and apply it using :ref:`RUS`.
 
-        ::
-
-            import numpy as np
-            from qrisp import *
-            from qrisp.block_encodings import BlockEncoding
-            from qrisp.operators import X, Y, Z
-
-            H = X(0)*X(1) + 0.5*Z(0)*Z(1)
-            BE = BlockEncoding.from_operator(H)
-
-            def operand_prep(phi):
-                qv = QuantumFloat(2)
-                ry(phi, qv[0])
-                return qv
-
-            @RUS
-            def apply_be(BE, phi):
-                qv = operand_prep(phi)
-                ancillas = BE.apply(qv)
-
-                # Alternatively, also use:
-                # ancillas = BE.create_ancillas()
-                # BE.unitary(*ancillas, qv)
-
-                bools = jnp.array([(measure(anc) == 0) for anc in ancillas])
-                success_bool = jnp.all(bools)
-
-                # garbage collection
-                [reset(anc) for anc in ancillas]
-                [anc.delete() for anc in ancillas]
-
-                return success_bool, qv
-
-            @terminal_sampling
-            def main(BE):
-                qv = apply_be(BE, np.pi / 4)
-                return qv
-
-            main(BE)
-            #{3: 0.6828427278345078, 0: 0.17071065215630213, 2: 0.11715730494804945, 1: 0.02928931506114055}
+        >>> import jax.numpy as jnp
+        >>> import numpy as np
+        >>> from qrisp import QuantumFloat, RUS, measure, reset, ry, terminal_sampling
+        >>> from qrisp.block_encodings import BlockEncoding
+        >>> from qrisp.operators import X, Y, Z
+        >>>
+        >>> H = X(0) * X(1) + 0.5 * Z(0) * Z(1)
+        >>> BE = BlockEncoding.from_operator(H)
+        >>>
+        >>> def operand_prep(phi):
+        ...     qv = QuantumFloat(2)
+        ...     ry(phi, qv[0])
+        ...     return qv
+        >>>
+        >>> @RUS
+        ... def apply_be(BE, phi):
+        ...     qv = operand_prep(phi)
+        ...     ancillas = BE.apply(qv)
+        ...     # Alternatively, also use:
+        ...     # ancillas = BE.create_ancillas()
+        ...     # BE.unitary(*ancillas, qv)
+        ...     bools = jnp.array([(measure(anc) == 0) for anc in ancillas])
+        ...     success_bool = jnp.all(bools)
+        ...     # garbage collection
+        ...     [reset(anc) for anc in ancillas]
+        ...     [anc.delete() for anc in ancillas]
+        ...     return success_bool, qv
+        >>>
+        >>> @terminal_sampling
+        ... def main(BE):
+        ...     qv = apply_be(BE, np.pi / 4)
+        ...     return qv
+        >>>
+        >>> res_rus = main(BE)
+        >>> print(res_rus)  # doctest: +SKIP
+        {3: 0.6828427278345078, 0: 0.17071065215630213, 2: 0.11715730494804945, 1: 0.02928931506114055}
 
         For convenience, the :meth:`apply_rus` method directly applies the block-encoding using RUS.
 
-        **Example 2:** 
+        **Example 2:**
 
         Define a block-encoding and apply it using **post-selection**.
 
-        ::
-
-            import numpy as np
-            from qrisp import *
-            from qrisp.block_encodings import BlockEncoding
-            from qrisp.operators import X, Y, Z
-
-            H = X(0)*X(1) + 0.5*Z(0)*Z(1)
-            BE = BlockEncoding.from_operator(H)
-
-            def operand_prep(phi):
-                qv = QuantumFloat(2)
-                ry(phi, qv[0])
-                return qv
-
-            def main(BE):
-                operand = operand_prep(np.pi / 4)
-                ancillas = BE.apply(operand)
-                return operand, ancillas
-
-            operand, ancillas = main(BE)
-            res_dict = multi_measurement([operand] + ancillas)
-
-            # Post-selection on ancillas being in |0> state
-            filtered_dict = {k[0]: p for k, p in res_dict.items() \
-                            if all(x == 0 for x in k[1:])}
-            success_prob = sum(filtered_dict.values())
-            filtered_dict = {k: p / success_prob for k, p in filtered_dict.items()}
-            filtered_dict
-            #{3: 0.6828427278345078, 0: 0.17071065215630213, 2: 0.11715730494804945, 1: 0.02928931506114055}
+        >>> import numpy as np
+        >>> from qrisp import QuantumFloat, multi_measurement, ry
+        >>> from qrisp.block_encodings import BlockEncoding
+        >>> from qrisp.operators import X, Y, Z
+        >>>
+        >>> H = X(0) * X(1) + 0.5 * Z(0) * Z(1)
+        >>> BE = BlockEncoding.from_operator(H)
+        >>>
+        >>> def operand_prep(phi):
+        ...     qv = QuantumFloat(2)
+        ...     ry(phi, qv[0])
+        ...     return qv
+        >>>
+        >>> def main(BE):
+        ...     operand = operand_prep(np.pi / 4)
+        ...     ancillas = BE.apply(operand)
+        ...     return operand, ancillas
+        >>>
+        >>> operand, ancillas = main(BE)
+        >>> res_dict = multi_measurement([operand] + ancillas)
+        >>>
+        >>> # Post-selection on ancillas being in |0> state
+        >>> filtered_dict = {k[0]: p for k, p in res_dict.items()
+        ...                  if all(x == 0 for x in k[1:])}
+        >>> success_prob = sum(filtered_dict.values())
+        >>> filtered_dict = {k: p / success_prob for k, p in filtered_dict.items()}
+        >>> print(filtered_dict)  # doctest: +SKIP
+        {3: 0.6828427278345078, 0: 0.17071065215630213, 2: 0.11715730494804945, 1: 0.02928931506114055}
+        >>> sorted(res_rus) == sorted(filtered_dict)
+        True
+        >>> np.allclose(
+        ...     [res_rus[k] for k in sorted(res_rus)],
+        ...     [filtered_dict[k] for k in sorted(filtered_dict)],
+        ...     atol=0.05,
+        ... )
+        True
 
         """
         if len(operands) != self.num_ops:
@@ -461,28 +461,31 @@ class BlockEncoding:
         --------
         Define a block-encoding and apply it using :ref:`RUS`.
 
-        ::
-
-            import numpy as np
-            from qrisp import *
-            from qrisp.block_encodings import BlockEncoding
-            from qrisp.operators import X, Y, Z
-
-            H = X(0)*X(1) + 0.5*Z(0)*Z(1)
-            BE = BlockEncoding.from_operator(H)
-
-            def operand_prep(phi):
-                qv = QuantumFloat(2)
-                ry(phi, qv[0])
-                return qv
-
-            @terminal_sampling
-            def main(BE):
-                qv = BE.apply_rus(operand_prep)(np.pi / 4)
-                return qv
-
-            main(BE)
-            #{3: 0.6828427278345078, 0: 0.17071065215630213, 2: 0.11715730494804945, 1: 0.02928931506114055}
+        >>> import numpy as np
+        >>> from qrisp import QuantumFloat, ry, terminal_sampling
+        >>> from qrisp.block_encodings import BlockEncoding
+        >>> from qrisp.operators import X, Y, Z
+        >>>
+        >>> H = X(0) * X(1) + 0.5 * Z(0) * Z(1)
+        >>> BE = BlockEncoding.from_operator(H)
+        >>>
+        >>> def operand_prep(phi):
+        ...     qv = QuantumFloat(2)
+        ...     ry(phi, qv[0])
+        ...     return qv
+        >>>
+        >>> @terminal_sampling
+        ... def main(BE):
+        ...     qv = BE.apply_rus(operand_prep)(np.pi / 4)
+        ...     return qv
+        >>>
+        >>> res = main(BE)
+        >>> print(res)  # doctest: +SKIP
+        {3: 0.6828427278345078, 0: 0.17071065215630213, 2: 0.11715730494804945, 1: 0.02928931506114055}
+        >>> sorted(res)
+        [0.0, 1.0, 2.0, 3.0]
+        >>> np.allclose(sum(res.values()), 1.0) and res[3] > res[0] > res[2] > res[1] > 0
+        True
 
         """
         if not callable(operand_prep):
@@ -560,38 +563,38 @@ class BlockEncoding:
         --------
         **Example 1: Jasp Mode (Dynamic Execution)**
 
-        ::
-
-            import numpy as np
-            from qrisp import *
-            from qrisp.block_encodings import BlockEncoding
-            from qrisp.operators import X, Y, Z
-
-            H = X(0)*X(1) + 0.5*Z(0)*Z(1)
-            BE = BlockEncoding.from_operator(H)
-
-            def operand_prep(phi):
-                qv = QuantumFloat(2)
-                ry(phi, qv[0])
-                return qv
-
-            @jaspify(terminal_sampling=True)
-            def main(BE):
-                ev = BE.expectation_value(operand_prep, shots=10000)(np.pi / 4)
-                return ev
-
-            ev = main(BE)
-            print(ev)
-            # 0.3429
+        >>> import numpy as np
+        >>> from qrisp import QuantumFloat, jaspify, ry
+        >>> from qrisp.block_encodings import BlockEncoding
+        >>> from qrisp.operators import X, Y, Z
+        >>>
+        >>> H = X(0) * X(1) + 0.5 * Z(0) * Z(1)
+        >>> BE = BlockEncoding.from_operator(H)
+        >>>
+        >>> def operand_prep(phi):
+        ...     qv = QuantumFloat(2)
+        ...     ry(phi, qv[0])
+        ...     return qv
+        >>>
+        >>> @jaspify(terminal_sampling=True)
+        ... def main(BE):
+        ...     ev = BE.expectation_value(operand_prep, shots=10000)(np.pi / 4)
+        ...     return ev
+        >>>
+        >>> ev = main(BE)
+        >>> print(ev)  # doctest: +SKIP
+        0.3536
+        >>> bool(np.isclose(ev, np.sqrt(2) / 4, atol=0.1))
+        True
 
         **Example 2: Standard Mode (Static Execution)**
 
-        ::
-
-            # Using the same Hamiltonian and prep function from the previous example
-            ev = BE.expectation_value(operand_prep, shots=10000)(np.pi / 4)
-            print(ev)
-            # 0.3426
+        >>> # Using the same Hamiltonian and prep function from the previous example
+        >>> ev = BE.expectation_value(operand_prep, shots=10000)(np.pi / 4)
+        >>> print(ev)  # doctest: +SKIP
+        0.3536
+        >>> bool(np.isclose(ev, np.sqrt(2) / 4, atol=0.1))
+        True
 
         """
         if not callable(operand_prep):
@@ -682,40 +685,34 @@ class BlockEncoding:
         --------
         **Example 1:** Estimate the quantum resources for a block-encoded Pauli operator.
 
-        ::
-
-            from qrisp import *
-            from qrisp.block_encodings import BlockEncoding
-            from qrisp.operators import X, Z
-
-            H = X(0)*X(1) + 0.5*Z(0)*Z(1)
-            BE = BlockEncoding.from_operator(H)
-
-            res_dict = BE.resources(QuantumFloat(2))
-            print(res_dict)
-            # {'gate counts': {'x': 3, 'cz': 2, 'u3': 2, 'cx': 4, 'gphase': 2},
-            # 'depth': 12, 'qubits': 4}
+        >>> from qrisp import QuantumFloat
+        >>> from qrisp.block_encodings import BlockEncoding
+        >>> from qrisp.operators import X, Z
+        >>> H = X(0) * X(1) + 0.5 * Z(0) * Z(1)
+        >>> BE = BlockEncoding.from_operator(H)
+        >>> res_dict = BE.resources(QuantumFloat(2))
+        >>> print(res_dict)  # doctest: +SKIP
+        {'gate counts': {'gphase': 2, 'cx': 4, 'x': 3, 'u3': 2, 'cz': 2}, 'depth': 12, 'qubits': 4}
+        >>> set(res_dict) == {"gate counts", "depth", "qubits"} and res_dict["depth"] > 0 and res_dict["qubits"] <= 8
+        True
 
         **Example 2:** Estimate the quantum resources for applying the Quantum Eigenvalue Transform.
 
-        ::
-
-            from qrisp import *
-            from qrisp.algorithms.gqsp import QET
-            from qrisp.block_encodings import BlockEncoding
-            from qrisp.operators import X, Z
-
-            H = X(0)*X(1) + 0.5*Z(0)*Z(1)
-            BE = BlockEncoding.from_operator(H)
-
-            # real, fixed parity polynomial
-            p = np.array([0, 1, 0, 1])
-            BE_QET = QET(BE, p)
-
-            res_dict = BE_QET.resources(QuantumFloat(2))
-            print(res_dict)
-            # {'gate counts': {'x': 11, 'cz': 8, 'rx': 2, 'u3': 6, 'cx': 16,
-            # 'gphase': 6, 'p': 2}, 'depth': 42, 'qubits': 5}
+        >>> import numpy as np
+        >>> from qrisp import QuantumFloat
+        >>> from qrisp.algorithms.gqsp import QET
+        >>> from qrisp.block_encodings import BlockEncoding
+        >>> from qrisp.operators import X, Z
+        >>> H = X(0) * X(1) + 0.5 * Z(0) * Z(1)
+        >>> BE = BlockEncoding.from_operator(H)
+        >>> # real, fixed parity polynomial
+        >>> p = np.array([0, 1, 0, 1])
+        >>> BE_QET = QET(BE, p)
+        >>> res_dict = BE_QET.resources(QuantumFloat(2))
+        >>> print(res_dict)  # doctest: +SKIP
+        {'gate counts': {'gphase': 6, 'cx': 16, 'rx': 2, 'x': 11, 'u3': 6, 'p': 2, 'cz': 8}, 'depth': 42, 'qubits': 5}
+        >>> set(res_dict) == {"gate counts", "depth", "qubits"} and res_dict["depth"] > 0 and res_dict["qubits"] <= 10
+        True
 
         """
         if len(operands) != self.num_ops:
@@ -761,14 +758,11 @@ class BlockEncoding:
         --------
         Define a block-encoding and obtain its Hermitian conjugate.
 
-        ::
-
-            from qrisp.block_encodings import BlockEncoding
-            from qrisp.operators import X, Y, Z
-
-            H = X(0)*Y(1) + 0.5*Z(0)*X(1)
-            BE = BlockEncoding.from_operator(H)
-            BE_dg = BE.dagger()
+        >>> from qrisp.block_encodings import BlockEncoding
+        >>> from qrisp.operators import X, Y, Z
+        >>> H = X(0) * Y(1) + 0.5 * Z(0) * X(1)
+        >>> BE = BlockEncoding.from_operator(H)
+        >>> BE_dg = BE.dagger()
 
         """
 
@@ -822,14 +816,11 @@ class BlockEncoding:
         --------
         Define a block-encoding and apply the qubitization transformation.
 
-        ::
-
-            from qrisp.block_encodings import BlockEncoding
-            from qrisp.operators import X, Y, Z
-
-            H = X(0)*Y(1) + 0.5*Z(0)*X(1)
-            BE = BlockEncoding.from_operator(H)
-            BE_walk = BE.qubitization()
+        >>> from qrisp.block_encodings import BlockEncoding
+        >>> from qrisp.operators import X, Y, Z
+        >>> H = X(0) * Y(1) + 0.5 * Z(0) * X(1)
+        >>> BE = BlockEncoding.from_operator(H)
+        >>> BE_walk = BE.qubitization()
 
         """
         m = len(self._anc_templates)
@@ -961,28 +952,33 @@ class BlockEncoding:
         --------
         Define a block-encoding and apply the Chebyshev polynomial transformation.
 
-        ::
-
-            from qrisp import *
-            from qrisp.block_encodings import BlockEncoding
-            from qrisp.operators import X, Y, Z
-
-            H = X(0)*X(1) + 0.5*Z(0)*Z(1)
-            BE = BlockEncoding.from_operator(H)
-
-            # Apply Chebyshev polynomial of order 2
-            BE_cheb = BE.chebyshev(2)
-
-            def operand_prep():
-                qv = QuantumFloat(2)
-                return qv
-
-            @terminal_sampling
-            def main(BE):
-                qv = BE.apply_rus(operand_prep)()
-                return qv
-
-            main(BE_cheb)
+        >>> import numpy as np
+        >>> from qrisp import QuantumFloat, terminal_sampling
+        >>> from qrisp.block_encodings import BlockEncoding
+        >>> from qrisp.operators import X, Y, Z
+        >>>
+        >>> H = X(0) * X(1) + 0.5 * Z(0) * Z(1)
+        >>> BE = BlockEncoding.from_operator(H)
+        >>>
+        >>> # Apply Chebyshev polynomial of order 2
+        >>> BE_cheb = BE.chebyshev(2)
+        >>>
+        >>> def operand_prep():
+        ...     qv = QuantumFloat(2)
+        ...     return qv
+        >>>
+        >>> @terminal_sampling
+        ... def main(BE):
+        ...     qv = BE.apply_rus(operand_prep)()
+        ...     return qv
+        >>>
+        >>> res = main(BE_cheb)
+        >>> print(res)  # doctest: +SKIP
+        {3.0: 0.64, 0.0: 0.36}
+        >>> sorted(res)
+        [0.0, 3.0]
+        >>> np.allclose([res[0.0], res[3.0]], [0.36, 0.64])
+        True
 
         """
         if rescale:

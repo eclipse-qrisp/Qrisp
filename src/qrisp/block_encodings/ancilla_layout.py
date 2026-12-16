@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import copy
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -26,6 +27,7 @@ import jax.numpy as jnp
 
 from qrisp.block_encodings.predicates import _as_static_size
 from qrisp.core import QuantumVariable
+from qrisp.core.gate_application_functions import gphase
 from qrisp.jasp.tracing_logic import QuantumVariableTemplate
 from qrisp.qtypes import QuantumFloat
 
@@ -94,3 +96,32 @@ def _maximum_layout_size(layouts: list[_AncillaLayout] | tuple[_AncillaLayout, .
     for layout in layouts:
         maximum_size = jnp.maximum(maximum_size, layout.total_size)
     return maximum_size
+
+
+def _make_workspace_branch(
+    child_unitary: Callable[..., None],
+    layout: _AncillaLayout,
+    has_workspace: bool,
+    phase: Any = None,
+) -> Callable[..., None]:
+    """Build a ``q_switch`` branch applying ``child_unitary`` to typed views of a shared workspace.
+
+    When ``phase`` is not ``None``, a global phase ``gphase(phase, operands[0][0])`` is applied
+    after ``child_unitary``.
+    """
+    if not has_workspace:
+        if phase is None:
+            return child_unitary
+
+        def branch(*operands):
+            child_unitary(*operands)
+            gphase(phase, operands[0][0])
+
+        return branch
+
+    def branch(shared_workspace, *operands):
+        child_unitary(*layout.construct_views(shared_workspace), *operands)
+        if phase is not None:
+            gphase(phase, operands[0][0])
+
+    return branch

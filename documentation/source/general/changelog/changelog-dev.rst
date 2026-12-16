@@ -227,6 +227,44 @@ Improvements
   longer contains progress bar text
   (`PR #991 <https://github.com/eclipse-qrisp/Qrisp/pull/991>`_).
 
+- **Refactored Qiskit converter**
+  The converter behind :meth:`~qrisp.QuantumCircuit.to_qiskit` and
+  :meth:`~qrisp.QuantumCircuit.from_qiskit` was restructured into small helpers
+  in both directions.
+
+  * Qiskit ``IfElseOp``\ s convert to classically controlled Qrisp operations.
+    Loops, switches and other unsupported control flow raise
+    ``NotImplementedError`` instead of being silently approximated.
+  * Classically controlled Qrisp operations convert to Qiskit ``IfElseOp``\ s
+    for any number of control clbits and any control state.
+  * The fourth parameter ``gamma`` of Qiskit's ``CUGate`` is no longer
+    dropped, and a Qrisp ``U3Gate`` with a global phase keeps it when
+    converted to Qiskit. With one control, it is exported as a standard
+    ``CUGate``.
+  * Importing a Qiskit circuit names each bit after its register with a
+    dictionary lookup instead of searching the register, so large registers
+    import faster (0.19 s instead of 1.02 s for 4000 qubits).
+  * Controlled gates that Qiskit represents as an ``AnnotatedOperation``, such
+    as a ``U3Gate`` with symbolic parameters and two or more controls, convert
+    to controlled Qrisp operations and no longer raise an error.
+  * A symbolic global phase on a Qiskit circuit is kept instead of raising
+    an error.
+  * Qiskit's ``GlobalPhaseGate`` converts to the circuit's global phase instead
+    of raising an ``IndexError``. A circuit with a global phase but no qubits
+    raises ``NotImplementedError``. The global phase is placed at the start of
+    the Qrisp circuit, so final measurements stay last.
+  * The global phase of an uncontrolled Qrisp ``gphase`` or ``U3Gate`` is added
+    to the Qiskit circuit's ``global_phase``, so the exported circuit uses only
+    standard gates. Previously ``gphase`` lost its phase in a round trip.
+
+  (`PR #1027 <https://github.com/eclipse-qrisp/Qrisp/pull/1027>`_).
+
+* **Faster modular inversion for** ``BigInteger`` **and Jasp Montgomery arithmetic:**
+  ``bi_modinv`` and Montgomery multiplication setup are now significantly faster
+  for large integers, speeding up Jasp resource estimation such as Shor's order
+  finding
+  (`PR #1055 <https://github.com/eclipse-qrisp/Qrisp/pull/1055>`_).
+
 Other New Features
 ------------------
 
@@ -776,6 +814,9 @@ Compatibility
   new quantum adder interface that will provide a single, unified way to select
   an in-place adder
   (`PR #1028 <https://github.com/eclipse-qrisp/Qrisp/pull/1028>`_).
+  The QCLA deprecation warnings are suppressed in the test suite through a
+  ``filterwarnings`` entry in ``pyproject.toml``, so they no longer clutter
+  the CI logs.
 
 * :meth:`BlockEncoding.from_array <qrisp.block_encodings.BlockEncoding.from_array>`
   and :meth:`BlockEncoding.from_operator <qrisp.block_encodings.BlockEncoding.from_operator>`
@@ -837,6 +878,17 @@ New Tutorials/ Updated Documentation
   on using Qrisp to implement the ground state preparation algorithm
   by `Motlagh et al. <https://arxiv.org/abs/2404.05810>`_ with BlockEncodings
   (`PR #987 <https://github.com/eclipse-qrisp/Qrisp/pull/987>`_).
+
+* Added the missing ``convert_to_prx`` pass to the pass table on the
+  :doc:`Pass Management </reference/Circuit Manipulation/Pass Management/index>`
+  page. The ``visualize`` debugging helper, which does not transform the
+  circuit, is now described in a separate "Debugging" section instead of the
+  pass tables
+  (`PR #1070 <https://github.com/eclipse-qrisp/Qrisp/pull/1070>`_).
+
+* Added a light/dark theme switcher to the documentation and fixed
+  light-only colors on the front page for dark mode
+  (`PR #1003 <https://github.com/eclipse-qrisp/Qrisp/pull/1003>`_).
 
 .. Add new tutorials above this line
 
@@ -997,6 +1049,12 @@ API Changes
 Development
 -----------
 
+* The test suite no longer uses the deprecated ``RGate`` and
+  ``QuantumCircuit.r``: tests now use ``PRXGate`` and ``QuantumCircuit.prx``,
+  and only the test of the ``QuantumCircuit.r`` deprecation warning still
+  calls ``r``
+  (`PR #1104 <https://github.com/eclipse-qrisp/Qrisp/pull/1104>`_).
+
 * Removed the obsolete ``src/qrisp/examples`` directory. These standalone
   scripts were not part of the installed package and duplicated examples that
   are maintained in the documentation
@@ -1099,6 +1157,16 @@ Development
   gate now running on both pull requests and pushes to ``main``
   (`PR #836 <https://github.com/eclipse-qrisp/Qrisp/pull/836>`_).
 
+* Added a CI test workflow for macOS and Windows, in addition to the existing Linux workflow.
+  The new ``qrisp_test_cross_platform.yml`` workflow runs on Python 3.11, 3.12, and 3.13 on the latest macOS and Windows runners.
+  The workflow will run only on branch ``main``.
+  (`PR #697 <https://github.com/eclipse-qrisp/Qrisp/pull/697>`_).
+* Added ``pytest-rerunfailures`` to the unit-test workflows to retry flaky
+  ``AssertionError`` failures
+  (`PR #1083 <https://github.com/eclipse-qrisp/Qrisp/pull/1083>`_).
+* Minor fixes to the ``pytest-rerunfailures`` usage and the project
+  classifiers
+  (`PR #1086 <https://github.com/eclipse-qrisp/Qrisp/pull/1086>`_).
 * Added a ``docs build`` workflow that builds the Sphinx documentation on pull
   requests and treats any warning as an error. Building it fresh surfaced and
   fixed several issues: numpydoc-unknown docstring sections (``Properties``,
@@ -1125,6 +1193,11 @@ Development
   on pull requests. Further packages are added as their examples are fixed
   (`PR #991 <https://github.com/eclipse-qrisp/Qrisp/pull/991>`_).
 
+* Added a weekly link check workflow that runs Sphinx's ``linkcheck`` builder
+  over the documentation, so broken links are reported regularly instead of
+  only when someone happens to build the docs
+  (`PR #998 <https://github.com/eclipse-qrisp/Qrisp/pull/998>`_).
+
 * Updated the ``pyproject.toml`` license metadata to the
   `PEP 639 <https://peps.python.org/pep-0639/>`_ SPDX format and removed the
   deprecated license classifier
@@ -1133,6 +1206,15 @@ Development
 
 * Added ``AGENTS.md`` to ``.gitignore`` so that developers can keep their own
   agent conventions locally without committing them.
+
+* Extended the doctest workflow to ``qrisp.block_encodings`` and converted its
+  docstring examples to be doctest-compatible
+  (`PR #1101 <https://github.com/eclipse-qrisp/Qrisp/pull/1101>`_).
+
+* Extended the doctest workflow to ``qrisp.alg_primitives`` (excluding
+  ``arithmetic``, ``logic_synthesis``, and ``mcx_algs``) and converted its
+  docstring examples to be doctest-compatible
+  (`PR #1102 <https://github.com/eclipse-qrisp/Qrisp/pull/1102>`_).
 
 Dependency Upgrades
 -------------------
@@ -1192,3 +1274,4 @@ First Time Contributors 🎉
 * `micpap25 <https://github.com/micpap25>`_
 * `JiriGuthJarkovsky <https://github.com/JiriGuthJarkovsky>`_
 * `Joswin-10 <https://github.com/Joswin-10>`_
+* `Mittalnew <https://github.com/Mittalnew>`_
