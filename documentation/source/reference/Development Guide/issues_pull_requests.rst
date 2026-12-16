@@ -77,8 +77,10 @@ These are the most frequent issues in early contributions. Being aware of them
 upfront makes the review process smoother for everyone.
 
 **Unintended breaking changes**
-  Changes to public APIs require explicit discussion with maintainers. If a
-  breaking change is necessary, document it clearly in the PR description.
+  Changes to public APIs require explicit discussion with maintainers. Where
+  possible, deprecate the old API instead of breaking it outright; see
+  :ref:`DevGuideDeprecation`. If a breaking change is necessary, document it
+  clearly in the PR description.
 
 **Overly large pull requests**
   Large PRs are difficult to review and often delay integration. Keep PRs
