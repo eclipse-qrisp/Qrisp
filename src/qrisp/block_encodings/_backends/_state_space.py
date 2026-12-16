@@ -14,7 +14,7 @@
 # * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
 # ********************************************************************************
 
-"""Builds a BlockEncoding from a state-space quantum transducer realization."""
+"""Private state-space quantum transducer backend for :class:`BlockEncoding`."""
 
 from __future__ import annotations
 
@@ -42,6 +42,16 @@ _ZERO_TOL = 1e-12
 def _eye_encoding(cls: type[BlockEncoding], num_ops: int) -> BlockEncoding:
     """Return an ancilla-free identity BlockEncoding on ``num_ops`` operands."""
     return cls(1.0, [], lambda *operands: None, num_ops=num_ops, is_hermitian=True)
+
+
+def _encode_routing_matrix(cls: type[BlockEncoding], A_pad: np.ndarray) -> BlockEncoding:
+    """Encode the padded routing matrix ``A_pad`` as a 1-operand BlockEncoding.
+
+    Centralized hook so alternative matrix encodings (e.g., FABLE/S-FABLE,
+    dictionary-based block encodings, or Halmos/SVD dilation) can be plugged in
+    without changing the state-space lowering logic.
+    """
+    return build_from_array(cls, A_pad)
 
 
 def _nilpotency_degree(A: np.ndarray, tol: float = _ZERO_TOL) -> int | None:
@@ -110,6 +120,27 @@ def _build_select_encoding(
 ) -> BlockEncoding:
     """Build a BlockEncoding of ``Delta(X_tilde) = bigoplus_j (X_j / alpha_j)`` on ``(coord, *sys)``."""
     sys_num_ops = block_encodings[0].num_ops
+
+    # Fast path when every port shares the exact same BlockEncoding (e.g. univariate rational functions):
+    # I_coord (x) X_tilde acts identically on the active port subspace because A_pad, B_pad, C_pad are zero
+    # on padded indices, avoiding q_switch control overhead completely.
+    if all(be is block_encodings[0] for be in block_encodings):
+        be = block_encodings[0]
+        num_ancs = be.num_ancs
+        child_unitary = be.unitary
+
+        @qache
+        def unitary(*args):
+            child_unitary(*args[:num_ancs], *args[num_ancs + 1 :])
+
+        return cls(
+            1.0,
+            be._anc_templates,
+            unitary,
+            num_ops=1 + sys_num_ops,
+            is_hermitian=be.is_hermitian,
+        )
+
     layouts = tuple(_AncillaLayout.from_templates(be._anc_templates) for be in block_encodings)
     workspace_size = _maximum_layout_size(layouts)
     has_workspace = _as_static_size(workspace_size) != 0
@@ -212,7 +243,7 @@ def _validate_transducer_inputs(  # noqa: PLR0913, PLR0917
     block_encodings: Sequence[BlockEncoding],
     method: str,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, float | complex, tuple[BlockEncoding, ...]]:
-    """Validate shapes, types, and method for ``build_from_transducer``."""
+    """Validate shapes, types, and method for ``build_state_space_transducer``."""
     if method not in ("auto", "qsvt", "unroll"):
         raise ValueError(f"Unknown transducer method: {method!r}. Expected 'auto', 'qsvt', or 'unroll'.")
 
@@ -305,14 +336,14 @@ def _build_multiport_transducer(  # noqa: PLR0913
         if nilp_deg == 0:
             inner_be = delta_be
         else:
-            be_A = _lift_coord_encoding(cls, build_from_array(cls, A_pad), sys_num_ops)
+            be_A = _lift_coord_encoding(cls, _encode_routing_matrix(cls, A_pad), sys_num_ops)
             K = be_A @ delta_be
             series = I_full
             for _ in range(nilp_deg):
                 series = I_full + K @ series
             inner_be = delta_be @ series
     else:
-        be_A = _lift_coord_encoding(cls, build_from_array(cls, A_pad), sys_num_ops)
+        be_A = _lift_coord_encoding(cls, _encode_routing_matrix(cls, A_pad), sys_num_ops)
         L = I_full - (be_A @ delta_be)
         kappa_L = float(L.alpha) * _resolve_inv_bound(A_tilde, kappa)
         norm_bc = float(np.linalg.norm(B_arr) * np.linalg.norm(C_tilde))
@@ -322,7 +353,7 @@ def _build_multiport_transducer(  # noqa: PLR0913
     return _project_coord(cls, inner_be, B_pad, C_pad, n_coord)
 
 
-def build_from_transducer(  # noqa: PLR0913, PLR0917
+def build_state_space_transducer(  # noqa: PLR0913, PLR0917
     cls: type[BlockEncoding],
     A: npt.ArrayLike,
     B: npt.ArrayLike,
@@ -349,7 +380,7 @@ def build_from_transducer(  # noqa: PLR0913, PLR0917
     Parameters
     ----------
     cls : type[BlockEncoding]
-        The class on which this constructor is invoked.
+        The BlockEncoding class to construct.
     A : ArrayLike
         Feedback routing matrix of shape ``(m, m)``.
     B : ArrayLike

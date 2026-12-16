@@ -1,0 +1,154 @@
+# ********************************************************************************
+# * Copyright (c) 2026 the Qrisp authors
+# *
+# * This program and the accompanying materials are made available under the
+# * terms of the Eclipse Public License 2.0 which is available at
+# * http://www.eclipse.org/legal/epl-2.0.
+# *
+# * This Source Code may also be made available under the following Secondary
+# * Licenses when the conditions for such availability set forth in the Eclipse
+# * Public License, v. 2.0 are satisfied: GNU General Public License, version 2
+# * with the GNU Classpath Exception which is
+# * available at https://www.gnu.org/software/classpath/license.html.
+# *
+# * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
+# ********************************************************************************
+
+"""Tests for BlockEncoding.rational."""
+
+import numpy as np
+import pytest
+from _helpers import compare_distributions, sample_postselected
+
+from qrisp import QuantumFloat, QuantumVariable, h, make_jaspr
+from qrisp.block_encodings import BlockEncoding
+from qrisp.jasp import count_ops
+from qrisp.operators import X, Z
+
+
+def _expected_distribution_from_matrix(M, psi):
+    """Return normalized computational-basis outcome probabilities for M @ psi."""
+    out = M @ psi
+    probs = np.abs(out) ** 2
+    probs = probs / np.sum(probs)
+    return {k: float(probs[k]) for k in range(len(probs))}
+
+
+def _eval_matrix_rational(M, p, q):
+    """Evaluate p(M) @ q(M)^{-1} classically."""
+    n = M.shape[0]
+    P = sum(c * np.linalg.matrix_power(M, k) for k, c in enumerate(p))
+    Q = sum(c * np.linalg.matrix_power(M, k) for k, c in enumerate(q))
+    if not isinstance(P, np.ndarray):
+        P = P * np.eye(n)
+    if not isinstance(Q, np.ndarray):
+        Q = Q * np.eye(n)
+    return P @ np.linalg.inv(Q)
+
+
+def test_rational_validation():
+    """rational rejects empty, non-1D, or zero-constant-term denominator polynomials."""
+    be = BlockEncoding.from_operator(X(0))
+
+    with pytest.raises(ValueError, match="non-empty 1-D"):
+        be.rational([], [1.0])
+    with pytest.raises(ValueError, match="non-empty 1-D"):
+        be.rational([1.0], [])
+    with pytest.raises(ValueError, match="non-empty 1-D"):
+        be.rational([[1.0]], [1.0])
+    with pytest.raises(ValueError, match="nonzero constant term"):
+        be.rational([1.0, 2.0], [0.0, 1.0])
+    with pytest.raises(ValueError, match="nonzero constant term"):
+        be.rational([1.0], [0.0])
+
+
+def test_rational_constant_and_polynomial_unroll():
+    """Constant and polynomial denominators evaluate exactly without QSVT inversion."""
+    H = X(0) + 0.4 * Z(0)
+    BE_H = BlockEncoding.from_operator(H)
+    M = H.to_array()
+    psi = np.array([1.0, 0.0])
+
+    # Constant rational: 3 / 2 * I
+    BE_const = BE_H.rational([3.0], [2.0])
+    res_const = sample_postselected(BE_const, lambda: QuantumVariable(1))
+    compare_distributions(res_const, _expected_distribution_from_matrix(1.5 * np.eye(2), psi), 1, atol=1e-6)
+
+    # Pure polynomial (constant denominator q = [2.0]): (1 + 0.5 H + 0.25 H^2) / 2
+    p = [1.0, 0.5, 0.25]
+    q = [2.0]
+    BE_poly = BE_H.rational(p, q)
+    res_poly = sample_postselected(BE_poly, lambda: QuantumVariable(1))
+    compare_distributions(
+        res_poly, _expected_distribution_from_matrix(_eval_matrix_rational(M, p, q), psi), 1, atol=1e-6
+    )
+
+
+def test_rational_cayley_transform():
+    """Degree-1 rational implements the Cayley transform (I + i t H)(I - i t H)^{-1} via scalar fast path."""
+    H = X(0) + 0.5 * Z(0)
+    BE_H = BlockEncoding.from_operator(H)
+    t = 0.4
+
+    BE_cayley = BE_H.rational([1.0, 1j * t], [1.0, -1j * t], eps=1e-2, kappa=1.0)
+    M_cayley = _eval_matrix_rational(H.to_array(), [1.0, 1j * t], [1.0, -1j * t])
+
+    def prep():
+        qv = QuantumVariable(1)
+        h(qv[0])
+        return qv
+
+    psi = np.array([1.0, 1.0]) / np.sqrt(2)
+    res = sample_postselected(BE_cayley, prep)
+    compare_distributions(res, _expected_distribution_from_matrix(M_cayley, psi), 1, atol=2e-2)
+
+
+def test_rational_pade_approximant():
+    """Degree-2 [2/2] Padé approximant of exp(t H) evaluates accurately with automatic kappa inference."""
+    H = 0.5 * X(0) + 0.3 * Z(0)
+    BE_H = BlockEncoding.from_operator(H)
+    t = 0.4
+
+    # [2/2] Padé approximant of exp(t x): (1 + (t/2) x + (t^2/12) x^2) / (1 - (t/2) x + (t^2/12) x^2)
+    p = [1.0, 0.5 * t, (t**2) / 12.0]
+    q = [1.0, -0.5 * t, (t**2) / 12.0]
+
+    BE_pade = BE_H.rational(p, q, eps=1e-2)
+    M_pade = _eval_matrix_rational(H.to_array(), p, q)
+
+    psi = np.array([1.0, 0.0])
+    res = sample_postselected(BE_pade, lambda: QuantumVariable(1))
+    compare_distributions(res, _expected_distribution_from_matrix(M_pade, psi), 1, atol=2e-2)
+
+
+def test_rational_non_hermitian():
+    """rational works on general non-Hermitian BlockEncodings."""
+    A = np.array([[0.2, 0.6], [-0.3, 0.4]], dtype=complex)
+    BE_A = BlockEncoding.from_array(A)
+
+    p = [1.0, 0.5]
+    q = [1.0, -0.25]
+    BE_rat = BE_A.rational(p, q, eps=1e-2)
+    M_target = _eval_matrix_rational(A, p, q)
+
+    psi = np.array([1.0, 0.0])
+    res = sample_postselected(BE_rat, lambda: QuantumVariable(1))
+    compare_distributions(res, _expected_distribution_from_matrix(M_target, psi), 1, atol=2e-2)
+
+
+def test_rational_jasp_tracing_and_count_ops():
+    """BlockEncoding.rational traces cleanly with make_jaspr and supports count_ops resource estimation."""
+    H = X(0) + 0.5 * Z(0)
+    BE_H = BlockEncoding.from_operator(H)
+    BE_rat = BE_H.rational([1.0, 0.2j], [1.0, -0.2j], eps=1e-2, kappa=1.0)
+
+    def circuit():
+        operand = QuantumFloat(1)
+        BE_rat.apply(operand)
+        return operand
+
+    jaspr = make_jaspr(circuit)()
+    assert jaspr is not None
+
+    ops = count_ops(meas_behavior="0")(circuit)()
+    assert ops

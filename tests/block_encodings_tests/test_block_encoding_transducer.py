@@ -14,7 +14,7 @@
 # * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
 # ********************************************************************************
 
-"""Tests for BlockEncoding.from_transducer."""
+"""Tests for the private state-space transducer backend."""
 
 import numpy as np
 import pytest
@@ -22,6 +22,7 @@ from _helpers import compare_distributions, sample_postselected
 
 from qrisp import QuantumFloat, QuantumVariable, h, make_jaspr, x
 from qrisp.block_encodings import BlockEncoding
+from qrisp.block_encodings._backends._state_space import build_state_space_transducer
 from qrisp.jasp import count_ops, qache
 from qrisp.operators import X, Y, Z
 
@@ -34,25 +35,30 @@ def _expected_distribution_from_matrix(M, psi):
     return {k: float(probs[k]) for k in range(len(probs))}
 
 
-def test_from_transducer_validation():
-    """from_transducer rejects invalid shapes, types, methods, and missing kappa."""
+def test_state_space_backend_is_private():
+    """State-space transducer backend is not exposed on the public BlockEncoding API."""
+    assert not hasattr(BlockEncoding, "from_transducer")
+
+
+def test_state_space_validation():
+    """build_state_space_transducer rejects invalid shapes, types, methods, and missing kappa."""
     be = BlockEncoding.from_operator(X(0))
     be2 = BlockEncoding(1, [], lambda a, b: None, num_ops=2)
 
     with pytest.raises(ValueError, match="Unknown transducer method"):
-        BlockEncoding.from_transducer([[0]], [1], [1], 0, [be], method="bad")
+        build_state_space_transducer(BlockEncoding, [[0]], [1], [1], 0, [be], method="bad")
     with pytest.raises(ValueError, match="At least one block encoding"):
-        BlockEncoding.from_transducer(np.zeros((0, 0)), [], [], 0, [])
+        build_state_space_transducer(BlockEncoding, np.zeros((0, 0)), [], [], 0, [])
     with pytest.raises(TypeError, match="BlockEncoding"):
-        BlockEncoding.from_transducer([[0]], [1], [1], 0, ["not_a_be"])
+        build_state_space_transducer(BlockEncoding, [[0]], [1], [1], 0, ["not_a_be"])
     with pytest.raises(ValueError, match="same number of operands"):
-        BlockEncoding.from_transducer(np.zeros((2, 2)), [1, 1], [1, 1], 0, [be, be2])
+        build_state_space_transducer(BlockEncoding, np.zeros((2, 2)), [1, 1], [1, 1], 0, [be, be2])
     with pytest.raises(ValueError, match="shape"):
-        BlockEncoding.from_transducer(np.zeros((2, 2)), [1], [1], 0, [be])
+        build_state_space_transducer(BlockEncoding, np.zeros((2, 2)), [1], [1], 0, [be])
     with pytest.raises(ValueError, match="nilpotent"):
-        BlockEncoding.from_transducer([[0.5]], [1], [1], 0, [be], method="unroll")
+        build_state_space_transducer(BlockEncoding, [[0.5]], [1], [1], 0, [be], method="unroll")
     with pytest.raises(ValueError, match="kappa"):
-        BlockEncoding.from_transducer([[1.5]], [1], [1], 0, [be], method="qsvt")
+        build_state_space_transducer(BlockEncoding, [[1.5]], [1], [1], 0, [be], method="qsvt")
 
 
 def test_transducer_unroll_multivariate_polynomial():
@@ -76,7 +82,7 @@ def test_transducer_unroll_multivariate_polynomial():
     C = np.array([1.0, 0.0, 0.0, 1.0])
     D = 0.25
 
-    BE_t = BlockEncoding.from_transducer(A, B, C, D, [BE0, BE1, BE0, BE1], method="unroll")
+    BE_t = build_state_space_transducer(BlockEncoding, A, B, C, D, [BE0, BE1, BE0, BE1], method="unroll")
 
     M0 = H0.to_array()
     M1 = H1.to_array()
@@ -102,7 +108,7 @@ def test_transducer_unroll_non_power_of_two_ports():
     C = np.array([1, 0, 1], dtype=float)
     D = 0.5
 
-    BE_t = BlockEncoding.from_transducer(A, B, C, D, [BE0, BE1, BE2])
+    BE_t = build_state_space_transducer(BlockEncoding, A, B, C, D, [BE0, BE1, BE2])
     M_target = D * np.eye(2) + H0.to_array() @ H1.to_array() + H2.to_array()
     psi = np.array([1.0, 0.0])
 
@@ -116,7 +122,8 @@ def test_cayley_transducer():
     BE_H = BlockEncoding.from_operator(H)
     t = 0.4
 
-    BE_cayley = BlockEncoding.from_transducer(
+    BE_cayley = build_state_space_transducer(
+        BlockEncoding,
         A=np.array([[1j * t]]),
         B=np.array([np.sqrt(2) * 1j * t]),
         C=np.array([np.sqrt(2)]),
@@ -152,7 +159,7 @@ def test_transducer_qsvt_multivariate_rational():
     C = np.array([0.8, -0.4])
     D = 0.3
 
-    BE_t = BlockEncoding.from_transducer(A, B, C, D, [BE0, BE1], eps=1e-2)
+    BE_t = build_state_space_transducer(BlockEncoding, A, B, C, D, [BE0, BE1], eps=1e-2)
 
     M0 = H0.to_array()
     M1 = H1.to_array()
@@ -178,7 +185,9 @@ def test_transducer_shared_child_traced_once_and_counts_ops():
 
     shared = BlockEncoding(1, [], counted)
     A = np.array([[0.0, 1.0], [0.0, 0.0]])
-    BE_t = BlockEncoding.from_transducer(A, [0.0, 1.0], [1.0, 0.0], 0.0, [shared, shared], method="unroll")
+    BE_t = build_state_space_transducer(
+        BlockEncoding, A, [0.0, 1.0], [1.0, 0.0], 0.0, [shared, shared], method="unroll"
+    )
 
     def circuit():
         operand = QuantumFloat(2)
