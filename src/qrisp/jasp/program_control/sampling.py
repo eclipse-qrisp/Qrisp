@@ -106,118 +106,87 @@ def sample(sampling_kernel=None, shots=0, post_processor=None):
 
         \ket{\psi} = \frac{1}{\sqrt{2}} \left(\ket{0}\ket{0}\ket{\text{True}} + \ket{k}\ket{k}\ket{\text{True}})\right)
 
-    ::
-
-        from qrisp import *
-        from qrisp.jasp import *
-
-
-        def sampling_kernel(k):
-            a = QuantumFloat(4)
-            b = QuantumFloat(4)
-
-            qbl = QuantumBool()
-            h(qbl)
-
-            with control(qbl[0]):
-                a[:] = k
-
-            cx(a, b)
-
-            return a, b
+    >>> import numpy as np
+    >>> from qrisp import QuantumArray, QuantumBool, QuantumFloat, control, cx, h, measure
+    >>> from qrisp.jasp import jaspify, sample
+    >>>
+    >>> def sampling_kernel(k):
+    ...     a = QuantumFloat(4)
+    ...     b = QuantumFloat(4)
+    ...
+    ...     qbl = QuantumBool()
+    ...     h(qbl)
+    ...
+    ...     with control(qbl[0]):
+    ...         a[:] = k
+    ...
+    ...     cx(a, b)
+    ...     return a, b
 
     And subsequently sample from the QuantumFloats:
 
-    ::
-
-        @jaspify
-        def main(k):
-
-            sampling_function = sample(sampling_kernel,
-                                       shots = 10)
-
-            return sampling_function(k)
-
-        print(main(3))
-
-        # Yields e.g. (a tuple of two 1D arrays)
-        # (Array([3., 0., 0., 3., 0., 0., 3., 3., 0., 0.], dtype=float64),
-        #  Array([3., 0., 0., 3., 0., 0., 3., 3., 0., 0.], dtype=float64))
-        #
-        # Both arrays agree entry by entry: every shot gives either 0 or 3
-        # with 50% probability each. The exact order of the entries is random
-        # and varies between runs.
+    >>> @jaspify
+    ... def main(k):
+    ...     sampling_function = sample(sampling_kernel, shots=10)
+    ...     return sampling_function(k)
+    >>>
+    >>> a_res, b_res = main(3)
+    >>> a_res.shape == (10,) and bool(np.all(a_res == b_res)) and set(map(float, a_res)) <= {0.0, 3.0}
+    True
 
     To demonstrate the post processing feature, we write a simple post
     processing function:
 
-    ::
-
-        def post_processor(x, y):
-            return 2*x + y//2
-
-        @jaspify
-        def main(k):
-
-            sampling_function = sample(sampling_kernel,
-                                       shots = 10,
-                                       post_processor = post_processor)
-
-            return sampling_function(k)
-
-        print(main(4))
-        # Yields e.g.
-        # [10. 10.  0.  0.  0.  0.  0.  0. 10. 10.]
-        #
-        # Each entry is either 0 or 10 with 50% probability each. The exact
-        # order of entries is random and varies between runs.
+    >>> def post_processor(x, y):
+    ...     return 2 * x + y // 2
+    >>>
+    >>> @jaspify
+    ... def main(k):
+    ...     sampling_function = sample(
+    ...         sampling_kernel, shots=10, post_processor=post_processor
+    ...     )
+    ...     return sampling_function(k)
+    >>>
+    >>> res = main(4)
+    >>> res.shape == (10,) and set(map(float, res)) <= {0.0, 10.0}
+    True
 
     **Sampling kernels returning QuantumArrays**
 
     A :ref:`QuantumArray` is measured element-wise.  Each sample is an array
     of the QuantumArray's shape, and a post-processor receives it as such:
 
-    ::
-
-        def array_kernel():
-            qa = QuantumArray(QuantumFloat(2), shape=(2,))
-            h(qa)
-            return qa
-
-        @jaspify
-        def main():
-            return sample(array_kernel, shots=5)()
-
-        print(main())
-        # Yields e.g. (an array of shape (5, 2))
-        # [[1. 3.]
-        #  [0. 2.]
-        #  [3. 3.]
-        #  [2. 0.]
-        #  [1. 1.]]
+    >>> def array_kernel():
+    ...     qa = QuantumArray(QuantumFloat(2), shape=(2,))
+    ...     h(qa)
+    ...     return qa
+    >>>
+    >>> @jaspify
+    ... def main():
+    ...     return sample(array_kernel, shots=5)()
+    >>>
+    >>> main().shape
+    (5, 2)
 
     **Sampling kernels returning classical values**
 
     A sampling kernel may also return classical values from mid-circuit
     measurements alongside (or instead of) quantum variables:
 
-    ::
-
-        def mixed_kernel():
-            qf = QuantumFloat(4)
-            h(qf[0])
-            h(qf[1])
-            mes = measure(qf[1])      # classical measurement result
-            return qf, mes            # mixed: quantum + classical
-
-        @jaspify
-        def main():
-            return sample(mixed_kernel, shots=20)()
-
-        print(main())
-        # Yields e.g. (a tuple of two 1D arrays):
-        # (Array([2., 3., 1., ...], dtype=float64),
-        #  Array([ True,  True, False, ...], dtype=bool))
+    >>> def mixed_kernel():
+    ...     qf = QuantumFloat(4)
+    ...     h(qf[0])
+    ...     h(qf[1])
+    ...     mes = measure(qf[1])  # classical measurement result
+    ...     return qf, mes  # mixed: quantum + classical
+    >>>
+    >>> @jaspify
+    ... def main():
+    ...     return sample(mixed_kernel, shots=20)()
+    >>>
+    >>> qf_res, mes_res = main()
+    >>> (qf_res.shape, mes_res.shape, mes_res.dtype)
+    ((20,), (20,), dtype('bool'))
 
     .. note::
 

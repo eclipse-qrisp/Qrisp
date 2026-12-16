@@ -69,23 +69,19 @@ class Jaspr(ClosedJaxpr):
     calling the ``make_jaspr`` function, which has similar semantics as
     `jax.make_jaxpr <https://jax.readthedocs.io/en/latest/_autosummary/jax.make_jaxpr.html>`_.
 
-    ::
-
-        from qrisp import *
-        from qrisp.jasp import make_jaspr
-
-        def test_fun(i):
-
-            qv = QuantumFloat(i, -1)
-            x(qv[0])
-            cx(qv[0], qv[i-1])
-            meas_res = measure(qv)
-            meas_res += 1
-            return meas_res
-
-
-        jaspr = make_jaspr(test_fun)(4)
-        print(jaspr)
+    >>> from qrisp import QuantumFloat, cx, measure, x
+    >>> from qrisp.jasp import make_jaspr
+    >>>
+    >>> def test_fun(i):
+    ...     qv = QuantumFloat(i, -1)
+    ...     x(qv[0])
+    ...     cx(qv[0], qv[i - 1])
+    ...     meas_res = measure(qv)
+    ...     meas_res += 1
+    ...     return meas_res
+    >>>
+    >>> jaspr = make_jaspr(test_fun)(4)
+    >>> print(jaspr)  # doctest: +SKIP
 
     This will give you the following output:
 
@@ -260,29 +256,27 @@ class Jaspr(ClosedJaxpr):
         --------
         We create a simple script and inspect the daggered version:
 
-        ::
-
-            from qrisp import *
-            from qrisp.jasp import make_jaspr
-
-            def example_function(i):
-
-                qv = QuantumVariable(i)
-                cx(qv[0], qv[1])
-                t(qv[1])
-                return qv
-
-            jaspr = make_jaspr(example_function)(2)
-
-            print(jaspr.inverse())
-            # Yields
-            # { lambda ; a:i64[] b:QuantumState. let
-            #     c:QubitArray d:QuantumState = jasp.create_qubits a b
-            #     e:Qubit = jasp.get_qubit c 0:i64[]
-            #     f:Qubit = jasp.get_qubit c 1:i64[]
-            #     g:QuantumState = jasp.quantum_gate[gate=t_dg] f d
-            #     h:QuantumState = jasp.quantum_gate[gate=cx] e f g
-            #   in (c, h) }
+        >>> from qrisp import QuantumVariable, cx, t
+        >>> from qrisp.jasp import make_jaspr
+        >>>
+        >>> def example_function(i):
+        ...     qv = QuantumVariable(i)
+        ...     cx(qv[0], qv[1])
+        ...     t(qv[1])
+        ...     return qv
+        >>>
+        >>> jaspr = make_jaspr(example_function)(2)
+        >>> inv_jaspr = jaspr.inverse()
+        >>> print(inv_jaspr)  # doctest: +SKIP
+        { lambda ; a:i64[] b:QuantumState. let
+            c:QubitArray d:QuantumState = jasp.create_qubits a b
+            e:Qubit = jasp.get_qubit c 0:i64[]
+            f:Qubit = jasp.get_qubit c 1:i64[]
+            g:QuantumState = jasp.quantum_gate[gate=t_dg] f d
+            h:QuantumState = jasp.quantum_gate[gate=cx] e f g
+          in (c, h) }
+        >>> "t_dg" in str(inv_jaspr)
+        True
 
         """
         return invert_jaspr(self)
@@ -309,34 +303,23 @@ class Jaspr(ClosedJaxpr):
         --------
         We create a simple script and inspect the controlled version:
 
-        ::
-
-            from qrisp import *
-            from qrisp.jasp import make_jaspr
-
-            def example_function(i):
-
-                qv = QuantumVariable(i)
-                cx(qv[0], qv[1])
-                t(qv[1])
-                return qv
-
-            jaspr = make_jaspr(example_function)(2)
-
-            print(jaspr.control(2))
-            # Yields
-            # { lambda ; a:Qubit b:Qubit c:i64[] d:QuantumState. let
-            #     e:QubitArray f:QuantumState = jasp.create_qubits 1:i64[] d
-            #     g:Qubit = jasp.get_qubit e 0:i64[]
-            #     h:QuantumState = jasp.quantum_gate[gate=2cx] a b g f
-            #     i:QubitArray j:QuantumState = jasp.create_qubits c h
-            #     k:Qubit = jasp.get_qubit i 0:i64[]
-            #     l:Qubit = jasp.get_qubit i 1:i64[]
-            #     m:QuantumState = jasp.quantum_gate[gate=ccx] g k l j
-            #     n:QuantumState = jasp.quantum_gate[gate=ct] g l m
-            #     o:QuantumState = jasp.quantum_gate[gate=2cx] a b g n
-            #     p:QuantumState = jasp.delete_qubits e o
-            #   in (i, p) }
+        >>> from qrisp import QuantumVariable, cx, t
+        >>> from qrisp.jasp import make_jaspr
+        >>>
+        >>> def example_function(i):
+        ...     qv = QuantumVariable(i)
+        ...     cx(qv[0], qv[1])
+        ...     t(qv[1])
+        ...     return qv
+        >>>
+        >>> jaspr = make_jaspr(example_function)(2)
+        >>> ctrl_jaspr = jaspr.control(2)
+        >>> print(ctrl_jaspr)  # doctest: +SKIP
+        { lambda ; a:Qubit b:Qubit c:i64[] d:QuantumState. let
+            ...
+          in (i, p) }
+        >>> len(ctrl_jaspr.invars) == len(jaspr.invars) + 2
+        True
 
         We see that the control qubits are part of the function signature
         (``a`` and ``b``).
@@ -386,51 +369,43 @@ class Jaspr(ClosedJaxpr):
         --------
         We create a simple script and inspect the QuantumCircuit:
 
-        ::
-
-            from qrisp import *
-            from qrisp.jasp import make_jaspr
-
-            def example_function(i):
-
-                qv = QuantumVariable(i)
-                cx(qv[0], qv[1])
-                t(qv[1])
-                return qv
-
-            jaspr = make_jaspr(example_function)(2)
-
-            qb_list, qc = jaspr.to_qc(2)
-            print(qc)
-            # Yields
-            # qb_0: ──■───────
-            #        ┌─┴─┐┌───┐
-            # qb_1: ┤ X ├┤ T ├
-            #        └───┘└───┘
+        >>> from qrisp import QuantumFloat, QuantumVariable, cx, measure, t
+        >>> from qrisp.jasp import make_jaspr
+        >>>
+        >>> def example_function(i):
+        ...     qv = QuantumVariable(i)
+        ...     cx(qv[0], qv[1])
+        ...     t(qv[1])
+        ...     return qv
+        >>>
+        >>> jaspr = make_jaspr(example_function)(2)
+        >>> qb_list, qc = jaspr.to_qc(2)
+        >>> print(qc)  # doctest: +SKIP
+        qb_0: ──■───────
+               ┌─┴─┐┌───┐
+        qb_1: ┤ X ├┤ T ├
+               └───┘└───┘
+        >>> qc.num_qubits()
+        2
 
         To demonstrate the behavior under measurement post-processing, we build
         a similar script:
 
-        ::
-
-            from qrisp import ProcessedMeasurement
-
-            def example_function(i):
-
-                qf = QuantumFloat(i)
-                cx(qf[0], qf[1])
-                t(qf[1])
-
-                meas_res = measure(qf)
-                # Perform classical post processing
-                meas_res *= 2
-                return meas_res
-
-            jaspr = make_jaspr(example_function)(2)
-
-            meas_res, qc = jaspr.to_qc(2)
-            print(isinstance(meas_res, ProcessedMeasurement))
-            # True
+        >>> from qrisp import ProcessedMeasurement
+        >>>
+        >>> def example_function(i):
+        ...     qf = QuantumFloat(i)
+        ...     cx(qf[0], qf[1])
+        ...     t(qf[1])
+        ...     meas_res = measure(qf)
+        ...     # Perform classical post processing
+        ...     meas_res *= 2
+        ...     return meas_res
+        >>>
+        >>> jaspr = make_jaspr(example_function)(2)
+        >>> meas_res, qc = jaspr.to_qc(2)
+        >>> isinstance(meas_res, ProcessedMeasurement)
+        True
 
         """
         from qrisp.jasp.interpreter_tools.interpreters import jaspr_to_qc
@@ -468,45 +443,37 @@ class Jaspr(ClosedJaxpr):
         --------
         We create a Jaspr that performs post-processing on measurement results:
 
-        ::
-
-            from qrisp import *
-            import jax.numpy as jnp
-
-            @make_jaspr
-            def example_function(i):
-                qv = QuantumFloat(5)
-                # First measurement
-                meas_1 = measure(qv[i])
-                h(qv[1])
-                # Second measurement
-                meas_2 = measure(qv[1])
-                # Classical post-processing
-                return meas_1 + 2, meas_2
-
-            jaspr = example_function(1)
-
-            # Extract the quantum circuit
-            a, b, qc = jaspr.to_qc(1)
-
-            # Extract the post-processing function with the SAME arguments
-            post_proc = jaspr.extract_post_processing(1)
-
-            # Execute qc on a backend to get measurement results
-            results = qc.run()
-
-            # Apply post-processing to each result
-            for bitstring, count in results.items():
-                processed = post_proc(bitstring)
-                print(f"{bitstring} -> {processed}")
-
-            # Yields:
-            # 00 -> (Array(2, dtype=int64), Array(False, dtype=bool))
-            # 01 -> (Array(2, dtype=int64), Array(True, dtype=bool))
-
-            # Can also use with array input (useful for JAX jitting):
-            meas_array = jnp.array([False, True])
-            processed = post_proc(meas_array)
+        >>> import jax.numpy as jnp
+        >>> from qrisp import QuantumFloat, h, measure
+        >>> from qrisp.jasp import make_jaspr
+        >>>
+        >>> @make_jaspr
+        ... def example_function(i):
+        ...     qv = QuantumFloat(5)
+        ...     meas_1 = measure(qv[i])
+        ...     h(qv[1])
+        ...     meas_2 = measure(qv[1])
+        ...     return meas_1 + 2, meas_2
+        >>>
+        >>> jaspr = example_function(1)
+        >>>
+        >>> # Extract the quantum circuit and post-processing function with the SAME arguments
+        >>> a, b, qc = jaspr.to_qc(1)
+        >>> post_proc = jaspr.extract_post_processing(1)
+        >>>
+        >>> # Execute qc on a backend to get measurement results
+        >>> results = qc.run()
+        >>> sorted(results)
+        ['00', '01']
+        >>> (int(post_proc("00")[0]), bool(post_proc("00")[1]))
+        (2, False)
+        >>> (int(post_proc("01")[0]), bool(post_proc("01")[1]))
+        (2, True)
+        >>>
+        >>> # Can also use with array input (useful for JAX jitting):
+        >>> meas_array = jnp.array([False, True])
+        >>> (int(post_proc(meas_array)[0]), bool(post_proc(meas_array)[1]))
+        (2, True)
 
         Note that the static arguments (in this case `1`) must be the same as those
         used for circuit extraction, since they affect the structure of both the
@@ -534,20 +501,20 @@ class Jaspr(ClosedJaxpr):
         Create a Jaspr with ``flatten_envs=False`` so that the
         :ref:`InversionEnvironment` is still visible as a ``jasp.q_env`` primitive:
 
-        ::
-
-            from qrisp import QuantumVariable, cx, t, invert
-            from qrisp.jasp import make_jaspr
-
-            def bell_state_inverted(i):
-                qv = QuantumVariable(i)
-                with invert():
-                    t(qv[0])
-                    cx(qv[0], qv[1])
-                return qv
-
-            jaspr = make_jaspr(bell_state_inverted, flatten_envs=False)(2)
-            print(jaspr)
+        >>> from qrisp import QuantumVariable, cx, invert, t
+        >>> from qrisp.jasp import make_jaspr
+        >>>
+        >>> def bell_state_inverted(i):
+        ...     qv = QuantumVariable(i)
+        ...     with invert():
+        ...         t(qv[0])
+        ...         cx(qv[0], qv[1])
+        ...     return qv
+        >>>
+        >>> jaspr = make_jaspr(bell_state_inverted, flatten_envs=False)(2)
+        >>> "jasp.q_env" in str(jaspr)
+        True
+        >>> print(jaspr)  # doctest: +SKIP
 
         ::
 
@@ -569,9 +536,10 @@ class Jaspr(ClosedJaxpr):
         transformation, reversing gate order and replacing each gate with its
         inverse:
 
-        ::
-
-            print(jaspr.flatten_environments())
+        >>> flat_jaspr = jaspr.flatten_environments()
+        >>> "jasp.q_env" not in str(flat_jaspr) and "t_dg" in str(flat_jaspr)
+        True
+        >>> print(flat_jaspr)  # doctest: +SKIP
 
         ::
 
@@ -774,22 +742,22 @@ class Jaspr(ClosedJaxpr):
         --------
         We create a simple script and inspect the QIR string:
 
-        .. code-block:: python
-
-            from qrisp import *
-            from qrisp.jasp import make_jaspr
-
-            def example_function(i):
-
-                qv = QuantumFloat(i)
-                cx(qv[0], qv[1])
-                t(qv[1])
-                meas_res = measure(qv)
-                meas_res += 1
-                return meas_res
-
-            jaspr = make_jaspr(example_function)(2)
-            print(jaspr.to_qir())
+        >>> from qrisp import QuantumFloat, cx, measure, t
+        >>> from qrisp.jasp import make_jaspr
+        >>>
+        >>> def example_function(i):
+        ...     qv = QuantumFloat(i)
+        ...     cx(qv[0], qv[1])
+        ...     t(qv[1])
+        ...     meas_res = measure(qv)
+        ...     meas_res += 1
+        ...     return meas_res
+        >>>
+        >>> jaspr = make_jaspr(example_function)(2)
+        >>> qir = jaspr.to_qir()
+        >>> "__catalyst__qis__CNOT" in qir and "__catalyst__qis__T" in qir
+        True
+        >>> print(qir)  # doctest: +SKIP
 
         This yields:
 
@@ -918,22 +886,22 @@ class Jaspr(ClosedJaxpr):
         --------
         We create a simple script and inspect the MLIR string:
 
-        ::
-
-            from qrisp import *
-            from qrisp.jasp import make_jaspr
-
-            def example_function(i):
-
-                qv = QuantumVariable(i)
-                cx(qv[0], qv[1])
-                t(qv[1])
-                meas_res = measure(qv)
-                meas_res += 1
-                return meas_res
-
-            jaspr = make_jaspr(example_function)(2)
-            print(jaspr.to_mlir())
+        >>> from qrisp import QuantumVariable, cx, measure, t
+        >>> from qrisp.jasp import make_jaspr
+        >>>
+        >>> def example_function(i):
+        ...     qv = QuantumVariable(i)
+        ...     cx(qv[0], qv[1])
+        ...     t(qv[1])
+        ...     meas_res = measure(qv)
+        ...     meas_res += 1
+        ...     return meas_res
+        >>>
+        >>> jaspr = make_jaspr(example_function)(2)
+        >>> mlir = jaspr.to_mlir()
+        >>> 'jasp.quantum_gate "cx"' in str(mlir) and 'jasp.quantum_gate "t"' in str(mlir)
+        True
+        >>> print(mlir)  # doctest: +SKIP
 
         .. code-block:: none
 

@@ -74,60 +74,55 @@ def terminal_sampling(func=None, shots=0):
     --------
     We sample from a :ref:`QuantumFloat` that has been brought in a superposition.
 
-    ::
-
-        from qrisp import QuantumFloat, QuantumBool, h, cx
-        from qrisp.jasp import terminal_sampling
-
-        @terminal_sampling(shots = 1000)
-        def main(i):
-            qf = QuantumFloat(8)
-            qbl = QuantumBool()
-            h(qf[i])
-            cx(qf[i], qbl[0])
-            return qf, qbl
-
-        sampling_function = terminal_sampling(main, shots = 1000)
-
-        print(main(0))
-        print(main(1))
-        print(main(2))
-
-        # Yields:
-        {(1.0, True): 526, (0.0, False): 474}
-        {(2.0, True): 503, (0.0, False): 497}
-        {(4.0, True): 502, (0.0, False): 498}
+    >>> from qrisp import QuantumBool, QuantumFloat, cx, h
+    >>> from qrisp.jasp import terminal_sampling
+    >>>
+    >>> @terminal_sampling(shots=1000)
+    ... def main(i):
+    ...     qf = QuantumFloat(8)
+    ...     qbl = QuantumBool()
+    ...     h(qf[i])
+    ...     cx(qf[i], qbl[0])
+    ...     return qf, qbl
+    >>>
+    >>> res0 = main(0)
+    >>> res1 = main(1)
+    >>> res2 = main(2)
+    >>> sorted(res0), sorted(res1), sorted(res2)
+    ([(0.0, False), (1.0, True)], [(0.0, False), (2.0, True)], [(0.0, False), (4.0, True)])
+    >>> sum(res0.values()) == sum(res1.values()) == sum(res2.values()) == 1000
+    True
 
     **Example of invalid use**
 
     In this example we demonstrate a hybrid program that can not be properly sampled
     via ``terminal_sampling``. The key ingredient here is a realtime component.
 
-    ::
-
-        from qrisp import QuantumBool, QuantumFloat, h, measure, control
-
-        @terminal_sampling
-        def main():
-
-            qbl = QuantumBool()
-            qf = QuantumFloat(4)
-
-            # Bring qbl into superposition
-            h(qbl)
-
-            # Perform a measure
-            cl_bl = measure(qbl)
-
-            # Perform a conditional operation based on the measurement outcome
-            with control(cl_bl):
-                qf[:] = 1
-                h(qf[2])
-
-            return qf
-
-        print(main())
-        # Yields either {0.0: 1.0} or {1.0: 0.5, 5.0: 0.5} (with a 50/50 probability)
+    >>> from qrisp import QuantumBool, QuantumFloat, control, h, measure
+    >>>
+    >>> @terminal_sampling
+    ... def main():
+    ...     qbl = QuantumBool()
+    ...     qf = QuantumFloat(4)
+    ...
+    ...     # Bring qbl into superposition
+    ...     h(qbl)
+    ...
+    ...     # Perform a measure
+    ...     cl_bl = measure(qbl)
+    ...
+    ...     # Perform a conditional operation based on the measurement outcome
+    ...     with control(cl_bl):
+    ...         qf[:] = 1
+    ...         h(qf[2])
+    ...
+    ...     return qf
+    >>>
+    >>> res = main()
+    >>> print(res)  # doctest: +SKIP
+    {0.0: 1.0}
+    >>> sorted(res) in ([0.0], [1.0, 5.0])
+    True
 
     The problem here is the fact that the distribution of the returned QuantumFloat
     is depending on the measurement outcome of the :ref:`QuantumBool`. The
