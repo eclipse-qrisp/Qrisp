@@ -23,7 +23,7 @@ from jax.tree_util import tree_flatten, tree_unflatten
 from qrisp import QuantumFloat, control, make_jaspr, merge, ry, z
 from qrisp.block_encodings import BlockEncoding, TimeDependentBlockEncoding, TimeIndexedBlockEncoding
 from qrisp.block_encodings._backends._clocks import clock_weights, smoothed_clock, uniform_clock
-from qrisp.block_encodings._backends._unitary_transducer import _Transducer
+from qrisp.block_encodings._backends._unitary_transducer import _UnitaryTransducer
 from qrisp.block_encodings.ancilla_layout import _qf_template
 from qrisp.jasp import count_ops
 from qrisp.operators import X, Z
@@ -333,7 +333,7 @@ def test_chain_matches_classical_lift_uniform_clock(J, N, factorization):
     """
     omega, T = 1.5, 1.0
     HT = rotating_drive(omega, T, J)
-    chain = _Transducer.time_ordered(HT, factorization)
+    chain = _UnitaryTransducer.time_ordered(HT, factorization)
     B = _joint_block(chain.to_block_encoding(N), [1])
     mats, c = _drive_oracle_matrices(omega, T, J), clock_weights(*uniform_clock(N))
     assert np.allclose(B, _chain_lift_reference(mats, 2, T / J, c), atol=ATOL)
@@ -345,7 +345,7 @@ def test_chain_with_workspace_matches_classical_lift(factorization):
     """A one-ancilla oracle exercises the zero-workspace rotation and the nonzero-workspace phase i."""
     omega, T, J, N, phi = 1.5, 1.0, 4, 4, 1.1
     HT = rotating_drive(omega, T, J, phi=phi)
-    chain = _Transducer.time_ordered(HT, factorization)
+    chain = _UnitaryTransducer.time_ordered(HT, factorization)
     assert chain.ws_size == 1
     B = _joint_block(chain.to_block_encoding(N), [1])
     ref = _chain_lift_reference(_drive_oracle_matrices(omega, T, J, phi), 2, T / J, clock_weights(*uniform_clock(N)))
@@ -358,7 +358,7 @@ def test_chain_with_rank_one_clock_matches_classical_lift(factorization):
     omega, T, J = 1.5, 1.0, 4
     clock = smoothed_clock(2, 0, 3, 2, 1)
     assert len(clock[0]) & (len(clock[0]) - 1)  # not a power of two
-    chain = _Transducer.time_ordered(rotating_drive(omega, T, J), factorization)
+    chain = _UnitaryTransducer.time_ordered(rotating_drive(omega, T, J), factorization)
     B = _joint_block(chain.to_block_encoding(clock=clock), [1])
     ref = _chain_lift_reference(_drive_oracle_matrices(omega, T, J), 2, T / J, clock_weights(*clock))
     assert np.allclose(B, ref, atol=ATOL)
@@ -376,17 +376,17 @@ def test_chain_lift_reference_reproduces_cayley_product():
 def test_chain_validation():
     """The chain needs a TimeIndexedBlockEncoding port and supports no delays."""
     with pytest.raises(TypeError, match="TimeIndexedBlockEncoding"):
-        _Transducer("chain", [(1.0, _drive_block(0.0))])
+        _UnitaryTransducer.time_ordered(_drive_block(0.0))
     with pytest.raises(NotImplementedError, match="delays"):
-        _Transducer("chain", [(1.0, rotating_drive(1.0, 1.0, 2))], delays=[2])
-    chain = _Transducer.time_ordered(rotating_drive(1.0, 2.0, 4))
+        _UnitaryTransducer.time_ordered(rotating_drive(1.0, 1.0, 2)).with_delay(2)
+    chain = _UnitaryTransducer.time_ordered(rotating_drive(1.0, 2.0, 4))
     assert (chain.J, chain.p, chain.num_ops, chain.catalyst_weight_bound()) == (4, 2, 1, 2.0)
     assert chain.factorization == "dyadic"
     with pytest.raises(ValueError, match="factorization"):
-        _Transducer.time_ordered(rotating_drive(1.0, 1.0, 4), "binary")
+        _UnitaryTransducer.time_ordered(rotating_drive(1.0, 1.0, 4), "binary")
     with pytest.raises(ValueError, match="J >= alpha T"):  # w = alpha T / J = 2 > 1
-        _Transducer.time_ordered(rotating_drive(1.0, 4.0, 2))
-    assert _Transducer.time_ordered(rotating_drive(1.0, 4.0, 2), "naive").w > 1  # the taps accept any w
+        _UnitaryTransducer.time_ordered(rotating_drive(1.0, 4.0, 2))
+    assert _UnitaryTransducer.time_ordered(rotating_drive(1.0, 4.0, 2), "naive").w > 1  # the taps accept any w
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -395,7 +395,7 @@ def test_chain_validation():
 
 
 def _chain_counts(J, clock, factorization="dyadic"):
-    be = _Transducer.time_ordered(rotating_drive(1.5, 1.0, J), factorization).to_block_encoding(clock=clock)
+    be = _UnitaryTransducer.time_ordered(rotating_drive(1.5, 1.0, J), factorization).to_block_encoding(clock=clock)
 
     def main():
         be.unitary(*be.create_ancillas(), QuantumFloat(1))
@@ -419,7 +419,7 @@ def test_chain_trace_size_independent_of_N():
     """The round is qached inside jrange: the trace does not grow with N beyond the log2(N) idx width."""
     sizes = []
     for N in (16, 256):
-        be = _Transducer.time_ordered(rotating_drive(1.5, 1.0, 16)).to_block_encoding(N)
+        be = _UnitaryTransducer.time_ordered(rotating_drive(1.5, 1.0, 16)).to_block_encoding(N)
         sizes.append(len(str(make_jaspr(lambda be=be: be.unitary(*be.create_ancillas(), QuantumFloat(1)))())))
     assert sizes[1] < 1.5 * sizes[0]
 
@@ -471,7 +471,7 @@ def _time_ordered_propagator(omega, T):
 def e2e_block():
     """The encoded block of the chain with the H0 smoothed clock (one static simulation, ~25 s)."""
     clock = smoothed_clock(*E2E_CLOCK)
-    be = _Transducer.time_ordered(rotating_drive(E2E_OMEGA, E2E_T, E2E_J)).to_block_encoding(clock=clock)
+    be = _UnitaryTransducer.time_ordered(rotating_drive(E2E_OMEGA, E2E_T, E2E_J)).to_block_encoding(clock=clock)
     return _joint_block(be, [1]), clock
 
 
@@ -512,7 +512,7 @@ def test_end_to_end_lcu_blocks_with_attenuation():
     blocks.insert(0, BlockEncoding.from_operator(Z(0)))
     HT = TimeIndexedBlockEncoding.from_blocks(blocks, T)
     assert HT.alpha > 1 and HT.num_ancs == TWO_ANCILLAS
-    B = _joint_block(_Transducer.time_ordered(HT).to_block_encoding(clock=smoothed_clock(*E2E_CLOCK)), [1])
+    B = _joint_block(_UnitaryTransducer.time_ordered(HT).to_block_encoding(clock=smoothed_clock(*E2E_CLOCK)), [1])
     U_C = _cayley_product([_drive(th) for th in thetas], T / J)
     assert np.linalg.norm(B - U_C, 2) < 5 * E2E_EPS
 
@@ -564,7 +564,7 @@ def test_separable_chain_converges_to_cayley_product():
     """The time-ordered chain on a separable HAM-T approaches U_C (independent of alpha)."""
     omega, T, J = 1.5, 1.0, 4
     HT = _separable_drive(omega, T, J)
-    B = _joint_block(_Transducer.time_ordered(HT).to_block_encoding(clock=smoothed_clock(*E2E_CLOCK)), [1])
+    B = _joint_block(_UnitaryTransducer.time_ordered(HT).to_block_encoding(clock=smoothed_clock(*E2E_CLOCK)), [1])
     U_C = _cayley_product([_drive(omega * t) for t in HT.times], T / J)
     assert np.linalg.norm(B - U_C, 2) < 5 * E2E_EPS
 
@@ -635,13 +635,26 @@ def test_time_dependent_constructor_eval_and_arithmetic():
     assert len(H_double.terms) == len(H_drive.terms)
     assert np.allclose(_joint_block((2.0 * H_drive)(0.4), [1]), _joint_block(H_double(0.4), [1]), atol=ATOL)
 
+    # Multiplying two operators (not scalar/envelope) fails immediately with TypeError
+    with pytest.raises(TypeError):
+        _ = H_drive * H_drive
+    with pytest.raises(TypeError):
+        _ = H_drive * BZ
+
+    # Evaluating H(t0) where all envelopes vanish returns a valid zero BlockEncoding (alpha == 1.0)
+    H_zero = BlockEncoding.from_time_dependent([(np.sin, BZ)])
+    be_zero = H_zero(0.0)
+    assert be_zero.alpha == 1.0 and be_zero.is_hermitian
+    assert np.allclose(_joint_block(be_zero, [1]), np.zeros((2, 2)), atol=ATOL)
+
 
 def test_time_dependent_sim_end_to_end():
     """H_t.sim(t, eps) auto-selects J and clock (or accepts explicit J) and tracks the propagator."""
     omega, T = 1.5, 1.0
     H_t = BlockEncoding.from_time_dependent([(lambda t: np.cos(omega * t), BZ), (lambda t: np.sin(omega * t), BX)])
     U_exact = _time_ordered_propagator(omega, T)
-    U_sim = H_t.sim(t=T, eps=1e-2, J=8)
+    with pytest.warns(UserWarning, match="discretization error"):
+        U_sim = H_t.sim(t=T, eps=1e-2, J=8)
     assert isinstance(U_sim, BlockEncoding)
     assert np.linalg.norm(_joint_block(U_sim, [1]) - U_exact, 2) < COARSE_PROP_ERR
 
@@ -688,7 +701,8 @@ def test_time_dependent_sim_coherent_and_explicit_bounds():
     H_t = BlockEncoding.from_time_dependent([(lambda t: np.cos(omega * t), BZ), (lambda t: np.sin(omega * t), BX)])
     U_exact = _time_ordered_propagator(omega, T)
 
-    U_coh = H_t.sim(t=T, eps=1e-2, J=8, coherent=True)
+    with pytest.warns(UserWarning, match="discretization error"):
+        U_coh = H_t.sim(t=T, eps=1e-2, J=8, coherent=True)
     assert U_coh.alpha == 1.0
     assert np.linalg.norm(_joint_block(U_coh, [1]) - U_exact, 2) < COARSE_PROP_ERR
 

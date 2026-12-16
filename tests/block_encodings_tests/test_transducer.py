@@ -24,9 +24,10 @@ from qrisp import QuantumFloat, make_jaspr, merge, p, ry, z
 from qrisp.block_encodings import BlockEncoding
 from qrisp.block_encodings._backends._clocks import smoothed_clock
 from qrisp.block_encodings._backends._unitary_transducer import (
+    _allocate_error_budget,
     _hermitian_embedding,
     _oaa_one_step,
-    _Transducer,
+    _UnitaryTransducer,
     select_optimal_delays,
 )
 from qrisp.block_encodings.ancilla_layout import _qf_template
@@ -157,20 +158,20 @@ Zm, Xm = _pauli("Z", 0, 1), _pauli("X", 0, 1)
 def test_query_uniform_clock_T1():
     """A direct query with a uniform clock encodes (N - 1)/N O."""
     N = 8
-    B = _block(_Transducer.query(BX).to_block_encoding(N), 1)
+    B = _block(_UnitaryTransducer.query(BX).to_block_encoding(N), 1)
     assert np.allclose(B, (N - 1) / N * Xm, atol=ATOL)
 
 
 def test_cayley_scalar_reflection_T2():
     """The scalar Cayley junction matches its classical uniform-clock value at N = 4."""
-    B = _block(_Transducer.cayley(_reflection_be(X_SCALAR)).to_block_encoding(4), 1)
+    B = _block(_UnitaryTransducer.cayley(_reflection_be(X_SCALAR)).to_block_encoding(4), 1)
     assert np.allclose(B, G4_SCALAR * np.eye(2), atol=1e-5)
 
 
 def test_cayley_scalar_reflection_converges_T3():
     """The scalar Cayley junction converges to (1 - ix)/(1 + ix) within the BJY bound."""
     N = 64
-    B = _block(_Transducer.cayley(_reflection_be(X_SCALAR)).to_block_encoding(N), 1)
+    B = _block(_UnitaryTransducer.cayley(_reflection_be(X_SCALAR)).to_block_encoding(N), 1)
     F = (1 - 1j * X_SCALAR) / (1 + 1j * X_SCALAR)
     W = 2 / (1 + X_SCALAR**2)
     err = abs(B[0, 0] - F)
@@ -183,14 +184,14 @@ def test_cayley_scalar_reflection_converges_T3():
 def test_weighted_cayley_exact_T4(N, coeffs):
     """WeightedCayley over two Pauli ports matches the classical reference, including signs."""
     H = coeffs[0] * BZ + coeffs[1] * BX
-    B = _block(_Transducer.weighted_cayley(H).to_block_encoding(N), 1)
+    B = _block(_UnitaryTransducer.weighted_cayley(H).to_block_encoding(N), 1)
     assert np.allclose(B, _weighted_cayley_reference(np.array(coeffs), [Zm, Xm], N), atol=ATOL)
 
 
 def test_weighted_cayley_converges_to_cayley_T4():
     """WeightedCayley(Z, X) is W/N away from Cay((Z + X)/2)."""
     N = 32
-    B = _block(_Transducer.weighted_cayley(0.5 * BZ + 0.5 * BX).to_block_encoding(N), 1)
+    B = _block(_UnitaryTransducer.weighted_cayley(0.5 * BZ + 0.5 * BX).to_block_encoding(N), 1)
     assert np.isclose(np.linalg.norm(B - _cayley((Zm + Xm) / 2), 2), W_ZX / N, atol=1e-4)
 
 
@@ -198,7 +199,7 @@ def test_cayley_on_lcu_port_with_workspace():
     """One Cayley port on an LCU block encoding exercises the shared workspace (nonzero-ancilla branch)."""
     N = 32
     BY = BlockEncoding.from_operator(0.5 * Z(0) + 0.5 * X(0))
-    B = _block(_Transducer.cayley(BY).to_block_encoding(N), 1)
+    B = _block(_UnitaryTransducer.cayley(BY).to_block_encoding(N), 1)
     assert np.isclose(np.linalg.norm(B - _cayley((Zm + Xm) / 2), 2), W_ZX / N, atol=1e-4)
 
 
@@ -208,7 +209,7 @@ def test_more_ports_than_clock_slots_T4b():
     paulis = [(Z, "Z", i) for i in range(n)] + [(X, "X", i) for i in range(n)]
     coeffs = np.linspace(1.0, 2.0, len(paulis))
     terms = [c * BlockEncoding.from_operator(P(i)) for c, (P, _, i) in zip(coeffs, paulis)]
-    T = _Transducer.weighted_cayley(sum(terms[1:], terms[0]))
+    T = _UnitaryTransducer.weighted_cayley(sum(terms[1:], terms[0]))
     be = T.to_block_encoding(N)
     assert T.m_pad == m_pad
     assert be._anc_templates[1].qv_size == k_idx
@@ -223,7 +224,7 @@ def test_more_ports_than_clock_slots_T4b():
 
 def test_trace_size_grows_with_log_N_only_T5():
     """The round is traced once (qache inside jrange); only the log2(N)-wide idx checks grow with N."""
-    T = _Transducer.weighted_cayley(0.5 * BZ + 0.5 * BX)
+    T = _UnitaryTransducer.weighted_cayley(0.5 * BZ + 0.5 * BX)
     small, large = (len(str(make_jaspr(_main_for(T.to_block_encoding(N)))())) for N in (16, 256))
     assert large < 2 * small  # N grew 16x, log2(N) only 2x
 
@@ -234,7 +235,7 @@ def test_oracle_call_count_and_ancillas_T6(N):
     from qrisp import y  # noqa: PLC0415
 
     BY = BlockEncoding(1.0, [], y, is_hermitian=True)
-    be = _Transducer.weighted_cayley(0.5 * BY + 0.5 * BX).to_block_encoding(N)
+    be = _UnitaryTransducer.weighted_cayley(0.5 * BY + 0.5 * BX).to_block_encoding(N)
     counts = count_ops(meas_behavior="0")(_main_for(be))()
     assert counts.get("cy", 0) == N - 1  # the Y port (last round: S only)
     assert [t.qv_size for t in be._anc_templates] == [1, int(np.log2(N))]
@@ -250,14 +251,14 @@ def test_non_hermitian_port_rejected_T7():
     """Cayley junctions need self-inverse ports until dilation arrives (M1)."""
     non_herm = BlockEncoding(1.0, [], lambda op: None, is_hermitian=False)
     with pytest.raises(NotImplementedError, match="Hermitian"):
-        _Transducer.cayley(non_herm)
+        _UnitaryTransducer.cayley(non_herm)
 
 
 @pytest.mark.parametrize("N", [1, 8.0, True, None])
 def test_invalid_horizon_rejected_T7(N):
     """The uniform clock needs a Python int horizon N >= 2."""
     with pytest.raises(ValueError, match="Python int"):
-        _Transducer.cayley(BZ).to_block_encoding(N)
+        _UnitaryTransducer.cayley(BZ).to_block_encoding(N)
 
 
 @pytest.mark.parametrize(
@@ -271,7 +272,7 @@ def test_invalid_horizon_rejected_T7(N):
 def test_invalid_clock_rejected_T7(clock):
     """Clock vectors must match in length, have unit norm, and come with a positive normalization."""
     with pytest.raises(ValueError):
-        _Transducer.cayley(BZ).to_block_encoding(clock=clock)
+        _UnitaryTransducer.cayley(BZ).to_block_encoding(clock=clock)
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -282,7 +283,7 @@ def test_invalid_clock_rejected_T7(clock):
 @pytest.mark.parametrize("N", [3, 5, 6])
 def test_uniform_clock_non_power_of_two_horizon(N):
     """A horizon below a power of two pads the clocks and rotates the output clock by N."""
-    B = _block(_Transducer.weighted_cayley(0.5 * BZ + 0.5 * BX).to_block_encoding(N), 1)
+    B = _block(_UnitaryTransducer.weighted_cayley(0.5 * BZ + 0.5 * BX).to_block_encoding(N), 1)
     assert np.allclose(B, _weighted_cayley_reference(np.array([0.5, 0.5]), [Zm, Xm], N), atol=ATOL)
 
 
@@ -293,7 +294,7 @@ def test_arbitrary_rank_one_clock_exact(N):
     g, h_out = rng.random(N), rng.random(N)
     g, h_out = g / np.linalg.norm(g), h_out / np.linalg.norm(h_out)
     alpha = 1.3
-    be = _Transducer.weighted_cayley(0.3 * BZ - 0.7 * BX).to_block_encoding(clock=(g, h_out, alpha))
+    be = _UnitaryTransducer.weighted_cayley(0.3 * BZ - 0.7 * BX).to_block_encoding(clock=(g, h_out, alpha))
     assert be.alpha == alpha
     c = _clock_weights(g, h_out, alpha)
     ref = _weighted_cayley_reference(np.array([0.3, -0.7]), [Zm, Xm], N, clock_c=c)
@@ -341,7 +342,7 @@ def _delayed_coefficients(coeffs, unitaries, delays, n_max):
 def test_delayed_ports_exact(coeffs, delays, N):
     """Delayed ports realize G(z) = F(z^{r_1}, z^{r_2}), including horizons that are not multiples of max r_j."""
     H = coeffs[0] * BZ + coeffs[1] * BX
-    B = _block(_Transducer.weighted_cayley(H, delays=list(delays)).to_block_encoding(N), 1)
+    B = _block(_UnitaryTransducer.weighted_cayley(H, delays=list(delays)).to_block_encoding(N), 1)
     G = _delayed_coefficients(np.array(coeffs), [Zm, Xm], delays, N)
     ref = np.tensordot((N - np.arange(N)) / N, G, axes=1)
     assert np.allclose(B, ref, atol=ATOL)
@@ -353,7 +354,7 @@ def test_delayed_port_call_count(r, N):
     from qrisp import y  # noqa: PLC0415
 
     BY = BlockEncoding(1.0, [], y, is_hermitian=True)
-    be = _Transducer.weighted_cayley(0.5 * BY + 0.5 * BX, delays=[r, 1]).to_block_encoding(N)
+    be = _UnitaryTransducer.weighted_cayley(0.5 * BY + 0.5 * BX, delays=[r, 1]).to_block_encoding(N)
     counts = count_ops(meas_behavior="0")(_main_for(be))()
     assert counts.get("cy", 0) == (N - 1) // r  # the Y port
 
@@ -362,7 +363,7 @@ def test_delayed_port_call_count(r, N):
 def test_invalid_delays_rejected(delays):
     """Delays must be one Python int power of two per port."""
     with pytest.raises(ValueError, match="delays"):
-        _Transducer.weighted_cayley(0.5 * BZ + 0.5 * BX, delays=delays)
+        _UnitaryTransducer.weighted_cayley(0.5 * BZ + 0.5 * BX, delays=delays)
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -387,9 +388,9 @@ def test_non_hermitian_query_and_adjoint():
     """query() supports non-Hermitian ports directly, including adjoint=True and delays."""
     be, U = _non_hermitian_be()
     N = 8
-    B_fwd = _block(_Transducer.query(be).to_block_encoding(N), 1)
-    B_adj = _block(_Transducer.query(be, adjoint=True).to_block_encoding(N), 1)
-    B_del = _block(_Transducer.query(be, delay=2).to_block_encoding(N), 1)
+    B_fwd = _block(_UnitaryTransducer.query(be).to_block_encoding(N), 1)
+    B_adj = _block(_UnitaryTransducer.query(be, adjoint=True).to_block_encoding(N), 1)
+    B_del = _block(_UnitaryTransducer.query(be, delay=2).to_block_encoding(N), 1)
     assert np.allclose(B_fwd, (N - 1) / N * U, atol=ATOL)
     assert np.allclose(B_adj, (N - 1) / N * U.conj().T, atol=ATOL)
     assert np.allclose(B_del, (N - 2) / N * U, atol=ATOL)
@@ -423,17 +424,17 @@ def test_select_optimal_delays_reduces_weighted_cost():
 
 
 def test_exp_dyadic_converges_and_matches_naive():
-    """_Transducer.exp implements exp(-i t H) via dyadic factorization and matches naive taps."""
+    """_UnitaryTransducer.exp implements exp(-i t H) via dyadic factorization and matches naive taps."""
     t = 0.8
     H_be = 0.6 * BZ - 0.4 * BX
     H_mat = 0.6 * Zm - 0.4 * Xm
     # Exact match between dyadic and naive factorizations on a small horizon
-    B_dyad_small = _block(_Transducer.exp(H_be, t, steps=4, factorization="dyadic").to_block_encoding(4), 1)
-    B_naiv_small = _block(_Transducer.exp(H_be, t, steps=4, factorization="naive").to_block_encoding(4), 1)
+    B_dyad_small = _block(_UnitaryTransducer.exp(H_be, t, steps=4, factorization="dyadic").to_block_encoding(4), 1)
+    B_naiv_small = _block(_UnitaryTransducer.exp(H_be, t, steps=4, factorization="naive").to_block_encoding(4), 1)
     assert np.allclose(B_dyad_small, B_naiv_small, atol=ATOL)
 
     # Full convergence to exp(-i t H) with dyadic factorization and a smoothed clock
-    T_exp = _Transducer.exp(H_be, t, steps=8, factorization="dyadic")
+    T_exp = _UnitaryTransducer.exp(H_be, t, steps=8, factorization="dyadic")
     assert np.isclose(T_exp.catalyst_weight_bound(), t)
     clock = smoothed_clock(2, 0, 8, width=2, folds=2)
     B = _block(T_exp.to_block_encoding(clock=clock), 1)
@@ -447,7 +448,7 @@ def test_exp_delayed_multi_oracle_accuracy_and_call_count():
     t = 0.6
     BY = BlockEncoding(1.0, [], y, is_hermitian=True)
     Ym = np.array([[0.0, -1j], [1j, 0.0]])
-    T_exp = _Transducer.exp([(0.8, BZ), (0.2, BY)], t, steps=4, delays=[1, 2])
+    T_exp = _UnitaryTransducer.exp([(0.8, BZ), (0.2, BY)], t, steps=4, delays=[1, 2])
     assert np.isclose(T_exp.catalyst_weight_bound(), t * (0.8 * 1 + 0.2 * 2))
     clock = smoothed_clock(2, 0, 10, width=2, folds=2)
     be = T_exp.to_block_encoding(clock=clock)
@@ -464,8 +465,8 @@ def test_cascade_non_commuting_order_and_additive_catalyst():
     """Cascade(T_left, T_right) (T_left @ T_right) realizes F_left @ F_right under a single clock."""
     H1 = 0.6 * BZ + 0.4 * BX
     H2 = 0.3 * BZ - 0.7 * BX
-    T1 = _Transducer.weighted_cayley(H1)
-    T2 = _Transducer.weighted_cayley(H2)
+    T1 = _UnitaryTransducer.weighted_cayley(H1)
+    T2 = _UnitaryTransducer.weighted_cayley(H2)
     T_prod = T1 @ T2
     assert np.isclose(T_prod.catalyst_weight_bound(), T1.catalyst_weight_bound() + T2.catalyst_weight_bound())
 
@@ -497,7 +498,7 @@ def test_cascade_time_ordered_with_query_single_clock():
     omega, T, J, N = 1.5, 0.8, 4, 6
     HT = rotating_drive(omega, T, J)
     be_u, U = _non_hermitian_be()
-    pipe = _Transducer.time_ordered(HT) @ _Transducer.query(be_u)
+    pipe = _UnitaryTransducer.time_ordered(HT) @ _UnitaryTransducer.query(be_u)
     assert np.isclose(pipe.catalyst_weight_bound(), T + 1.0)
 
     # F_pipe(z) = F_chain(z) * (z U), so coefficient n of F_pipe is G_{n-1}^{chain} @ U (0 for n=0).
@@ -510,25 +511,46 @@ def test_cascade_time_ordered_with_query_single_clock():
 
 
 def test_parallel_and_linear_combination_single_clock():
-    """Parallel implements diag(F_0, F_1); linear_combination implements w_0 F_0 + w_1 F_1 under one clock."""
+    """Parallel implements diag(F_0, F_1); linear_combination is a closed single-clock node."""
     from test_transducer_time_dependent import _joint_block  # noqa: PLC0415
 
-    T0 = _Transducer.cayley(BZ)
-    T1 = _Transducer.cayley(BX)
+    T0 = _UnitaryTransducer.cayley(BZ)
+    T1 = _UnitaryTransducer.cayley(BX)
     N = 6
     c = (N - np.arange(N)) / N
     ref0 = _weighted_cayley_reference(np.array([1.0]), [Zm], N, clock_c=c)
     ref1 = _weighted_cayley_reference(np.array([1.0]), [Xm], N, clock_c=c)
 
-    be_par = _Transducer.parallel(T0, T1).to_block_encoding(N)
+    be_par = _UnitaryTransducer.parallel(T0, T1).to_block_encoding(N)
     M = _joint_block(be_par, [1, 1])
     assert np.allclose(M[0::2, 0::2], ref0, atol=ATOL)
     assert np.allclose(M[1::2, 1::2], ref1, atol=ATOL)
     assert np.allclose(M[0::2, 1::2], 0.0, atol=ATOL)
 
-    be_lc = _Transducer.linear_combination([0.6, -0.4], [T0, T1], N=N)
-    B_lc = _block(be_lc, 1)
-    assert np.allclose(B_lc, 0.6 * ref0 - 0.4 * ref1, atol=ATOL)
+    # Closed _LinearCombination node: standalone and composed with @ under ONE single clock
+    lc = _UnitaryTransducer.linear_combination([0.6, -0.4], [T0, T1])
+    be_lc = lc.to_block_encoding(N)
+    assert np.allclose(_block(be_lc, 1), 0.6 * ref0 - 0.4 * ref1, atol=ATOL)
+
+    # Compose (0.6 T0 - 0.4 T1) @ query(BX): single clock, alpha stays 1.0 (not multiplied)
+    lc_prod = lc @ _UnitaryTransducer.query(BX)
+    be_lc_prod = lc_prod.to_block_encoding(N)
+    assert np.isclose(be_lc_prod.alpha, 1.0)
+    c_shifted = np.append(c[1:], 0.0)
+    ref0_s = _weighted_cayley_reference(np.array([1.0]), [Zm], N, clock_c=c_shifted)
+    ref1_s = _weighted_cayley_reference(np.array([1.0]), [Xm], N, clock_c=c_shifted)
+    assert np.allclose(_block(be_lc_prod, 1), (0.6 * ref0_s - 0.4 * ref1_s) @ Xm, atol=ATOL)
+
+    # coherent=True raises consistently when alpha > 2 (no silent non-coherent fallback)
+    lc_big = _UnitaryTransducer.linear_combination([1.5, 1.5], [T0, T1])
+    with pytest.raises(ValueError, match="alpha <= 2"):
+        lc_big.to_block_encoding(4, coherent=True)
+
+    # Centralized error budget allocator splits discretization, clock, and OAA margin
+    b_plain = _allocate_error_budget(1e-2, has_disc=True, has_oaa=False)
+    b_oaa = _allocate_error_budget(1e-2, has_disc=True, has_oaa=True)
+    assert np.isclose(b_plain.eps_disc + b_plain.eps_clk, 1e-2)
+    assert b_oaa.eps_clk < b_plain.eps_clk
 
 
 def test_feedback_redheffer_star_product():
@@ -545,7 +567,7 @@ def test_feedback_redheffer_star_product():
     M00, M01, M10, M11 = c * np.eye(2), -s * np.eye(2), 1j * s * np.eye(2), 1j * c * np.eye(2)
     ref = M00 + M01 @ U @ np.linalg.inv(np.eye(2) - M11 @ U) @ M10
 
-    fb = _Transducer.feedback(phased_router, _Transducer.query(be_u), catalyst_bound=4.0)
+    fb = _UnitaryTransducer.feedback(phased_router, _UnitaryTransducer.query(be_u), catalyst_bound=4.0)
     clock = smoothed_clock(2, 0, 12, width=2, folds=2)
     B = _block(fb.to_block_encoding(clock=clock), 1)
     assert np.linalg.norm(B - ref, 2) < COARSE_TOL
@@ -568,7 +590,7 @@ def test_oaa_one_step_amplifies_to_unit_alpha():
 
     # Also verify OAA on a transducer block encoding in Jasp mode
     clock = smoothed_clock(2, 0, 6, width=2, folds=1)
-    be_t = _Transducer.weighted_cayley(0.5 * BZ + 0.5 * BX).to_block_encoding(clock=clock, coherent=True)
+    be_t = _UnitaryTransducer.weighted_cayley(0.5 * BZ + 0.5 * BX).to_block_encoding(clock=clock, coherent=True)
     assert be_t.alpha == 1.0
     counts = count_ops(meas_behavior="0")(_main_for(be_t))()
     assert sum(counts.values()) > 0

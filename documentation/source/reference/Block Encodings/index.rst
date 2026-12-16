@@ -22,6 +22,8 @@ The Abstraction Layer for Quantum Linear Algebra
    :hidden:
    
    BlockEncoding
+   TimeDependentBlockEncoding
+   TimeIndexedBlockEncoding
    applications
    nisq
 

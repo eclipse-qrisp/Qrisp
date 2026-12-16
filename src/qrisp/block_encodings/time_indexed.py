@@ -25,6 +25,7 @@ Provides two layers:
 from __future__ import annotations
 
 import math
+import warnings
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -34,7 +35,10 @@ from jax.tree_util import register_pytree_node_class
 
 from qrisp.alg_primitives.state_preparation import prepare
 from qrisp.block_encodings._backends._clocks import time_ordered_clock
-from qrisp.block_encodings._backends._unitary_transducer import _Transducer
+from qrisp.block_encodings._backends._unitary_transducer import (
+    _allocate_error_budget,
+    _UnitaryTransducer,
+)
 from qrisp.block_encodings.ancilla_layout import _AncillaLayout, _maximum_layout_size, _qf_template
 from qrisp.block_encodings.block_encoding_base import BlockEncoding
 from qrisp.block_encodings.block_encoding_linear_combination import _make_lcu_branch
@@ -133,7 +137,11 @@ def _hermitian_dilation(be: BlockEncoding) -> BlockEncoding:
 
 
 def _lift_static_block(be: BlockEncoding, T: float, J: int) -> TimeIndexedBlockEncoding:
-    """Lift a static ``BlockEncoding`` to ``I_t (x) B`` on grid ``(T, J)`` with zero extra gates."""
+    """Lift a static ``BlockEncoding`` to ``I_t (x) B`` on grid ``(T, J)``.
+
+    Adds zero extra gates when ``be.is_hermitian`` is ``True``; non-Hermitian blocks
+    undergo one-flag Hermitian dilation in :class:`TimeIndexedBlockEncoding`.
+    """
     n_anc = be.num_ancs
     inner = be.unitary
 
@@ -464,9 +472,9 @@ class TimeIndexedBlockEncoding(BlockEncoding):
         """
         if method not in _SIM_METHODS:
             raise ValueError(f"Unknown simulation method {method!r}; use one of {_SIM_METHODS}.")
-        _check_positive_time(eps, "eps")
-        clock, _ = time_ordered_clock(self.alpha * self.T, self.J, eps, coherent=coherent)
-        return _Transducer.time_ordered(self, factorization=factorization).to_block_encoding(
+        budget = _allocate_error_budget(eps, has_disc=False, has_oaa=coherent)
+        clock, _ = time_ordered_clock(self.alpha * self.T, self.J, budget.eps_clk, coherent=coherent)
+        return _UnitaryTransducer.time_ordered(self, factorization=factorization).to_block_encoding(
             clock=clock, coherent=coherent
         )
 
@@ -505,6 +513,15 @@ def _merge_terms(
     return tuple(merged)
 
 
+def _zero_block(num_ops: int) -> BlockEncoding:
+    """Return an exact self-inverse ``BlockEncoding`` of the zero operator with ``alpha = 1.0``."""
+
+    def unitary(flag, *_operands):
+        x(flag)
+
+    return BlockEncoding(1.0, [_qf_template(1)], unitary, num_ops=num_ops, is_hermitian=True)
+
+
 class TimeDependentBlockEncoding:
     """Grid-free continuous-time operator ``H(t) = sum_k f_k(t) H_k`` for time-dependent simulation.
 
@@ -528,7 +545,7 @@ class TimeDependentBlockEncoding:
         evaluated = [(float(fk(t_val)), bk) for fk, bk in self.terms]
         active = [(c, bk) for c, bk in evaluated if c != 0.0]
         if not active:
-            return 0.0 * self.terms[0][1]
+            return _zero_block(self.num_ops)
         coeffs, blocks = zip(*active)
         return BlockEncoding.linear_combination(list(blocks), list(coeffs))
 
@@ -575,6 +592,8 @@ class TimeDependentBlockEncoding:
 
     def __mul__(self, factor: Any) -> TimeDependentBlockEncoding:
         """Scale by a real scalar or a callable envelope ``g(t)``."""
+        if isinstance(factor, (TimeDependentBlockEncoding, BlockEncoding)):
+            return NotImplemented
         if callable(factor):
             return TimeDependentBlockEncoding(
                 tuple((lambda t, f=f, g=factor: float(g(t)) * float(f(t)), bk) for f, bk in self.terms)
@@ -595,15 +614,14 @@ class TimeDependentBlockEncoding:
         return self.__mul__(-1.0)
 
     # -- simulation ----------------------------------------------------------------------------------
-    def _select_time_steps(
+    def _estimate_bounds(
         self,
         T: float,
-        eps_disc: float,
         *,
         alpha: float | None = None,
         lipschitz: float | None = None,
-    ) -> int:
-        """Choose the smallest power-of-two ``J >= 2`` meeting ``w <= 1`` and ``eps_disc``."""
+    ) -> tuple[float, float]:
+        """Return ``(alpha_bound, beta_bound)`` on ``[0, T]``, probing envelopes when not given."""
         if alpha is None or lipschitz is None:
             grid = np.linspace(0.0, T, _PROBE_POINTS)
             dt = grid[1] - grid[0]
@@ -627,12 +645,26 @@ class TimeDependentBlockEncoding:
             if val is None or val < 0:
                 raise ValueError(f"lipschitz must be a finite, non-negative real number, but got {lipschitz!r}.")
             beta_bound = val
+        return alpha_bound, beta_bound
 
+    @staticmethod
+    def _discretization_error(T: float, J: int, alpha_bound: float, beta_bound: float) -> float:
+        return beta_bound * T**2 / (2 * J) + (alpha_bound * T) ** 3 / (12 * J**2)
+
+    def _select_time_steps(
+        self,
+        T: float,
+        eps_disc: float,
+        *,
+        alpha: float | None = None,
+        lipschitz: float | None = None,
+    ) -> int:
+        """Choose the smallest power-of-two ``J >= 2`` meeting ``w <= 1`` and ``eps_disc``."""
+        alpha_bound, beta_bound = self._estimate_bounds(T, alpha=alpha, lipschitz=lipschitz)
         J = _MIN_TIME_STEPS
         while J <= _MAX_AUTO_TIME_STEPS:
             w = alpha_bound * T / J
-            disc_err = beta_bound * T**2 / (2 * J) + (alpha_bound * T) ** 3 / (12 * J**2)
-            if w <= 1.0 and disc_err <= eps_disc:
+            if w <= 1.0 and self._discretization_error(T, J, alpha_bound, beta_bound) <= eps_disc:
                 return J
             J *= 2
         raise ValueError(
@@ -653,22 +685,31 @@ class TimeDependentBlockEncoding:
     ) -> BlockEncoding:
         """Simulate time-ordered evolution ``T exp(-i int_0^t H(s) ds)`` to precision ``eps``.
 
-        When ``coherent=True``, selects a clock with ``alpha <= 2`` and applies one step of Oblivious
-        Amplitude Amplification (OAA), returning a near-unitary :class:`BlockEncoding` with ``alpha = 1.0``.
-        Optional ``alpha`` and ``lipschitz`` bounds override the heuristic envelope probe when
-        auto-selecting ``J``.
+        When ``J`` is omitted, ``eps`` is split between time-slicing discretization and clock
+        approximation (reserving a margin for OAA when ``coherent=True``). When an explicit
+        ``J`` is supplied, ``eps`` bounds only the clock/transducer error on that fixed grid
+        (matching :meth:`TimeIndexedBlockEncoding.sim`), and a ``UserWarning`` is emitted if
+        the estimated discretization error on ``J`` exceeds ``eps``.
         """
         if method not in _SIM_METHODS:
             raise ValueError(f"Unknown simulation method {method!r}; use one of {_SIM_METHODS}.")
         T = _check_positive_time(t, "t")
         eps_val = _check_positive_time(eps, "eps")
         auto_j = J is None
+        budget = _allocate_error_budget(eps_val, has_disc=auto_j, has_oaa=coherent)
         if auto_j:
-            J = self._select_time_steps(T, eps_val / 2, alpha=alpha, lipschitz=lipschitz)
-            eps_clk = eps_val / 2
+            J = self._select_time_steps(T, budget.eps_disc, alpha=alpha, lipschitz=lipschitz)
         else:
             _check_grid(T, J)
-            eps_clk = eps_val
+            alpha_b, beta_b = self._estimate_bounds(T, alpha=alpha, lipschitz=lipschitz)
+            est_disc = self._discretization_error(T, J, alpha_b, beta_b)
+            if est_disc > eps_val:
+                warnings.warn(
+                    f"Explicit J = {J} has estimated discretization error {est_disc:.3g} > eps = {eps_val:.3g}; "
+                    "eps only bounds the clock error on a fixed grid (omit J for automatic step selection).",
+                    UserWarning,
+                    stacklevel=2,
+                )
         ham_t = self.discretize(T, J)
         while auto_j and ham_t.alpha * T / J > 1.0:
             J *= 2
@@ -678,5 +719,5 @@ class TimeDependentBlockEncoding:
                     "pass an explicit J or alpha bound."
                 )
             ham_t = self.discretize(T, J)
-        clock, _ = time_ordered_clock(ham_t.alpha * T, J, eps_clk, coherent=coherent)
-        return _Transducer.time_ordered(ham_t).to_block_encoding(clock=clock, coherent=coherent)
+        clock, _ = time_ordered_clock(ham_t.alpha * T, J, budget.eps_clk, coherent=coherent)
+        return _UnitaryTransducer.time_ordered(ham_t).to_block_encoding(clock=clock, coherent=coherent)

@@ -31,7 +31,7 @@ from qrisp.block_encodings._backends._clocks import (
     time_ordered_clock,
     worst_error,
 )
-from qrisp.block_encodings._backends._unitary_transducer import _Transducer
+from qrisp.block_encodings._backends._unitary_transducer import _UnitaryTransducer
 
 EPS = 1e-3
 EPS_TIGHT = 1e-6
@@ -106,7 +106,7 @@ def test_selected_and_signed_clocks_in_the_circuit_match_the_classical_lift(sign
     assert info["kind"] == "rank1"
     if signed:  # any unit rank-one pair is a valid clock: exercise negative amplitudes in prepare
         g, h = g * np.where(np.arange(len(g)) % 3 == 1, -1, 1), h * np.where(np.arange(len(h)) % 2 == 0, -1, 1)
-    be = _Transducer.time_ordered(rotating_drive(omega, T, J)).to_block_encoding(clock=(g, h, alpha))
+    be = _UnitaryTransducer.time_ordered(rotating_drive(omega, T, J)).to_block_encoding(clock=(g, h, alpha))
     orc, _, w = _instance(lambda j: omega * j * T / J, _unit, J, T / J)
     ref = _chain_lift_reference(list(orc), 2, w, clock_weights(g, h, alpha))
     assert np.allclose(_joint_block(be, [1]), ref, atol=1e-6)

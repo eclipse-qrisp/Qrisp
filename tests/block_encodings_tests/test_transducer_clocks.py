@@ -31,7 +31,7 @@ from qrisp.block_encodings._backends._clocks import (
     smoothed_clock,
     uniform_clock,
 )
-from qrisp.block_encodings._backends._unitary_transducer import _Transducer
+from qrisp.block_encodings._backends._unitary_transducer import _UnitaryTransducer
 
 X_EIG = 1 / math.sqrt(2)  # eigenvalue magnitude of (Z + X)/2
 CAYLEY_SCALAR = (1 - 1j * X_EIG) / (1 + 1j * X_EIG)
@@ -113,7 +113,7 @@ def test_smoothed_clock_in_the_lift_exact():
     clock = smoothed_clock(2, 0, 6, width=2, folds=2)
     N = len(clock[0])
     assert N & (N - 1) != 0  # exercises zero-padding and the output-clock rotation
-    be = _Transducer.weighted_cayley(0.5 * BZ + 0.5 * BX).to_block_encoding(clock=clock)
+    be = _UnitaryTransducer.weighted_cayley(0.5 * BZ + 0.5 * BX).to_block_encoding(clock=clock)
     ref = _weighted_cayley_reference(np.array([0.5, 0.5]), [Zm, Xm], N, clock_c=clock_weights(*clock))
     assert np.isclose(be.alpha, clock[2])
     assert np.allclose(_block(be, 1), ref, atol=ATOL)
