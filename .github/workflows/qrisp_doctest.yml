@@ -56,4 +56,5 @@ jobs:
             --ignore=src/qrisp/alg_primitives/logic_synthesis \
             --ignore=src/qrisp/alg_primitives/mcx_algs \
             src/qrisp/qtypes \
-            src/qrisp/alg_primitives
+            src/qrisp/alg_primitives \
+            src/qrisp/block_encodings
