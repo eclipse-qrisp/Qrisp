@@ -122,7 +122,7 @@ New Features
     trades depth for ancilla qubits; and ``lookup="unary"``, a pruned
     Gidney-elbow unary-iteration oracle (with custom control and self-inverse
     traced inversion) that cuts T and CNOT counts by roughly an order of
-    magnitude with :math:`O(1)` elbow ancillas.
+    magnitude with :math:`O(m + n)` elbow ancillas.
   * ``hermitian=True`` builds a Hermitian block-encoding
     (:math:`U_A = U_A^\dagger`, Theorem 3.3) for real, non-negative, symmetric
     matrices, which the polynomial transformations can use directly.

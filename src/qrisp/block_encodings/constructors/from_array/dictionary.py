@@ -85,7 +85,7 @@ def build_from_dictionary(
           <https://arxiv.org/abs/1805.03662>`_) that skips address ranges without entries; $O_c$ is
           two such lookups, the first writing ``del`` and ``out`` at once. About $4$ T gates per
           elbow and at most $s\log_2(s_0 2^n)$ elbows per lookup, so typically an order of magnitude
-          fewer T and CX gates than ``"sequential"``, and $O(1)$ ancillas. The Jaspr grows with $s$.
+          fewer T and CX gates than ``"sequential"``, and $O(m + n)$ elbow ancillas. The Jaspr grows with $s$.
 
     decimals : int, optional
         Entries agreeing to ``decimals`` decimals are grouped; entries rounding to zero are
