@@ -1055,7 +1055,6 @@ class BlockEncoding:
             build_linear_combination,
             build_product,
         )
-
         from .constructors import (
             build_from_eye,
             build_from_foqcs_lcu_operator,
@@ -1098,7 +1097,9 @@ class BlockEncoding:
             A: MatrixType,
             method: ArrayMethod = "auto",
             **kwargs: Any,
-        ) -> BlockEncoding: ...
+        ) -> BlockEncoding:
+            """Constructs a BlockEncoding from a 2-D array."""
+            ...
 
         from_eye = classmethod(build_from_eye)
         from_lcu = classmethod(build_from_lcu)
