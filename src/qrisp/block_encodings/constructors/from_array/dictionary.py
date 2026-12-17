@@ -26,7 +26,7 @@ from scipy.sparse import coo_array, issparse
 
 from qrisp.alg_primitives.state_preparation import prepare
 from qrisp.block_encodings.block_encoding_base import BlockEncoding
-from qrisp.block_encodings.constructors.from_array import MatrixType
+from qrisp.block_encodings.constructors.from_array.pauli import MatrixType
 from qrisp.core import QuantumVariable
 from qrisp.core.gate_application_functions import cx, mcx, swap, x
 from qrisp.environments import conjugate, control, invert
@@ -39,7 +39,8 @@ _MATRIX_NDIM = 2
 def build_from_dictionary(
     cls: type[BlockEncoding],
     A: MatrixType,
-    method: Literal["sequential", "low_depth"] = "sequential",
+    *,
+    lookup: Literal["sequential", "low_depth"] = "sequential",
     decimals: int = 12,
     hermitian: bool = False,
 ) -> BlockEncoding:
@@ -72,7 +73,7 @@ def build_from_dictionary(
     A : array_like | csr_array | csr_matrix
         2-D square array of shape ``(N, N)`` with ``N >= 2``. Real or complex. Non-power-of-two
         sizes are implicitly zero-padded to ``2**n`` at no extra gate cost.
-    method : {"sequential", "low_depth"}
+    lookup : {"sequential", "low_depth"}, optional
         Lookup implementation for the sparse Boolean memories.
 
         - ``"sequential"`` (default): one multi-controlled X per nonzero entry; depth
@@ -80,10 +81,10 @@ def build_from_dictionary(
         - ``"low_depth"``: Theorem 4.5 parallel CNOT-tree lookup; depth $O(\log((m+n)s))$
           (excluding PREP/UNPREP), $O((m+n)s)$ ancillas.
 
-    decimals : int
+    decimals : int, optional
         Entries agreeing to ``decimals`` decimals are grouped; entries rounding to zero are
         dropped. Default is 12.
-    hermitian : bool
+    hermitian : bool, optional
         If ``True``, builds the Hermitian block-encoding of Theorem 3.3 ($U_A = U_A^\dagger$,
         ``is_hermitian=True``). Requires ``A`` to be real, non-negative, symmetric, with
         $s_0 \le 2^n$. Default is ``False``.
@@ -97,7 +98,7 @@ def build_from_dictionary(
     ------
     ValueError
         If ``A`` is not a 2-D square array with ``N >= 2``, contains non-finite values, or is
-        zero; if ``method`` is unknown; if ``hermitian=True`` preconditions are violated; or
+        zero; if ``lookup`` is unknown; if ``hermitian=True`` preconditions are violated; or
         if the packed lookup address exceeds the JAX integer width.
 
     Notes
@@ -107,7 +108,7 @@ def build_from_dictionary(
       achieves near-optimal $\alpha$ ($1.2\text{–}3\times\|A\|_2$ in benchmarks) with a flat
       rotation count and fast classical setup. For shift/tensor-product matrices or compact
       Pauli expansions (e.g., regular grids), :meth:`~BlockEncoding.from_lcu` or
-      :meth:`~BlockEncoding.from_array` uses fewer gates.
+      :ref:`method="pauli" <BlockEncoding.from_array-pauli>` uses fewer gates.
     - **Ancillas**: $m + n + 1$ qubits in general mode ($m = \lceil\log_2 s_0\rceil$), or
       $2n + 2$ qubits in Hermitian mode (which avoids the Hermitian-embedding ancilla in
       :meth:`~BlockEncoding.poly` and qubitization), plus temporary lookup qubits.
@@ -120,59 +121,57 @@ def build_from_dictionary(
     --------
     Block-encode the periodic 1-D discrete Laplacian ($2$ and $-1$, so $\alpha = 4 = \|A\|_2$):
 
-    ::
-
-        import numpy as np
-        from qrisp import *
-        from qrisp.block_encodings import BlockEncoding
-
-        N = 8
-        A = 2 * np.eye(N) - np.eye(N, k=1) - np.eye(N, k=-1)
-        A[0, N - 1] = A[N - 1, 0] = -1
-
-        BE = BlockEncoding.from_dictionary(A)
-        print(BE.alpha)
-        # 4.0
-
-        @terminal_sampling
-        def main():
-            return BE.apply_rus(lambda: QuantumFloat(3))()
-
-        print(main())
-        # {0.0: 0.666666567325592, 1.0: 0.16666671633720398, 7.0: 0.16666671633720398}
+    >>> import numpy as np
+    >>> from qrisp import QuantumFloat, terminal_sampling
+    >>> from qrisp.block_encodings import BlockEncoding
+    >>>
+    >>> N = 8
+    >>> A = 2 * np.eye(N) - np.eye(N, k=1) - np.eye(N, k=-1)
+    >>> A[0, N - 1] = A[N - 1, 0] = -1
+    >>>
+    >>> BE = BlockEncoding.from_array(A, method="dictionary")
+    >>> print(BE.alpha)
+    4.0
+    >>>
+    >>> @terminal_sampling
+    ... def main():
+    ...     return BE.apply_rus(lambda: QuantumFloat(3))()
+    >>>
+    >>> res = main()
+    >>> print(res)  # doctest: +SKIP
+    {0.0: 0.666666567325592, 1.0: 0.16666671633720398, 7.0: 0.16666671633720398}
+    >>> sorted(res)
+    [0.0, 1.0, 7.0]
+    >>> np.allclose([res[0.0], res[1.0], res[7.0]], [2 / 3, 1 / 6, 1 / 6])
+    True
 
     Compare sequential and low-depth lookups (pass ``max_qubits=...`` for larger matrices):
 
-    ::
-
-        BE_ld = BlockEncoding.from_dictionary(A, method="low_depth")
-
-        res = BE.resources(QuantumFloat(3))
-        print("sequential", res["depth"], res["qubits"])
-        # sequential 1054 14
-
-        res_ld = BE_ld.resources(QuantumFloat(3))
-        print("low_depth", res_ld["depth"], res_ld["qubits"])
-        # low_depth 147 175
+    >>> BE_ld = BlockEncoding.from_array(A, method="dictionary", lookup="low_depth")
+    >>> res_seq = BE.resources(QuantumFloat(3))
+    >>> print("sequential", res_seq["depth"], res_seq["qubits"])  # doctest: +SKIP
+    sequential 1054 14
+    >>> res_ld = BE_ld.resources(QuantumFloat(3))
+    >>> print("low_depth", res_ld["depth"], res_ld["qubits"])  # doctest: +SKIP
+    low_depth 147 175
+    >>> res_ld["depth"] < res_seq["depth"] and res_ld["qubits"] > res_seq["qubits"]
+    True
 
     Build a Hermitian block-encoding directly for the signless cycle Laplacian:
 
-    ::
-
-        Q = 2 * np.eye(N) + np.eye(N, k=1) + np.eye(N, k=-1)
-        Q[0, N - 1] = Q[N - 1, 0] = 1
-
-        BE_h = BlockEncoding.from_dictionary(Q, hermitian=True)
-        print(BE_h.alpha, BE_h.is_hermitian)
-        # 4.0 True
+    >>> Q = 2 * np.eye(N) + np.eye(N, k=1) + np.eye(N, k=-1)
+    >>> Q[0, N - 1] = Q[N - 1, 0] = 1
+    >>> BE_h = BlockEncoding.from_array(Q, method="dictionary", hermitian=True)
+    >>> print(BE_h.alpha, BE_h.is_hermitian)
+    4.0 True
 
     """
-    if method not in ("sequential", "low_depth"):
-        raise ValueError(f"Unknown method {method!r}. Possible methods are: 'sequential', 'low_depth'.")
+    if lookup not in ("sequential", "low_depth"):
+        raise ValueError(f"Unknown lookup {lookup!r}. Possible lookups are: 'sequential', 'low_depth'.")
 
     spec = _build_dictionary(A, decimals)
     if hermitian:
-        return _build_hermitian(cls, spec, method)
+        return _build_hermitian(cls, spec, lookup)
 
     n, m = spec.num_sys_qubits, spec.num_idx_qubits
     magnitudes = np.sqrt(np.abs(spec.values) / spec.alpha)
@@ -195,9 +194,9 @@ def build_from_dictionary(
         sys_q = [system[i] for i in range(n)]
 
         x(dl)
-        _sparse_lookup(idx_q + sys_q, [dl[0]], *tables[0], method=method)
-        _sparse_lookup(idx_q + [dl[0]] + sys_q, out_q, *tables[1], method=method)
-        _sparse_lookup(idx_q + [dl[0]] + out_q, sys_q, *tables[2], method=method)
+        _sparse_lookup(idx_q + sys_q, [dl[0]], *tables[0], lookup=lookup)
+        _sparse_lookup(idx_q + [dl[0]] + sys_q, out_q, *tables[1], lookup=lookup)
+        _sparse_lookup(idx_q + [dl[0]] + out_q, sys_q, *tables[2], lookup=lookup)
         # Swap only the lowest n system qubits so wider operand registers act as I_{2^{k-n}} x A.
         for i in range(n):
             swap(sys_q[i], out_q[i])
@@ -225,7 +224,7 @@ def build_from_dictionary(
 def _build_hermitian(
     cls: type[BlockEncoding],
     spec: "_SparseDictionary",
-    method: Literal["sequential", "low_depth"],
+    lookup: Literal["sequential", "low_depth"],
 ) -> BlockEncoding:
     """Theorem 3.3 Hermitian block-encoding for non-negative symmetric matrices with s0 <= 2**n."""
     n, m = spec.num_sys_qubits, spec.num_idx_qubits
@@ -256,9 +255,9 @@ def _build_hermitian(
 
         prepare(c_idx[0], amplitudes)
         x(c_del)
-        _sparse_lookup(c_idx_q + c_sys_q, [c_del], *tables[0], method=method)
-        _sparse_lookup(c_idx_q + [c_del] + c_sys_q, c_out_q, *tables[1], method=method)
-        _sparse_lookup(c_out_q + [c_del] + c_sys_q, c_idx_q, *tables[2], method=method)
+        _sparse_lookup(c_idx_q + c_sys_q, [c_del], *tables[0], lookup=lookup)
+        _sparse_lookup(c_idx_q + [c_del] + c_sys_q, c_out_q, *tables[1], lookup=lookup)
+        _sparse_lookup(c_out_q + [c_del] + c_sys_q, c_idx_q, *tables[2], lookup=lookup)
         for i in range(n):
             swap(c_idx_q[i], c_out_q[i])
 
@@ -405,7 +404,7 @@ def _sparse_lookup(
     target,
     addresses: np.ndarray,
     words: np.ndarray,
-    method: Literal["sequential", "low_depth"] = "sequential",
+    lookup: Literal["sequential", "low_depth"] = "sequential",
 ) -> None:
     """Apply ``|x>|y> -> |x>|y ^ f(x)>`` for a sparse lookup table ``f(addresses[t]) = words[t]``.
 
@@ -421,7 +420,7 @@ def _sparse_lookup(
             f"limit of JAX (enable jax_enable_x64 for up to 63 bits)."
         )
 
-    if method == "low_depth":
+    if lookup == "low_depth":
         _lookup_low_depth(index, target, addresses, words)
     else:
         _lookup_sequential(index, target, addresses, words)
@@ -495,3 +494,4 @@ def _cnot_tree(register: QuantumVariable, groups: list[list[int]], fan_out: bool
                 cx(parent, child)
             else:
                 cx(child, parent)
+
