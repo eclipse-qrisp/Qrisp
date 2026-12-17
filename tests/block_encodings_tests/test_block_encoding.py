@@ -41,14 +41,25 @@ from qrisp.operators import X, Y, Z
 
 def test_block_encoding_from_array():
     A = np.array([[0, 1, 0, 1], [1, 0, 0, 0], [0, 0, 1, 0], [1, 0, 0, 0]])
-    B = BlockEncoding.from_array(A)
+    for method in ("auto", "pauli"):
+        B = BlockEncoding.from_array(A, method=method)
 
-    @terminal_sampling
-    def main():
-        return B.apply_rus(lambda: QuantumFloat(2))()
+        @terminal_sampling
+        def main():
+            return B.apply_rus(lambda: QuantumFloat(2))()
 
-    res = main()
-    assert res == {1.0: 0.5, 3.0: 0.5}
+        res = main()
+        assert res == {1.0: 0.5, 3.0: 0.5}
+
+
+def test_block_encoding_from_array_dispatch_errors():
+    A = np.eye(2)
+    with pytest.raises(ValueError, match="Unknown block-encoding method"):
+        BlockEncoding.from_array(A, method="unknown")
+    with pytest.raises(TypeError, match="unexpected keyword argument"):
+        BlockEncoding.from_array(A, method="pauli", threshold=1e-2)
+    for legacy_name in ("from_fable", "from_sfable", "from_lsfable"):
+        assert not hasattr(BlockEncoding, legacy_name)
 
 
 def test_block_encoding_from_lcu():
