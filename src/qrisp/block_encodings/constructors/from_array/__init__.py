@@ -14,12 +14,19 @@
 # * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
 # ********************************************************************************
 
+from .fable import build_from_fable
 from .from_array import ArrayMethod, _ARRAY_METHODS, build_from_array
-from .pauli import MatrixType
+from .lsfable import build_from_lsfable
+from .pauli import MatrixType, build_from_pauli
+from .sfable import build_from_sfable
 
 __all__ = [
     "ArrayMethod",
     "MatrixType",
     "_ARRAY_METHODS",
     "build_from_array",
+    "build_from_fable",
+    "build_from_lsfable",
+    "build_from_pauli",
+    "build_from_sfable",
 ]

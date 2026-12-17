@@ -56,8 +56,10 @@ def test_block_encoding_from_array_dispatch_errors():
     A = np.eye(2)
     with pytest.raises(ValueError, match="Unknown block-encoding method"):
         BlockEncoding.from_array(A, method="unknown")
-    with pytest.raises(TypeError, match="unexpected keyword argument"):
+    with pytest.raises(TypeError, match=r"method='pauli'.*unexpected keyword argument.*'threshold'.*none"):
         BlockEncoding.from_array(A, method="pauli", threshold=1e-2)
+    with pytest.raises(TypeError, match=r"method='fable'.*unexpected keyword argument.*'bogus'.*'scale', 'threshold'"):
+        BlockEncoding.from_array(A, method="fable", bogus=1)
     for legacy_name in ("from_fable", "from_sfable", "from_lsfable"):
         assert not hasattr(BlockEncoding, legacy_name)
 
