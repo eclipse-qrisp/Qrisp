@@ -28,15 +28,20 @@ from qrisp.operators import QubitOperator
 MatrixType = Union[npt.NDArray[Any], csr_array, csr_matrix]
 
 
-def build_from_array(cls: type[BlockEncoding], A: MatrixType) -> BlockEncoding:
-    r"""Constructs a BlockEncoding from a 2-D array.
+def build_from_pauli(cls: type[BlockEncoding], A: MatrixType) -> BlockEncoding:
+    r"""Constructs a BlockEncoding from a 2-D array via Pauli decomposition.
+
+    Decomposes $A$ into a linear combination of Pauli strings
+    $A = \sum_i \alpha_i P_i$ using
+    :meth:`QubitOperator.from_matrix <qrisp.operators.qubit.QubitOperator.from_matrix>`
+    and constructs the resulting LCU block-encoding via :meth:`BlockEncoding.from_operator`.
 
     Parameters
     ----------
     cls : type[BlockEncoding]
         The class on which this constructor is invoked.
     A : ndarray | csr_array | csr_matrix
-        2-D array of shape ``(N,N,)`` for a power of two ``N``.
+        2-D array of shape ``(N, N)`` for a power of two ``N``.
 
     Returns
     -------
@@ -65,20 +70,37 @@ def build_from_array(cls: type[BlockEncoding], A: MatrixType) -> BlockEncoding:
     Examples
     --------
     >>> import numpy as np
+    >>> from qrisp import QuantumFloat, terminal_sampling
     >>> from qrisp.block_encodings import BlockEncoding
-    >>> A = np.array([[0,1,0,1],[1,0,0,0],[0,0,1,0],[1,0,0,0]])
-    >>> B = BlockEncoding.from_array(A)
+    >>>
+    >>> A = np.array([[0, 1, 0, 1],
+    ...               [1, 0, 0, 0],
+    ...               [0, 0, 1, 0],
+    ...               [1, 0, 0, 0]])
+    >>> B = BlockEncoding.from_array(A, method="pauli")
+    >>>
+    >>> @terminal_sampling
+    ... def main():
+    ...     return B.apply_rus(lambda: QuantumFloat(2))()
+    >>>
+    >>> res = main()
+    >>> print(res)  # doctest: +SKIP
+    {1.0: 0.5, 3.0: 0.5}
+    >>> sorted(res)
+    [1.0, 3.0]
+    >>> np.allclose(list(res.values()), 0.5)
+    True
 
     """
     shape = A.shape
+    N = shape[0] if len(shape) > 0 else 0
     # 1. Check if the array is 2D and square
-    if len(shape) != 2 or shape[0] != shape[1]:
+    if shape != (N, N):
         raise ValueError(f"Array must be square (N, N), but got {shape}.")
 
     # 2. Check if N is a power of two
-    N = shape[0]
     if not (N > 0 and (N & (N - 1)) == 0):
         raise ValueError(f"Size N={N} must be a power of two.")
 
-    O = QubitOperator.from_matrix(A, reverse_endianness=True)
-    return build_from_operator(cls, O)
+    op = QubitOperator.from_matrix(A, reverse_endianness=True)
+    return build_from_operator(cls, op)

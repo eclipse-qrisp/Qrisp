@@ -17,6 +17,23 @@ changelog enforcement.
 New Features
 ------------
 
+- **Method dispatch for** ``BlockEncoding.from_array`` **and 1-sparse decomposition block encoding**
+  :meth:`~qrisp.block_encodings.BlockEncoding.from_array` now accepts a ``method``
+  keyword argument (defaulting to ``"auto"``, which selects Pauli decomposition
+  :ref:`"pauli" <BlockEncoding.from_array-pauli>`) together with method-specific
+  keyword arguments, and adds :ref:`"one_sparse" <BlockEncoding.from_array-one_sparse>`,
+  which block-encodes a sparse matrix as a linear combination of 1-sparse matrices
+  (`Lapworth, Smalley, Sünderhauf, arXiv:2610.27915 <https://arxiv.org/abs/2610.27915>`_),
+  with subnormalisation :math:`\alpha=\sum_k\|A_k\|_{\max}`, which stays a small multiple of
+  :math:`\|A\|_2` for unstructured mesh matrices. It supports row-column, diagonal-offset and
+  offset-list addressing, direct, listed and bitwise rotations, and digitisation/binning of
+  the values via :func:`~qrisp.block_encodings.decompose_one_sparse` (rounded to nearest by
+  default; ``rounding="floor"`` reproduces Eq. 16 of the paper). The classical tools
+  :func:`~qrisp.block_encodings.decompose_one_sparse` (max-, row- and rowmax-search),
+  :func:`~qrisp.block_encodings.one_sparse_layout` and
+  :func:`~qrisp.block_encodings.rcm_reorder` are exported from :mod:`qrisp.block_encodings`.
+  (`PR #XXXX <https://github.com/eclipse-qrisp/Qrisp/pull/XXXX>`_)
+
 - **Pytree-aware return signatures for** ``sample()`` **and**
   ``expectation_value()``
   The return structure now mirrors the structure of the sampling kernel's
