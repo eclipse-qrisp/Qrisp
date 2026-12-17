@@ -21,8 +21,13 @@ from __future__ import annotations
 import numpy as np
 import numpy.typing as npt
 
+from qrisp.alg_primitives.state_preparation import prepare
 from qrisp.block_encodings._backends._state_space import build_state_space_transducer
 from qrisp.block_encodings.block_encoding_base import BlockEncoding
+from qrisp.core.gate_application_functions import mcx, x
+from qrisp.environments import conjugate, invert
+from qrisp.jasp import q_switch, qache
+from qrisp.qtypes import QuantumBool
 
 _ZERO_TOL = 1e-12
 _HERMITIAN_GRID_POINTS = 201
@@ -127,6 +132,63 @@ def _companion_realization(
     C = r * powers
 
     return A, B, C, D, q_pad, q0, gamma
+
+
+def _build_companion_encoding(
+    cls: type[BlockEncoding],
+    row0: np.ndarray,
+    gamma: float,
+    m: int,
+    n_coord: int,
+) -> BlockEncoding:
+    """Build a structured 2-ancilla (or 1-ancilla) BlockEncoding for a padded companion matrix.
+
+    Encodes ``A_pad = |0><v| + gamma * sum_{i=1}^{m-1} |i><i - 1|`` on ``coord`` using
+    ``O(m)`` gates and at most 2 ancilla qubits (independent of ``m``), with subnormalization
+    ``||v||_2 + gamma`` instead of the ``O(m^2)`` Pauli LCU from ``from_array``.
+    """
+    coord_dim = 1 << n_coord
+    row0_pad = np.zeros(coord_dim, dtype=complex)
+    row0_pad[:m] = row0
+    norm_v = float(np.linalg.norm(row0_pad))
+
+    def _apply_subdiag(b, coord):
+        # Flag b = 1 for j >= m - 1 before incrementing, killing both unused padded
+        # rows and wrap-around (2^n - 1 -> 0) in a single check without uncomputation.
+        if m == coord_dim:
+            mcx(coord, b[0])
+        else:
+            (b << (lambda q, c: q >= c))(coord, m - 1)
+        if n_coord == 1:
+            x(coord[0])
+        else:
+            coord += 1
+
+    if norm_v <= _ZERO_TOL:
+        # Pure polynomial (constant denominator): row 0 is zero, so only the subdiagonal remains.
+        @qache
+        def unitary_subdiag(b, coord):
+            _apply_subdiag(b, coord)
+
+        return cls(float(gamma), [QuantumBool().template()], unitary_subdiag, num_ops=1, is_hermitian=False)
+
+    amps_v_conj = row0_pad.conj() / norm_v
+    alpha_A = norm_v + float(gamma)
+    lcu_amps = np.array([np.sqrt(norm_v / alpha_A), np.sqrt(float(gamma) / alpha_A)], dtype=float)
+
+    def _apply_row0(b, coord):
+        # invert(prepare)(coord, v^*/||v||) maps |v>/||v|| -> |0>, then flag b = 1 iff coord != 0.
+        with invert():
+            prepare(coord, amps_v_conj)
+        x(b[0])
+        mcx(coord, b[0], ctrl_state=0)
+
+    @qache
+    def unitary(a, b, coord):
+        with conjugate(prepare)(a, lcu_amps):
+            q_switch(a, [_apply_row0, _apply_subdiag], b, coord)
+
+    return cls(alpha_A, [QuantumBool().template(), QuantumBool().template()], unitary, num_ops=1, is_hermitian=False)
 
 
 def _convert_kappa_bound(
@@ -302,6 +364,12 @@ def apply_rational(
         internal_kappa = None
 
     m = A.shape[0]
+    routing_encoder = None
+    if m >= 2:
+        n_coord = (m - 1).bit_length()
+        row0 = alpha * A[0, :]
+        routing_encoder = lambda c, _A_pad: _build_companion_encoding(c, row0, gamma, m, n_coord)
+
     try:
         return build_state_space_transducer(
             BlockEncoding,
@@ -312,6 +380,7 @@ def apply_rational(
             [self] * m,
             eps=eps,
             kappa=internal_kappa,
+            routing_encoder=routing_encoder,
         )
     except ValueError as err:
         if kappa is None and "Cannot infer kappa" in str(err):

@@ -310,6 +310,7 @@ def _build_multiport_transducer(  # noqa: PLR0913
     unroll_degree: int | None,
     eps: float,
     kappa: float | None,
+    routing_encoder: Callable[[type[BlockEncoding], np.ndarray], BlockEncoding],
 ) -> BlockEncoding:
     """Build the projected feedback term for an ``m >= 2`` multi-port transducer."""
     m = len(encodings)
@@ -331,7 +332,7 @@ def _build_multiport_transducer(  # noqa: PLR0913
         if unroll_degree == 0:
             inner_be = delta_be
         else:
-            be_A = _lift_coord_encoding(cls, _encode_routing_matrix(cls, A_pad), sys_num_ops)
+            be_A = _lift_coord_encoding(cls, routing_encoder(cls, A_pad), sys_num_ops)
             K = be_A @ delta_be
             # Evaluate the finite Neumann series sum_{k=0}^{unroll_degree} K^k via Horner's scheme.
             series = I_full
@@ -339,7 +340,7 @@ def _build_multiport_transducer(  # noqa: PLR0913
                 series = I_full + K @ series
             inner_be = delta_be @ series
     else:
-        be_A = _lift_coord_encoding(cls, _encode_routing_matrix(cls, A_pad), sys_num_ops)
+        be_A = _lift_coord_encoding(cls, routing_encoder(cls, A_pad), sys_num_ops)
         L = I_full - (be_A @ delta_be)
         # Scale kappa by L.alpha for BlockEncoding.inv (which inverts L / L.alpha)
         # and tighten eps by ||B|| * ||C_tilde|| to keep the projected error within eps.
@@ -362,6 +363,7 @@ def build_state_space_transducer(  # noqa: PLR0913, PLR0917
     eps: float = 1e-3,
     kappa: float | None = None,
     method: Literal["auto", "qsvt", "unroll"] = "auto",
+    routing_encoder: Callable[[type[BlockEncoding], np.ndarray], BlockEncoding] | None = None,
 ) -> BlockEncoding:
     r"""Construct a BlockEncoding from a state-space quantum transducer realization.
 
@@ -400,6 +402,9 @@ def build_state_space_transducer(  # noqa: PLR0913, PLR0917
         - ``"qsvt"``: general feedback inversion via :meth:`BlockEncoding.inv`.
         - ``"auto"``: selects ``"unroll"`` if :math:`A` is nilpotent, otherwise ``"qsvt"``.
         Default is ``"auto"``.
+    routing_encoder : Callable[[type[BlockEncoding], ndarray], BlockEncoding], optional
+        Custom 1-operand block encoder for the padded routing matrix ``A_pad``.
+        Defaults to :func:`_encode_routing_matrix` (Pauli LCU via ``from_array``).
 
     Returns
     -------
@@ -445,6 +450,7 @@ def build_state_space_transducer(  # noqa: PLR0913, PLR0917
             kappa=kappa,
         )
     else:
+        encoder = _encode_routing_matrix if routing_encoder is None else routing_encoder
         feedback_be = _build_multiport_transducer(
             cls,
             encodings,
@@ -454,6 +460,7 @@ def build_state_space_transducer(  # noqa: PLR0913, PLR0917
             unroll_degree=nilp_deg if chosen_method == "unroll" else None,
             eps=eps,
             kappa=kappa,
+            routing_encoder=encoder,
         )
 
     return feedback_be if D_scalar == 0 else D_scalar * I_sys + feedback_be

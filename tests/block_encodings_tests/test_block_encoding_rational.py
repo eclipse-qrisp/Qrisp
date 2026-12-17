@@ -22,7 +22,11 @@ from _helpers import compare_distributions, expected_distribution_from_matrix, s
 
 from qrisp import QuantumFloat, QuantumVariable, h, make_jaspr
 from qrisp.block_encodings import BlockEncoding
-from qrisp.block_encodings.transformations.rational import _companion_realization, _convert_kappa_bound
+from qrisp.block_encodings.transformations.rational import (
+    _build_companion_encoding,
+    _companion_realization,
+    _convert_kappa_bound,
+)
 from qrisp.jasp import count_ops
 from qrisp.operators import X, Z
 
@@ -218,6 +222,40 @@ def test_rational_unequal_degrees(p, q):
     psi = np.array([1.0, 0.0])
     res = sample_postselected(BE_rat, lambda: QuantumVariable(1))
     compare_distributions(res, expected_distribution_from_matrix(M_target, psi), 1, atol=2e-2)
+
+
+@pytest.mark.parametrize(
+    ("row0", "gamma", "expected_ancs"),
+    [
+        pytest.param(np.array([0.4, -0.3]), 0.7, 2, id="m2-real"),
+        pytest.param(np.array([0.3 + 0.2j, -0.4j, 0.25]), 0.6, 2, id="m3-complex-padded"),
+        pytest.param(np.array([0.2, -0.1, 0.3, -0.25]), 0.5, 2, id="m4-real"),
+        pytest.param(np.array([0.0, 0.0, 0.0]), 0.8, 1, id="m3-subdiag-only"),
+    ],
+)
+def test_companion_encoding_matches_matrix(row0, gamma, expected_ancs):
+    """_build_companion_encoding reproduces A_pad accurately with at most 2 ancillas."""
+    m = row0.size
+    n_coord = (m - 1).bit_length()
+    coord_dim = 1 << n_coord
+
+    A_pad = np.zeros((coord_dim, coord_dim), dtype=complex)
+    A_pad[0, :m] = row0
+    for i in range(1, m):
+        A_pad[i, i - 1] = gamma
+
+    be_A = _build_companion_encoding(BlockEncoding, row0, gamma, m, n_coord)
+    assert be_A.num_ancs == expected_ancs
+    assert np.isclose(float(be_A.alpha), float(np.linalg.norm(row0)) + gamma)
+
+    def prep():
+        qf = QuantumFloat(n_coord)
+        h(qf)
+        return qf
+
+    psi = np.ones(coord_dim, dtype=complex) / np.sqrt(coord_dim)
+    res = sample_postselected(be_A, prep)
+    compare_distributions(res, expected_distribution_from_matrix(A_pad, psi), n_coord, atol=1e-6)
 
 
 def test_rational_jasp_tracing_and_count_ops():
