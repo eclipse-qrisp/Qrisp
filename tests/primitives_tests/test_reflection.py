@@ -16,6 +16,8 @@
 
 """Tests for the reflection primitive with various input types, including under Jasp."""
 
+import numpy as np
+
 from qrisp import (
     OutcomeArray,
     QuantumArray,
@@ -161,3 +163,35 @@ def test_jasp_reflection():
 
     res = main()
     assert res == {0: 1.0}
+
+
+def test_reflection_method_khattar():
+    """method="khattar" builds the same operator as the default "auto"."""
+
+    def run(**kwargs):
+        qf = QuantumFloat(4)
+        h(qf)  # generic input state so the phase is visible
+        reflection(qf, ghz, phase=0.7, **kwargs)
+        # Amplitudes of qf only. Different mcp methods use different numbers of
+        # ancilla qubits, so the full statevectors have different sizes.
+        amplitude = qf.qs.statevector("function")
+        return np.array([complex(amplitude({qf: i})) for i in range(2**qf.size)])
+
+    sv_auto = run()
+    sv_khattar = run(method="khattar")
+    assert np.allclose(sv_auto, sv_khattar, atol=1e-6)
+    # The reduced state is normalised, so nothing is left on the ancillas.
+    assert np.isclose(np.linalg.norm(sv_khattar), 1, atol=1e-5)
+
+
+def test_reflection_quantum_array_global_phase():
+    """A QuantumArray input gives the same operator as one flat QuantumVariable, including the global phase."""
+
+    def unitary(make_qarg):
+        qarg = make_qarg()
+        reflection(qarg, ghz, phase=0.7)
+        return qarg.qs.compile().get_unitary()
+
+    u_array = unitary(lambda: QuantumArray(QuantumVariable(2), shape=(2,)))
+    u_flat = unitary(lambda: QuantumVariable(4))
+    assert np.allclose(u_array, u_flat, atol=1e-6)
