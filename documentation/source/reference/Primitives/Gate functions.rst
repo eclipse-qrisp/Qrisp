@@ -40,5 +40,6 @@ These functions facilitate the application of (elementary) quantum gates. Note t
    xxyy
    u3
    barrier
+   reset
    gphase
    id
