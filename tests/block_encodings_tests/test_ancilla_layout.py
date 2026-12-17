@@ -16,8 +16,11 @@
 
 """Tests for the ancilla layout helpers in qrisp.block_encodings."""
 
-from qrisp import QuantumBool, QuantumFloat, QuantumVariable, jaspify, measure, x
-from qrisp.block_encodings.ancilla_layout import _AncillaLayout, _maximum_layout_size
+import numpy as np
+
+from qrisp import QuantumBool, QuantumFloat, QuantumVariable, h, jaspify, measure, x
+from qrisp.block_encodings.ancilla_layout import _AncillaLayout, _make_workspace_branch, _maximum_layout_size
+from qrisp.jasp import q_switch
 
 
 def test_ancilla_layout_constructs_typed_views():
@@ -55,3 +58,49 @@ def test_ancilla_layout_constructs_jasp_views():
         return measure(shared_ancilla)
 
     assert main() == 7
+
+
+def test_make_workspace_branch_without_workspace():
+    """Without a workspace and without phase, _make_workspace_branch returns child_unitary directly."""
+    layout = _AncillaLayout.from_templates([])
+
+    def child(operand):
+        x(operand)
+
+    assert _make_workspace_branch(child, layout, has_workspace=False) is child
+
+
+def test_make_workspace_branch_with_workspace_and_phase():
+    """_make_workspace_branch unpacks shared workspace views and applies optional branch phase."""
+
+    def flip_anc(anc, operand):
+        x(anc)
+
+    def noop(operand):
+        pass
+
+    @jaspify
+    def main():
+        sel = QuantumFloat(1)
+        h(sel[0])
+        layout0 = _AncillaLayout.from_templates([QuantumBool().template()])
+        layout1 = _AncillaLayout.from_templates([])
+        shared_ws = QuantumVariable(_maximum_layout_size([layout0, layout1]))
+        operand = QuantumVariable(1)
+
+        branches = [
+            _make_workspace_branch(flip_anc, layout0, has_workspace=True),
+            _make_workspace_branch(noop, layout1, has_workspace=True, phase=np.pi),
+        ]
+        q_switch(sel, branches, shared_ws, operand)
+        # Undo ancilla flip on branch 0 so selector interference reflects only the pi phase on branch 1.
+        q_switch(
+            sel,
+            [_make_workspace_branch(flip_anc, layout0, has_workspace=True), lambda ws, op: None],
+            shared_ws,
+            operand,
+        )
+        h(sel[0])
+        return measure(sel)
+
+    assert main() == 1
