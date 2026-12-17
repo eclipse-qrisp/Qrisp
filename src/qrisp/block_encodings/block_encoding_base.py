@@ -1089,10 +1089,10 @@ class BlockEncoding:
         @classmethod
         def from_array(
             cls,
-            A: MatrixType | OneSparseDecomposition | None,
+            A: MatrixType | OneSparseDecomposition,
             method: Literal["one_sparse"],
             *,
-            decomposition: DecompositionMethod | OneSparseDecomposition = "max",
+            decomposition: DecompositionMethod = "max",
             addressing: Addressing = "auto",
             rotations: Rotations = "direct",
             rot_bits: int = 10,
@@ -1101,7 +1101,7 @@ class BlockEncoding:
         @classmethod
         def from_array(
             cls,
-            A: MatrixType | OneSparseDecomposition | None,
+            A: MatrixType | OneSparseDecomposition,
             method: ArrayMethod = "auto",
             **kwargs: Any,
         ) -> BlockEncoding:

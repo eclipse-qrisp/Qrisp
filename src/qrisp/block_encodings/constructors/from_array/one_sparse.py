@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Literal
@@ -108,12 +109,64 @@ def _resolve_addressing(addressing: str, dec: OneSparseDecomposition) -> str:
     return min(("row_col", "offset", "offset_list"), key=lambda a: widths[a])
 
 
+def _addressing_encoders(
+    addressing: str, n: int, offsets: tuple[int, ...]
+) -> tuple[int, Callable[[int, int], int], Callable[[int, int], int]]:
+    """Return ``(n_d, fwd_addr, bwd_addr)`` for encoding row/column indices into the address register."""
+    if addressing == "row_col":
+        return n, lambda i, _j: i, lambda _i, j: j
+    if addressing == "offset":
+        width = _signed_width(offsets[0], offsets[-1])
+        modulus = (1 << n) if width >= n else (1 << width)
+
+        def offset_enc(i: int, j: int) -> int:
+            return (i - j) % modulus
+
+        return min(width, n), offset_enc, offset_enc
+    pos = {d: p for p, d in enumerate(offsets)}
+
+    def pos_enc(i: int, j: int) -> int:
+        return pos[i - j]
+
+    return _addr_width(len(offsets)), pos_enc, pos_enc
+
+
 def _bitwise_code(a: float, bits: int) -> int:
     phi = 2.0 * np.arccos(np.clip(a, -1.0, 1.0))
     return int(np.clip(np.round(phi / (2.0 * np.pi) * (1 << bits)), 0, (1 << bits) - 1))
 
 
-def one_sparse_layout(  # noqa: PLR0912, PLR0913, PLR0915, PLR0917
+def _value_encoder(
+    dec: OneSparseDecomposition, rotations: str, rot_bits: int, value_decimals: int
+) -> tuple[int, int, int, tuple, int, Callable]:
+    """Return ``(n_val, offset_r, empty_val, values, num_rotations, val_of)`` for the value field."""
+    if rotations == "list":
+        keys = {}
+        for *_, a in dec.entries:
+            key = (round(float(np.real(a)), value_decimals), round(float(np.imag(a)), value_decimals))
+            keys.setdefault(key, a)
+        # Index 0 is reserved for "no entry" when some column of some A_k is empty.
+        offset_r = 1 if len(dec.entries) < dec.S * dec.N else 0
+        values = tuple(keys.values())
+        r_index = {key: t + offset_r for t, key in enumerate(keys)}
+        n_val = _addr_width(len(values) + offset_r)
+        num_rot = len(values) * (2 if dec.is_complex else 1)
+
+        def val_of(a):
+            return r_index[(round(float(np.real(a)), value_decimals), round(float(np.imag(a)), value_decimals))]
+
+        return n_val, offset_r, 0, values, num_rot, val_of
+
+    if rotations == "bitwise":
+        n_val = int(rot_bits)
+        # Angle pi leaves the data qubit in |1> for columns without an entry.
+        return n_val, 0, 1 << (n_val - 1), (), n_val, lambda a: _bitwise_code(float(a), n_val)
+
+    num_rot = len(dec.entries) * (2 if dec.is_complex else 1)
+    return 0, 0, 0, (), num_rot, lambda _a: 0
+
+
+def one_sparse_layout(
     decomposition: OneSparseDecomposition,
     addressing: Addressing = "auto",
     rotations: Rotations = "direct",
@@ -140,75 +193,12 @@ def one_sparse_layout(  # noqa: PLR0912, PLR0913, PLR0915, PLR0917
         raise ValueError("rotations='bitwise' supports real matrices only")
     if rotations == "bitwise" and int(rot_bits) < 1:
         raise ValueError(f"rot_bits must be a positive integer, got {rot_bits!r}")
+
     addressing = _resolve_addressing(addressing, dec)
-    N, n = dec.N, dec.n
-    offsets = dec.offsets
+    n_d, fwd_a, bwd_a = _addressing_encoders(addressing, dec.n, dec.offsets)
+    n_val, offset_r, empty_val, values, num_rotations, val_of = _value_encoder(dec, rotations, rot_bits, value_decimals)
 
-    # Addressing value written at (k, j) and erased at (k, i).
-    if addressing == "row_col":
-        n_d = n
-
-        def fwd_a(i, j):
-            return i
-
-        def bwd_a(i, j):
-            return j
-
-    elif addressing == "offset":
-        n_d = _signed_width(offsets[0], offsets[-1])
-        modulus = N if n_d >= n else 1 << n_d
-        n_d = min(n_d, n)
-
-        def fwd_a(i, j):
-            return (i - j) % modulus
-
-        bwd_a = fwd_a
-    else:
-        n_d = _addr_width(len(offsets))
-        pos = {d: p for p, d in enumerate(offsets)}
-
-        def fwd_a(i, j):
-            return pos[i - j]
-
-        bwd_a = fwd_a
-
-    # Value field: index into the list of distinct values, or the quantised rotation angle.
-    values: tuple = ()
-    offset_r = 0
-    if rotations == "list":
-        keys = {}
-        for *_, a in dec.entries:
-            key = (round(float(np.real(a)), value_decimals), round(float(np.imag(a)), value_decimals))
-            keys.setdefault(key, a)
-        # Index 0 is reserved for "no entry" when some column of some A_k is empty.
-        offset_r = 1 if len(dec.entries) < dec.S * N else 0
-        values = tuple(keys.values())
-        r_index = {key: t + offset_r for t, key in enumerate(keys)}
-        n_val = _addr_width(len(values) + offset_r)
-
-        def val_of(a):
-            return r_index[(round(float(np.real(a)), value_decimals), round(float(np.imag(a)), value_decimals))]
-
-        empty_val = 0
-        num_rotations = len(values) * (2 if dec.is_complex else 1)
-    elif rotations == "bitwise":
-        n_val = int(rot_bits)
-
-        def val_of(a):
-            return _bitwise_code(float(a), n_val)
-
-        empty_val = 1 << (n_val - 1)  # angle pi: data qubit -> |1>
-        num_rotations = n_val
-    else:
-        n_val = 0
-
-        def val_of(a):
-            return 0
-
-        empty_val = 0
-        num_rotations = len(dec.entries) * (2 if dec.is_complex else 1)
-
-    K = dec.S * N
+    N, K = dec.N, dec.S * dec.N
     fwd = [empty_val << n_d] * K
     bwd = [empty_val << n_d] * K
     present = [False] * K
@@ -221,12 +211,12 @@ def one_sparse_layout(  # noqa: PLR0912, PLR0913, PLR0915, PLR0917
     return OneSparseLayout(
         addressing=addressing,
         rotations=rotations,
-        n_c=n,
+        n_c=dec.n,
         n_sp=dec.s,
         n_d=n_d,
         n_val=n_val,
         num_rotations=num_rotations,
-        offsets=offsets,
+        offsets=dec.offsets,
         values=values,
         value_offset=offset_r,
         fwd_table=tuple(fwd),
@@ -235,38 +225,12 @@ def one_sparse_layout(  # noqa: PLR0912, PLR0913, PLR0915, PLR0917
     )
 
 
-def _data_rotation(a, data) -> None:
-    """Rotate the data qubit from |1> to a|0> + ... (for |a| <= 1, complex a allowed).
-
-    The data qubit starts in |1> (the "no entry" state); Ry(theta - pi)|1> = Ry(theta)|0> with
-    theta = 2 arccos(|a|), followed by a phase arg(a) on |0> for complex entries.
-    """
-    if np.iscomplexobj(a) and np.imag(a) != 0:
-        theta = 2.0 * np.arccos(np.clip(abs(a), 0.0, 1.0))
-        ry(float(theta - np.pi), data)
-        rz(float(-2.0 * np.angle(a)), data)
-    else:
-        theta = 2.0 * np.arccos(np.clip(float(np.real(a)), -1.0, 1.0))
-        ry(float(theta - np.pi), data)
-
-
-def _write_bits(value: int, target) -> None:
-    for b in range(value.bit_length()):
-        if (value >> b) & 1:
-            x(target[b])
-
-
-# In Jasp mode, function-mode q_switch calls branch functions with a traced index so that the
-# Jaspr stays O(1) in the table length. The helpers below are the traced counterparts of the
-# Python leaves: table lookups by jnp indexing and gates behind classical q_cond.
-
-
 def _is_static(value) -> bool:
     return isinstance(value, (int, np.integer))
 
 
 def _rotation_angles(a) -> tuple[float, float]:
-    """The (Ry, Rz) angles applied by :func:`_data_rotation`; ``(0, 0)`` for no entry."""
+    """Return ``(ry_angle, rz_angle)`` rotating ``|1>`` to ``a|0> + ...`` (``|a| <= 1``)."""
     if np.iscomplexobj(a) and np.imag(a) != 0:
         theta = 2.0 * np.arccos(np.clip(abs(a), 0.0, 1.0))
         return float(theta - np.pi), float(-2.0 * np.angle(a))
@@ -274,45 +238,157 @@ def _rotation_angles(a) -> tuple[float, float]:
     return float(theta - np.pi), 0.0
 
 
-def _staged(values, dtype):
-    """A classical table as a jnp array, for indexing with a traced leaf index.
+def _build_angle_tables(
+    entries: dict[int, float | complex], length: int, is_complex: bool
+) -> tuple[np.ndarray, np.ndarray | None]:
+    """Precompute ``(ry_table, rz_table)`` arrays with ``0.0`` at absent entries."""
+    ry_tab = np.zeros(length, dtype=np.float64)
+    rz_tab = np.zeros(length, dtype=np.float64) if is_complex else None
+    for idx, val in entries.items():
+        p, q = _rotation_angles(val)
+        ry_tab[idx] = p
+        if rz_tab is not None:
+            rz_tab[idx] = q
+    return ry_tab, rz_tab
 
-    Created inside the traced leaf from one NumPy array so it stays a single constant of the
-    leaf's jaxpr rather than O(K) scalar equations.
-    """
-    return jnp.asarray(np.asarray(values), dtype=dtype)
 
-
-def _traced_write(word, target, nbits: int) -> None:
+def _apply_table_xor(idx, table: np.ndarray, target, nbits: int) -> None:
+    """XOR ``table[idx]`` into ``target`` for a static or Jasp-traced index."""
+    if _is_static(idx):
+        word = int(table[idx])
+        for b in range(word.bit_length()):
+            if (word >> b) & 1:
+                x(target[b])
+        return
+    word = jnp.asarray(table, dtype=jnp.int64)[idx]
     for b in range(nbits):
         q_cond(((word >> b) & 1) == 1, lambda b=b: x(target[b]), lambda: None)
 
 
-def _traced_rotation(ry_angle, rz_angle, data, with_rz: bool) -> None:
+def _apply_table_rotation(idx, ry_tab: np.ndarray, rz_tab: np.ndarray | None, data) -> None:
+    """Apply ``Ry`` (and ``Rz`` if complex) from angle tables for a static or Jasp-traced index."""
+    if _is_static(idx):
+        if ry_tab[idx]:
+            ry(float(ry_tab[idx]), data)
+        if rz_tab is not None and rz_tab[idx]:
+            rz(float(rz_tab[idx]), data)
+        return
+    ry_angle = jnp.asarray(ry_tab, dtype=jnp.float64)[idx]
     q_cond(ry_angle != 0, lambda: ry(ry_angle, data), lambda: None)
-    if with_rz:
+    if rz_tab is not None:
+        rz_angle = jnp.asarray(rz_tab, dtype=jnp.float64)[idx]
         q_cond(rz_angle != 0, lambda: rz(rz_angle, data), lambda: None)
 
 
-def _xor_table_lookup(index, target, table: tuple[int, ...], nbits: int) -> None:
-    """XOR ``table[index]`` into ``target`` via :func:`q_switch <qrisp.q_switch>`."""
-    if not any(table):
+def _xor_table_lookup(index, target, table: np.ndarray, nbits: int) -> None:
+    """XOR ``table[index]`` into ``target`` via function-mode :func:`q_switch <qrisp.q_switch>`."""
+    if np.any(table):
+        q_switch(
+            index,
+            lambda t, tgt: _apply_table_xor(t, table, tgt, nbits),
+            target,
+            branch_amount=len(table),
+            method="tree",
+        )
+
+
+def _apply_forward_lookup(  # noqa: PLR0913, PLR0917
+    index,
+    target,
+    data,
+    lay: OneSparseLayout,
+    fwd_table: np.ndarray,
+    leaf_ry: np.ndarray | None,
+    leaf_rz: np.ndarray | None,
+) -> None:
+    """Load the address/value registers and (for ``"direct"``) rotate the data qubit."""
+    n_tgt = lay.n_d + lay.n_val
+    if lay.rotations != "direct":
+        _xor_table_lookup(index, target, fwd_table, n_tgt)
         return
+    assert leaf_ry is not None
 
-    def leaf(t, tgt) -> None:
-        if _is_static(t):
-            _write_bits(table[t], tgt)
+    def direct_leaf(t, dq, tgt=None):
+        if tgt is not None:
+            _apply_table_xor(t, fwd_table, tgt, n_tgt)
+        _apply_table_rotation(t, leaf_ry, leaf_rz, dq)
+
+    if n_tgt:
+        q_switch(
+            index,
+            lambda t, tgt, dq: direct_leaf(t, dq, tgt),
+            target,
+            data,
+            branch_amount=len(fwd_table),
+            method="tree",
+        )
+    else:
+        q_switch(index, direct_leaf, data, branch_amount=len(fwd_table), method="tree")
+
+
+def _apply_values(
+    lay: OneSparseLayout,
+    vreg,
+    data,
+    val_ry: np.ndarray | None,
+    val_rz: np.ndarray | None,
+) -> None:
+    """Rotate the data qubit according to the value register (for ``"list"`` or ``"bitwise"``)."""
+    if lay.rotations == "list":
+        assert val_ry is not None
+        if lay.n_val:
+            q_switch(
+                vreg,
+                lambda r, dq: _apply_table_rotation(r, val_ry, val_rz, dq),
+                data,
+                branch_amount=len(val_ry),
+                method="tree",
+            )
         else:
-            _traced_write(_staged(table, jnp.int64)[t], tgt, nbits)
+            _apply_table_rotation(0, val_ry, val_rz, data)
+    elif lay.rotations == "bitwise":
+        for t in range(lay.n_val):
+            with control(vreg[t]):
+                ry(2.0 * np.pi * (1 << t) / (1 << lay.n_val), data)
 
-    q_switch(index, leaf, target, branch_amount=len(table), method="tree")
+
+def _apply_move(lay: OneSparseLayout, areg, sys, add_offsets: np.ndarray | None) -> None:
+    """Move the system register from column ``j`` to row ``i`` according to ``lay.addressing``."""
+    n, n_d = lay.n_c, lay.n_d
+    N = 1 << n
+    if lay.addressing == "row_col":
+        for b in range(n):
+            swap(areg[b], sys[b])
+    elif lay.addressing == "offset":
+        if n_d:
+            gidney_adder(areg, sys)
+            if n_d < n:
+                # Sign extension: the top bit of a w-bit offset weighs -2^(w-1), not +2^(w-1).
+                with control(areg[n_d - 1]):
+                    gidney_adder((N - (1 << n_d)) % N, sys)
+    else:
+        assert add_offsets is not None
+        if len(add_offsets) == 1:
+            if add_offsets[0]:
+                gidney_adder(int(add_offsets[0]), sys)
+            return
+
+        def leaf(pos, sysq):
+            if _is_static(pos):
+                if add_offsets[pos]:
+                    gidney_adder(int(add_offsets[pos]), sysq)
+            else:
+                offset = jnp.asarray(add_offsets, dtype=jnp.int64)[pos]
+                q_cond(offset != 0, lambda: gidney_adder(offset, sysq), lambda: None)
+
+        q_switch(areg, leaf, sys, branch_amount=len(add_offsets), method="tree")
 
 
-def build_from_one_sparse(  # noqa: PLR0913, PLR0915
+def build_from_one_sparse(  # noqa: PLR0913
     cls: type[BlockEncoding],
-    A: MatrixType | OneSparseDecomposition | None = None,
+    A: MatrixType | OneSparseDecomposition,
     *,
-    decomposition: DecompositionMethod | OneSparseDecomposition = "max",
+    decomposition: DecompositionMethod = "max",
     addressing: Addressing = "auto",
     rotations: Rotations = "direct",
     rot_bits: int = 10,
@@ -376,14 +452,13 @@ def build_from_one_sparse(  # noqa: PLR0913, PLR0915
     ----------
     cls : type[BlockEncoding]
         The class on which this constructor is invoked.
-    A : array_like | csr_array | csr_matrix | OneSparseDecomposition, optional
+    A : array_like | csr_array | csr_matrix | OneSparseDecomposition
         Square real or complex matrix, or a precomputed :class:`OneSparseDecomposition` (for
         example from :func:`decompose_one_sparse` with ``digits``, ``bin_width``, or
-        ``max_matrices``). A matrix size that is not a power of two is zero-padded. Ignored if
-        ``decomposition`` is an :class:`OneSparseDecomposition`.
-    decomposition : {"max", "row", "rowmax"} or OneSparseDecomposition
-        The search heuristic of :func:`decompose_one_sparse`, or a precomputed decomposition.
-        Default is ``"max"``.
+        ``max_matrices``). A matrix size that is not a power of two is zero-padded.
+    decomposition : {"max", "row", "rowmax"}
+        The search heuristic of :func:`decompose_one_sparse` when ``A`` is a matrix. Ignored if
+        ``A`` is already a :class:`OneSparseDecomposition`. Default is ``"max"``.
     addressing : {"auto", "row_col", "offset", "offset_list"}
         See above. Default is ``"auto"``.
     rotations : {"direct", "list", "bitwise"}
@@ -456,167 +531,68 @@ def build_from_one_sparse(  # noqa: PLR0913, PLR0915
     4.0
 
     """
-    if isinstance(decomposition, OneSparseDecomposition):
-        dec = decomposition
-    elif isinstance(A, OneSparseDecomposition):
-        dec = A
-    else:
-        if A is None:
-            raise ValueError("Provide the matrix A or a precomputed OneSparseDecomposition")
-        dec = decompose_one_sparse(A, method=decomposition)
-
+    dec = A if isinstance(A, OneSparseDecomposition) else decompose_one_sparse(A, method=decomposition)
     lay = one_sparse_layout(dec, addressing, rotations, rot_bits)
     N, n, S, s = dec.N, dec.n, dec.S, dec.s
-    n_d, n_val = lay.n_d, lay.n_val
-    n_tgt = n_d + n_val
+    n_tgt = lay.n_d + lay.n_val
     K = S * N
-    fwd_table, bwd_table, present = lay.fwd_table, lay.bwd_table, lay.present
-    values = lay.values
 
     amps = np.zeros(1 << s)
     amps[:S] = np.sqrt(dec.beta / dec.alpha)
+    fwd_table = np.asarray(lay.fwd_table, dtype=np.int64)
+    bwd_table = np.asarray(lay.bwd_table, dtype=np.int64)
+    add_offsets = np.asarray([d % N for d in lay.offsets], dtype=np.int64) if lay.addressing == "offset_list" else None
 
-    # Value of the entry in column j of A_k, for the fused rotation of the forward lookup.
-    leaf_value = {j + N * k: a for k, _, j, a in dec.entries}
+    leaf_ry, leaf_rz = (
+        _build_angle_tables({j + N * k: a for k, _, j, a in dec.entries}, K, dec.is_complex)
+        if rotations == "direct"
+        else (None, None)
+    )
+    val_ry, val_rz = (
+        _build_angle_tables(
+            {lay.value_offset + r: a for r, a in enumerate(lay.values)},
+            lay.value_offset + len(lay.values),
+            dec.is_complex,
+        )
+        if rotations == "list"
+        else (None, None)
+    )
 
-    # Offsets as additions modulo N (two's complement in the address register).
-    if lay.addressing == "offset_list":
-        add_offsets = [d % N for d in lay.offsets]
-
-    # Rotation angles per leaf, for traced leaves in Jasp mode ((0, 0) = no gate).
-    is_complex = dec.is_complex
-    leaf_angles = [(0.0, 0.0)] * K
-    for t, a in leaf_value.items():
-        leaf_angles[t] = _rotation_angles(a)
-    value_angles = [(0.0, 0.0)] * lay.value_offset + [_rotation_angles(a) for a in values]
-
-    def direct_leaf(t, dq, tgt=None):
-        if _is_static(t):
-            if tgt is not None:
-                _write_bits(fwd_table[t], tgt)
-            if present[t]:
-                _data_rotation(leaf_value[t], dq)
-            return
-        if tgt is not None:
-            _traced_write(_staged(fwd_table, jnp.int64)[t], tgt, n_tgt)
-        ry_tab = _staged([p for p, _ in leaf_angles], jnp.float64)
-        rz_tab = _staged([q for _, q in leaf_angles], jnp.float64) if is_complex else None
-        _traced_rotation(ry_tab[t], rz_tab[t] if is_complex else None, dq, is_complex)
-
-    def forward_lookup(index, target, data) -> None:
-        if rotations == "direct":
-            if n_tgt:
-                q_switch(
-                    index,
-                    lambda t, tgt, dq: direct_leaf(t, dq, tgt),
-                    target,
-                    data,
-                    branch_amount=K,
-                    method="tree",
-                )
-            else:
-                q_switch(index, direct_leaf, data, branch_amount=K, method="tree")
-        else:
-            _xor_table_lookup(index, target, fwd_table, n_tgt)
-
-    def apply_values(vreg, data) -> None:
-        if rotations == "list":
-            offset_r = lay.value_offset
-
-            def leaf(r, dq):
-                if not _is_static(r):
-                    ry_tab = _staged([p for p, _ in value_angles], jnp.float64)
-                    rz_tab = _staged([q for _, q in value_angles], jnp.float64) if is_complex else None
-                    _traced_rotation(ry_tab[r], rz_tab[r] if is_complex else None, dq, is_complex)
-                elif r >= offset_r:
-                    _data_rotation(values[r - offset_r], dq)
-
-            if n_val:
-                q_switch(vreg, leaf, data, branch_amount=len(values) + offset_r, method="tree")
-            else:
-                leaf(0, data)
-        elif rotations == "bitwise":
-            for t in range(n_val):
-                with control(vreg[t]):
-                    ry(2.0 * np.pi * (1 << t) / (1 << n_val), data)
-
-    def move(areg, sys) -> None:
-        if lay.addressing == "row_col":
-            for b in range(n):
-                swap(areg[b], sys[b])
-        elif lay.addressing == "offset":
-            if n_d:
-                gidney_adder(areg, sys)
-                if n_d < n:
-                    # Sign extension: the top bit of a w-bit offset weighs -2^(w-1), not +2^(w-1).
-                    with control(areg[n_d - 1]):
-                        gidney_adder((N - (1 << n_d)) % N, sys)
-        else:
-            if len(add_offsets) == 1:
-                if add_offsets[0]:
-                    gidney_adder(add_offsets[0], sys)
-                return
-
-            def leaf(pos, sysq):
-                if not _is_static(pos):
-                    # Skip the zero offset at run time too, as the static branch does.
-                    offset = _staged(add_offsets, jnp.int64)[pos]
-                    q_cond(offset != 0, lambda: gidney_adder(offset, sysq), lambda: None)
-                elif add_offsets[pos]:
-                    gidney_adder(add_offsets[pos], sysq)
-
-            q_switch(areg, leaf, sys, branch_amount=len(add_offsets), method="tree")
-
-    has_k = s > 0
-    has_a = n_d > 0
-    has_v = n_val > 0
-
-    # The offset addition reads a register that the (controlled) forward lookup leaves at |0> when
-    # the control is off, so it is the identity there and can run uncontrolled. This also avoids the
-    # controlled quantum-summand gidney_adder, which has wrong relative phases (Qrisp issue #1087).
+    has_k, has_a, has_v = s > 0, lay.n_d > 0, lay.n_val > 0
+    # When ctrl is off, the controlled forward lookup leaves areg in |0>, so the offset adder is the
+    # identity and stays uncontrolled — avoiding the controlled quantum-summand gidney_adder bug (#1087).
     uncontrolled_move = lay.addressing == "offset"
 
     @custom_control
     def unitary(*args, ctrl=None) -> None:
-        data = args[0]
-        pos = 1
-        kreg = args[pos] if has_k else None
-        pos += has_k
-        areg = args[pos] if has_a else None
-        pos += has_a
-        vreg = args[pos] if has_v else None
-        operand = args[-1]
+        it = iter(args)
+        data = next(it)
+        kreg = next(it) if has_k else None
+        areg = next(it) if has_a else None
+        vreg = next(it) if has_v else None
+        operand = next(it)
 
         sys = operand.reg[:n]
-        k_bits = kreg.reg if has_k else None
-        target = None
-        if has_a and has_v:
-            target = areg.reg + vreg.reg
-        elif has_a:
-            target = areg.reg
-        elif has_v:
-            target = vreg.reg
+        index = sys + kreg.reg if has_k else sys
+        target = areg.reg + vreg.reg if (has_a and has_v) else (areg.reg if has_a else (vreg.reg if has_v else None))
 
         def controlled():
             return control(ctrl) if ctrl is not None else nullcontext()
 
         def body():
             with controlled():
-                # |0> -> |1>: columns without an entry leave the data qubit in |1>, so they cost no rotation.
+                # |0> -> |1>: columns without an entry stay in |1> at zero rotation cost.
                 if rotations != "bitwise":
                     x(data)
-                index_in = sys + k_bits if has_k else sys
-                forward_lookup(index_in, target, data)
-                apply_values(vreg, data)
-            if uncontrolled_move:
-                move(areg, sys)
-            else:
-                with controlled():
-                    move(areg, sys)
-            index_out = sys + k_bits if has_k else sys
+                _apply_forward_lookup(index, target, data, lay, fwd_table, leaf_ry, leaf_rz)
+                _apply_values(lay, vreg, data, val_ry, val_rz)
+
+            with nullcontext() if uncontrolled_move else controlled():
+                _apply_move(lay, areg, sys, add_offsets)
+
             if target is not None:
                 with controlled():
-                    _xor_table_lookup(index_out, target, bwd_table, n_tgt)
+                    _xor_table_lookup(index, target, bwd_table, n_tgt)
 
         # PREP is a conjugation, so it stays uncontrolled.
         if has_k:
@@ -626,11 +602,8 @@ def build_from_one_sparse(  # noqa: PLR0913, PLR0915
             body()
 
     templates = [QuantumBool().template()]
-    if has_k:
-        templates.append(QuantumFloat(s).template())
-    if has_a:
-        templates.append(QuantumFloat(n_d).template())
-    if has_v:
-        templates.append(QuantumFloat(n_val).template())
+    for width in (s, lay.n_d, lay.n_val):
+        if width:
+            templates.append(QuantumFloat(width).template())
 
     return cls(dec.alpha, templates, unitary, num_ops=1, is_hermitian=False)

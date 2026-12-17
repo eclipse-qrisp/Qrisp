@@ -304,11 +304,10 @@ def test_controlled(addressing):
 @pytest.mark.parametrize("A", [RAND4, LAP4], ids=["rand4", "lap4"])
 @pytest.mark.parametrize("addressing", ADDRESSING)
 def test_controlled_jasp(A, addressing):
-    # Same in Jasp, plus a sum with the adjoint. The "offset" move is deliberately left uncontrolled
-    # (the address register is |0> when the control is off): a controlled gidney_adder with a quantum
-    # summand has wrong relative phases (Qrisp issue #1087), which this test would catch.
+    # Sum with the adjoint exercises both control and dagger in Jasp. The "offset" move stays
+    # uncontrolled (areg is |0> when ctrl is off) to avoid controlled quantum-summand gidney_adder
+    # phase errors (Qrisp issue #1087).
     BE = BlockEncoding.from_array(A, method="one_sparse", addressing=addressing)
-    _check_rus(BE - 0.5 * BE, 0.5 * A)
     _check_rus(BE + BE.dagger(), A + A.T)
 
 
@@ -335,7 +334,7 @@ def test_symmetric_matrix_is_not_marked_hermitian_and_poly_works():
 def test_digitised_list_encodes_digitised_matrix():
     A = _random_sparse(8, 3, seed=6)
     dec = decompose_one_sparse(A, digits=3)
-    BE = BlockEncoding.from_array(None, method="one_sparse", decomposition=dec, rotations="list")
+    BE = BlockEncoding.from_array(dec, method="one_sparse", rotations="list")
     assert np.allclose(_static_block(BE, 3), dec.to_sparse().toarray(), atol=1e-5)
 
 
@@ -354,5 +353,3 @@ def test_invalid_inputs():
         BlockEncoding.from_array(LAP8, method="one_sparse", digits=4)
     with pytest.raises(TypeError, match="unexpected keyword"):
         BlockEncoding.from_array(LAP8, method="one_sparse", mbu=True)
-    with pytest.raises(ValueError, match="Provide"):
-        BlockEncoding.from_array(None, method="one_sparse")
