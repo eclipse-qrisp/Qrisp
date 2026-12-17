@@ -109,65 +109,56 @@ def build_from_lsfable(
     **One rotation per nonzero entry.** Block-encode a sparse $8\times 8$ matrix with 5 nonzero
     entries. The circuit has 6 rotations, and the scale is chosen automatically.
 
-    ::
-
-        import numpy as np
-        from qrisp import *
-        from qrisp.block_encodings import BlockEncoding
-
-        N = 8
-        A = np.zeros((N, N))
-        A[0, 3], A[2, 5], A[4, 1], A[6, 6], A[7, 2] = 0.5, -0.8, 0.3, 0.9, -0.4
-
-        BE = BlockEncoding.from_array(A, method="lsfable")
-        print(BE.resources(QuantumFloat(3))["gate counts"]["ry"])
-        # 6
+    >>> import numpy as np
+    >>> from qrisp import QuantumFloat
+    >>> from qrisp.block_encodings import BlockEncoding
+    >>>
+    >>> N = 8
+    >>> A = np.zeros((N, N))
+    >>> A[0, 3], A[2, 5], A[4, 1], A[6, 6], A[7, 2] = 0.5, -0.8, 0.3, 0.9, -0.4
+    >>>
+    >>> BE = BlockEncoding.from_array(A, method="lsfable")
+    >>> print(BE.resources(QuantumFloat(3))["gate counts"]["ry"])
+    6
 
     The encoded matrix is $\gamma H\sin(HAH/\gamma)H$ with $\gamma=\alpha/N$, which agrees with $A$
     up to a relative error of 1%:
 
-    ::
-
-        from scipy.linalg import hadamard
-
-        gamma = BE.alpha / N
-        print(gamma)
-        # 1.182789804729906
-
-        H = hadamard(N) / np.sqrt(N)
-        A_enc = gamma * H @ np.sin(H @ A @ H / gamma) @ H
-        print(np.linalg.norm(A_enc - A) / np.linalg.norm(A))
-        # 0.009960517873363557
+    >>> from scipy.linalg import hadamard
+    >>>
+    >>> gamma = BE.alpha / N
+    >>> print(gamma)  # doctest: +SKIP
+    1.182789804729906
+    >>> H = hadamard(N) / np.sqrt(N)
+    >>> A_enc = gamma * H @ np.sin(H @ A @ H / gamma) @ H
+    >>> rel_err = float(np.linalg.norm(A_enc - A) / np.linalg.norm(A))
+    >>> print(rel_err)  # doctest: +SKIP
+    0.009960517873363557
+    >>> rel_err <= 0.01
+    True
 
     **Large sparse matrices.** For a SciPy sparse matrix and an explicit ``scale``, $\hat A$ is
     never computed: the classical preprocessing takes $O(\mathrm{nnz}\log\mathrm{nnz})$ time and
     the circuit has $\mathrm{nnz}(A)+1$ rotations. In this mode, the approximation error is not
     checked.
 
-    ::
-
-        from scipy.sparse import random as sparse_random
-
-        A_sp = sparse_random(256, 256, density=2 / 256, format="csr", random_state=0)
-        BE_sp = BlockEncoding.from_array(A_sp, method="lsfable", scale=1.0)
-
-        print(A_sp.nnz, BE_sp.resources(QuantumFloat(8))["gate counts"]["ry"], BE_sp.alpha)
-        # 512 513 256.0
+    >>> from scipy.sparse import random as sparse_random
+    >>>
+    >>> A_sp = sparse_random(256, 256, density=2 / 256, format="csr", random_state=0)
+    >>> BE_sp = BlockEncoding.from_array(A_sp, method="lsfable", scale=1.0)
+    >>> print(A_sp.nnz, BE_sp.resources(QuantumFloat(8))["gate counts"]["ry"], BE_sp.alpha)
+    512 513 256.0
 
     **Automatic scale.** For structured matrices, the entries of $\hat A$ are large. With the
     paper's choice $\gamma = 1$, LS-FABLE is then inaccurate and a warning is emitted. The
     automatic scale keeps the error at 1%, at the cost of a larger subnormalization:
 
-    ::
-
-        L = 2 * np.eye(N) - np.eye(N, k=1) - np.eye(N, k=-1)
-
-        BE_1 = BlockEncoding.from_array(L, method="lsfable", scale=1.0)
-        # UserWarning: LS-FABLE encodes A with a relative error of 91.4% at scale=1.0.
-        # scale=12.88 (the default) guarantees at most 1%, at the cost of a larger subnormalization.
-
-        print(BlockEncoding.from_array(L, method="lsfable").alpha)
-        # 103.02617062759971
+    >>> L = 2 * np.eye(N) - np.eye(N, k=1) - np.eye(N, k=-1)
+    >>> BE_1 = BlockEncoding.from_array(L, method="lsfable", scale=1.0)  # doctest: +SKIP
+    >>> # UserWarning: LS-FABLE encodes A with a relative error of 91.4% at scale=1.0.
+    >>> # scale=12.88 (the default) guarantees at most 1%, at the cost of a larger subnormalization.
+    >>> round(BlockEncoding.from_array(L, method="lsfable").alpha, 2)
+    103.03
 
     """
     A, N, n = _validate(A, threshold)

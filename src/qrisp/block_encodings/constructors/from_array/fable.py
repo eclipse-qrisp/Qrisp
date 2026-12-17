@@ -101,66 +101,60 @@ def build_from_fable(
     **Applying the block-encoding.** Block-encode a real $4\times 4$ matrix and apply it to
     $\ket{0}$. After post-selection, the operand holds the normalized first column of $A$.
 
-    ::
-
-        import numpy as np
-        from qrisp import *
-        from qrisp.block_encodings import BlockEncoding
-
-        A = np.array([[0.2, -0.5, 0.0, 0.3],
-                      [0.4,  0.1, 0.6, 0.0],
-                      [0.0, -0.3, 0.2, 0.5],
-                      [0.7,  0.0, 0.1, -0.2]])
-
-        BE = BlockEncoding.from_array(A, method="fable")
-        print(BE.alpha)  # N * max|a_ij| = 4 * 0.7
-        # 2.8
-
-        @terminal_sampling
-        def main():
-            return BE.apply_rus(lambda: QuantumFloat(2))()
-
-        print(main())
-        # {3.0: 0.7101449091797282, 1.0: 0.2318840726562175, 0.0: 0.05797101816405437}
-
-        print(A[:, 0]**2 / np.sum(A[:, 0]**2))
-        # [0.05797101 0.23188406 0.         0.71014493]
+    >>> import numpy as np
+    >>> from qrisp import QuantumFloat, terminal_sampling
+    >>> from qrisp.block_encodings import BlockEncoding
+    >>>
+    >>> A = np.array([[0.2, -0.5, 0.0, 0.3],
+    ...               [0.4,  0.1, 0.6, 0.0],
+    ...               [0.0, -0.3, 0.2, 0.5],
+    ...               [0.7,  0.0, 0.1, -0.2]])
+    >>> BE = BlockEncoding.from_array(A, method="fable")
+    >>> print(BE.alpha)  # N * max|a_ij| = 4 * 0.7
+    2.8
+    >>>
+    >>> @terminal_sampling
+    ... def main():
+    ...     return BE.apply_rus(lambda: QuantumFloat(2))()
+    >>>
+    >>> res = main()
+    >>> print(res)  # doctest: +SKIP
+    {3.0: 0.7101449091797282, 1.0: 0.2318840726562175, 0.0: 0.05797101816405437}
+    >>> probs = A[:, 0] ** 2 / np.sum(A[:, 0] ** 2)
+    >>> np.allclose([res.get(i, 0.0) for i in range(4)], probs)
+    True
 
     **Compression.** Smooth matrices have few large Walsh-domain angles, so a small ``threshold``
     removes most rotations. For a $16\times 16$ Gaussian kernel matrix (256 rotations without
     compression; 4 angles of this symmetric matrix vanish exactly):
 
-    ::
-
-        N = 16
-        i, j = np.indices((N, N))
-        K = np.exp(-((i - j) / 4) ** 2)
-
-        for threshold in [0, 1e-3, 1e-2, 5e-2]:
-            BE_K = BlockEncoding.from_array(K, method="fable", threshold=threshold)
-            print(threshold, BE_K.resources(QuantumFloat(4))["gate counts"]["ry"])
-        # 0 252
-        # 0.001 108
-        # 0.01 72
-        # 0.05 32
+    >>> N = 16
+    >>> i, j = np.indices((N, N))
+    >>> K = np.exp(-((i - j) / 4) ** 2)
+    >>> for threshold in [0, 1e-3, 1e-2, 5e-2]:
+    ...     BE_K = BlockEncoding.from_array(K, method="fable", threshold=threshold)
+    ...     print(threshold, BE_K.resources(QuantumFloat(4))["gate counts"]["ry"])
+    0 252
+    0.001 108
+    0.01 72
+    0.05 32
 
     **Composition.** FABLE block-encodings support all :ref:`BlockEncoding` operations. For instance,
     ``BE @ BE`` block-encodes $A^2$ (with subnormalization $\alpha^2$):
 
-    ::
-
-        BE2 = BE @ BE
-
-        @terminal_sampling
-        def main():
-            return BE2.apply_rus(lambda: QuantumFloat(2))()
-
-        print(main())
-        # {2.0: 0.7578796179682301, 1.0: 0.20630377484084853, 0.0: 0.03581660719092137}
-
-        A2 = A @ A
-        print(np.round(A2[:, 0]**2 / np.sum(A2[:, 0]**2), 6))
-        # [0.035817 0.206304 0.75788  0.      ]
+    >>> BE2 = BE @ BE
+    >>>
+    >>> @terminal_sampling
+    ... def main():
+    ...     return BE2.apply_rus(lambda: QuantumFloat(2))()
+    >>>
+    >>> res2 = main()
+    >>> print(res2)  # doctest: +SKIP
+    {2.0: 0.7578796179682301, 1.0: 0.20630377484084853, 0.0: 0.03581660719092137}
+    >>> A2 = A @ A
+    >>> probs2 = A2[:, 0] ** 2 / np.sum(A2[:, 0] ** 2)
+    >>> np.allclose([res2.get(i, 0.0) for i in range(4)], probs2)
+    True
 
     """
     A, _, _ = _validate(A, threshold)

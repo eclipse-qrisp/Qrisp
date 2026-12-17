@@ -1042,6 +1042,8 @@ class BlockEncoding:
     # only.
     # ------------------------------------------------------------------
     if TYPE_CHECKING:
+        from typing import Literal, Optional, overload
+
         from .block_encoding_arithmetic import (
             apply_add,
             apply_kron,
@@ -1053,7 +1055,6 @@ class BlockEncoding:
             build_linear_combination,
             build_product,
         )
-        from typing import Literal, Optional, overload
 
         from .constructors import (
             build_from_eye,

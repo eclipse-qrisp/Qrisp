@@ -109,8 +109,7 @@ New Features
   size independent of matrix density):
 
   * :ref:`"pauli" <BlockEncoding.from_array-pauli>` constructs a block-encoding
-    of the Hermitian part via Pauli decomposition and LCU (also selected by
-    ``method="auto"``).
+    via Pauli decomposition and LCU (also selected by ``method="auto"``).
   * :ref:`"fable" <BlockEncoding.from_array-fable>` implements FABLE
     (`arXiv:2205.00081 <https://arxiv.org/abs/2205.00081>`_) for arbitrary real
     or complex :math:`2^n \times 2^n` matrices using :math:`n + 1` ancillas and

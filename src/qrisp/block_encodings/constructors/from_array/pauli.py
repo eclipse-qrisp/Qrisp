@@ -31,8 +31,8 @@ MatrixType = Union[npt.NDArray[Any], csr_array, csr_matrix]
 def build_from_pauli(cls: type[BlockEncoding], A: MatrixType) -> BlockEncoding:
     r"""Constructs a BlockEncoding from a 2-D array via Pauli decomposition.
 
-    Decomposes the Hermitian part $O = (A + A^{\dagger}) / 2$ into a linear combination of
-    Pauli strings $O = \sum_i \alpha_i P_i$ using
+    Decomposes $A$ into a linear combination of Pauli strings
+    $A = \sum_i \alpha_i P_i$ using
     :meth:`QubitOperator.from_matrix <qrisp.operators.qubit.QubitOperator.from_matrix>`
     and constructs the resulting LCU block-encoding via :meth:`BlockEncoding.from_operator`.
 
@@ -69,24 +69,27 @@ def build_from_pauli(cls: type[BlockEncoding], A: MatrixType) -> BlockEncoding:
 
     Examples
     --------
-    ::
-
-        import numpy as np
-        from qrisp import QuantumFloat, terminal_sampling
-        from qrisp.block_encodings import BlockEncoding
-
-        A = np.array([[0, 1, 0, 1],
-                      [1, 0, 0, 0],
-                      [0, 0, 1, 0],
-                      [1, 0, 0, 0]])
-        B = BlockEncoding.from_array(A, method="pauli")
-
-        @terminal_sampling
-        def main():
-            return B.apply_rus(lambda: QuantumFloat(2))()
-
-        print(main())
-        # {1.0: 0.5, 3.0: 0.5}
+    >>> import numpy as np
+    >>> from qrisp import QuantumFloat, terminal_sampling
+    >>> from qrisp.block_encodings import BlockEncoding
+    >>>
+    >>> A = np.array([[0, 1, 0, 1],
+    ...               [1, 0, 0, 0],
+    ...               [0, 0, 1, 0],
+    ...               [1, 0, 0, 0]])
+    >>> B = BlockEncoding.from_array(A, method="pauli")
+    >>>
+    >>> @terminal_sampling
+    ... def main():
+    ...     return B.apply_rus(lambda: QuantumFloat(2))()
+    >>>
+    >>> res = main()
+    >>> print(res)  # doctest: +SKIP
+    {1.0: 0.5, 3.0: 0.5}
+    >>> sorted(res)
+    [1.0, 3.0]
+    >>> np.allclose(list(res.values()), 0.5)
+    True
 
     """
     shape = A.shape

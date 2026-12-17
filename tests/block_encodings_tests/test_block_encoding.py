@@ -133,14 +133,15 @@ def test_block_encoding_from_array(matrix, expected_hermitian):
     _assert_block_encoding_matches_matrix(B, dense, b)
 
 
-def test_block_encoding_from_array_hermitian_exact():
+@pytest.mark.parametrize("method", ["auto", "pauli"])
+def test_block_encoding_from_array_hermitian_exact(method):
     """Exact sampling regression check for a Hermitian BlockEncoding.from_array."""
     M = np.array([[0, 1, 0, 1], [1, 0, 0, 0], [0, 0, 1, 0], [1, 0, 0, 0]])
-    B = BlockEncoding.from_array(M)
+    B = BlockEncoding.from_array(M, method=method)
 
-        @terminal_sampling
-        def main():
-            return B.apply_rus(lambda: QuantumFloat(2))()
+    @terminal_sampling
+    def main():
+        return B.apply_rus(lambda: QuantumFloat(2))()
 
     assert main() == {1.0: 0.5, 3.0: 0.5}
 

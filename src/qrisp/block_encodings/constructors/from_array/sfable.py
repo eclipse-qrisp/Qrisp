@@ -86,26 +86,23 @@ def build_from_sfable(
     nonzero entries, given as a SciPy sparse matrix, and compare the number of rotations with
     FABLE at the same threshold.
 
-    ::
-
-        import numpy as np
-        from scipy.sparse import csr_array
-        from qrisp import *
-        from qrisp.block_encodings import BlockEncoding
-
-        rng = np.random.default_rng(1)
-        N = 16
-        A = np.zeros((N, N))
-        A.flat[rng.choice(N * N, 2 * N, replace=False)] = rng.uniform(-1, 1, 2 * N)
-        A = csr_array(A)
-
-        BE_s = BlockEncoding.from_array(A, method="sfable", threshold=1e-2)
-        BE_f = BlockEncoding.from_array(A, method="fable", threshold=1e-2)
-
-        print(BE_s.resources(QuantumFloat(4))["gate counts"]["ry"])
-        # 47
-        print(BE_f.resources(QuantumFloat(4))["gate counts"]["ry"])
-        # 203
+    >>> import numpy as np
+    >>> from scipy.sparse import csr_array
+    >>> from qrisp import QuantumFloat
+    >>> from qrisp.block_encodings import BlockEncoding
+    >>>
+    >>> rng = np.random.default_rng(1)
+    >>> N = 16
+    >>> A = np.zeros((N, N))
+    >>> A.flat[rng.choice(N * N, 2 * N, replace=False)] = rng.uniform(-1, 1, 2 * N)
+    >>> A = csr_array(A)
+    >>>
+    >>> BE_s = BlockEncoding.from_array(A, method="sfable", threshold=1e-2)
+    >>> BE_f = BlockEncoding.from_array(A, method="fable", threshold=1e-2)
+    >>> print(BE_s.resources(QuantumFloat(4))["gate counts"]["ry"])
+    47
+    >>> print(BE_f.resources(QuantumFloat(4))["gate counts"]["ry"])
+    203
 
     With fewer rotations, S-FABLE is also more accurate here: the spectral-norm errors
     $\|A-\alpha\tilde A\|_2$ of the encoded matrices are about $0.092$ (S-FABLE) and $0.135$ (FABLE).
@@ -114,15 +111,12 @@ def build_from_sfable(
     the structure that FABLE exploits: FABLE needs fewer rotations and has the smaller
     subnormalization.
 
-    ::
-
-        L = 2 * np.eye(N) - np.eye(N, k=1) - np.eye(N, k=-1)
-
-        for method in ["fable", "sfable"]:
-            BE_L = BlockEncoding.from_array(L, method=method)
-            print(method, BE_L.resources(QuantumFloat(4))["gate counts"]["ry"], BE_L.alpha)
-        # fable 159 32.0
-        # sfable 256 62.0
+    >>> L = 2 * np.eye(N) - np.eye(N, k=1) - np.eye(N, k=-1)
+    >>> for method in ["fable", "sfable"]:
+    ...     BE_L = BlockEncoding.from_array(L, method=method)
+    ...     print(method, BE_L.resources(QuantumFloat(4))["gate counts"]["ry"], BE_L.alpha)
+    fable 159 32.0
+    sfable 256 62.0
 
     """
     A, N, _ = _validate(A, threshold)

@@ -90,7 +90,7 @@ def build_from_array(
         - ``"auto"``: Automatically selects a block-encoding method
           (currently :ref:`"pauli" <BlockEncoding.from_array-pauli>`).
         - :ref:`"pauli" <BlockEncoding.from_array-pauli>`: Pauli decomposition via LCU
-          (encodes the Hermitian part $(A + A^{\dagger})/2$).
+          (supports Hermitian and non-Hermitian matrices).
         - :ref:`"fable" <BlockEncoding.from_array-fable>`: Fast Approximate BLock-Encoding (FABLE).
         - :ref:`"sfable" <BlockEncoding.from_array-sfable>`: Sparse FABLE (S-FABLE).
         - :ref:`"lsfable" <BlockEncoding.from_array-lsfable>`: Lazy Sparse FABLE (LS-FABLE).
@@ -127,8 +127,8 @@ def build_from_array(
          - Ancillas
          - Key Parameters
        * - :ref:`"pauli" <BlockEncoding.from_array-pauli>`
-         - Hermitian part $(A + A^{\dagger})/2$ (dense or sparse)
-         - $\sum_i \alpha_i$ (Pauli $\ell_1$-norm)
+         - Arbitrary real or complex (dense or sparse)
+         - $\sum_i |\alpha_i|$ (Pauli $\ell_1$-norm)
          - $\lceil \log_2 M \rceil$
          - —
        * - :ref:`"fable" <BlockEncoding.from_array-fable>`
@@ -148,29 +148,40 @@ def build_from_array(
          - ``threshold``, ``scale``
 
     Here $M$ denotes the number of nonzero Pauli terms in the decomposition of
-    $(A + A^{\dagger})/2$, and $\hat{A} = H^{\otimes n} A H^{\otimes n}$.
+    $A$, and $\hat{A} = H^{\otimes n} A H^{\otimes n}$.
 
     Examples
     --------
     Construct a block-encoding using the default method (Pauli decomposition):
 
-    ::
+    >>> import numpy as np
+    >>> from qrisp import QuantumFloat, terminal_sampling
+    >>> from qrisp.block_encodings import BlockEncoding
+    >>>
+    >>> A = np.array([[0, 1, 0, 1],
+    ...               [1, 0, 0, 0],
+    ...               [0, 0, 1, 0],
+    ...               [1, 0, 0, 0]])
+    >>> B = BlockEncoding.from_array(A)
+    >>>
+    >>> @terminal_sampling
+    ... def main():
+    ...     return B.apply_rus(lambda: QuantumFloat(2))()
+    >>>
+    >>> res = main()
+    >>> print(res)  # doctest: +SKIP
+    {1.0: 0.5, 3.0: 0.5}
+    >>> sorted(res)
+    [1.0, 3.0]
+    >>> np.allclose(list(res.values()), 0.5)
+    True
 
-        import numpy as np
-        from qrisp.block_encodings import BlockEncoding
+    Construct a block-encoding of a matrix using FABLE with optional
+    Walsh-domain compression:
 
-        A = np.array([[0, 1, 0, 1],
-                      [1, 0, 0, 0],
-                      [0, 0, 1, 0],
-                      [1, 0, 0, 0]])
-        B = BlockEncoding.from_array(A)
-
-    Construct a block-encoding of a general (possibly non-Hermitian) matrix using
-    FABLE with optional Walsh-domain compression:
-
-    ::
-
-        B_fable = BlockEncoding.from_array(A, method="fable", threshold=1e-2)
+    >>> B_fable = BlockEncoding.from_array(A, method="fable", threshold=1e-2)
+    >>> B_fable.alpha
+    4.0
 
     """
     selected = _resolve_auto_method(A) if method == "auto" else method
