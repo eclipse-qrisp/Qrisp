@@ -28,20 +28,25 @@ from qrisp.operators import QubitOperator
 MatrixType = Union[npt.NDArray[Any], csr_array, csr_matrix]
 
 
-def build_from_array(cls: type[BlockEncoding], A: MatrixType) -> BlockEncoding:
-    r"""Constructs a BlockEncoding from a 2-D array.
+def build_from_pauli(cls: type[BlockEncoding], A: MatrixType) -> BlockEncoding:
+    r"""Constructs a BlockEncoding from a 2-D array via Pauli decomposition.
+
+    Decomposes the Hermitian part $O = (A + A^{\dagger}) / 2$ into a linear combination of
+    Pauli strings $O = \sum_i \alpha_i P_i$ using
+    :meth:`QubitOperator.from_matrix <qrisp.operators.qubit.QubitOperator.from_matrix>`
+    and constructs the resulting LCU block-encoding via :meth:`BlockEncoding.from_operator`.
 
     Parameters
     ----------
     cls : type[BlockEncoding]
         The class on which this constructor is invoked.
     A : ndarray | csr_array | csr_matrix
-        2-D array of shape ``(N,N,)`` for a power of two ``N``.
+        2-D array of shape ``(N, N)`` for a power of two ``N``.
 
     Returns
     -------
     BlockEncoding
-        A BlockEncoding representing the Hermitian part $(A+A^{\dagger})/2$.
+        A BlockEncoding representing the Hermitian part $(A + A^{\dagger}) / 2$.
 
     Raises
     ------
@@ -52,27 +57,41 @@ def build_from_array(cls: type[BlockEncoding], A: MatrixType) -> BlockEncoding:
 
     Notes
     -----
-    - Block encoding based on Pauli decomposition $O=\sum_i\alpha_i P_i$ where $\alpha_i$ are real positive coefficients
-      and $P_i$ are Pauli strings (including the respective sign).
+    - Block encoding based on Pauli decomposition $O = \sum_i \alpha_i P_i$ where $\alpha_i$
+      are real positive coefficients and $P_i$ are Pauli strings (including the respective sign).
     - **Normalization**: The block-encoding normalization factor is $\alpha = \sum_i \alpha_i$.
 
     Examples
     --------
-    >>> import numpy as np
-    >>> from qrisp.block_encodings import BlockEncoding
-    >>> A = np.array([[0,1,0,1],[1,0,0,0],[0,0,1,0],[1,0,0,0]])
-    >>> B = BlockEncoding.from_array(A)
+    ::
+
+        import numpy as np
+        from qrisp import QuantumFloat, terminal_sampling
+        from qrisp.block_encodings import BlockEncoding
+
+        A = np.array([[0, 1, 0, 1],
+                      [1, 0, 0, 0],
+                      [0, 0, 1, 0],
+                      [1, 0, 0, 0]])
+        B = BlockEncoding.from_array(A, method="pauli")
+
+        @terminal_sampling
+        def main():
+            return B.apply_rus(lambda: QuantumFloat(2))()
+
+        print(main())
+        # {1.0: 0.5, 3.0: 0.5}
 
     """
     shape = A.shape
+    N = shape[0] if len(shape) > 0 else 0
     # 1. Check if the array is 2D and square
-    if len(shape) != 2 or shape[0] != shape[1]:
+    if shape != (N, N):
         raise ValueError(f"Array must be square (N, N), but got {shape}.")
 
     # 2. Check if N is a power of two
-    N = shape[0]
     if not (N > 0 and (N & (N - 1)) == 0):
         raise ValueError(f"Size N={N} must be a power of two.")
 
-    O = QubitOperator.from_matrix(A, reverse_endianness=True)
-    return build_from_operator(cls, O)
+    op = QubitOperator.from_matrix(A, reverse_endianness=True)
+    return build_from_operator(cls, op)

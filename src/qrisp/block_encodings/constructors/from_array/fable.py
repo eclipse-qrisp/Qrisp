@@ -24,7 +24,7 @@ from scipy.linalg import hadamard
 from scipy.sparse import issparse
 
 from qrisp.block_encodings.block_encoding_base import BlockEncoding
-from qrisp.block_encodings.constructors.from_array import MatrixType
+from qrisp.block_encodings.constructors.from_array.pauli import MatrixType
 from qrisp.core import QuantumVariable
 from qrisp.core.gate_application_functions import cx, h, ry, rz, swap
 from qrisp.environments import conjugate, control
@@ -35,6 +35,7 @@ from qrisp.qtypes import QuantumBool
 def build_from_fable(
     cls: type[BlockEncoding],
     A: MatrixType,
+    *,
     threshold: float = 0.0,
     scale: Optional[float] = None,
 ) -> BlockEncoding:
@@ -67,7 +68,7 @@ def build_from_fable(
         The class on which this constructor is invoked.
     A : ndarray | csr_array | csr_matrix
         2-D array of shape ``(N, N)`` for a power of two ``N >= 2``.
-    threshold : float
+    threshold : float, optional
         Compression threshold $\delta\geq 0$ on the Walsh-domain full rotation angles.
         The default is 0 (exact block-encoding; use a small value such as ``1e-12`` to prune
         floating-point zeros on structured matrices).
@@ -111,7 +112,7 @@ def build_from_fable(
                       [0.0, -0.3, 0.2, 0.5],
                       [0.7,  0.0, 0.1, -0.2]])
 
-        BE = BlockEncoding.from_fable(A)
+        BE = BlockEncoding.from_array(A, method="fable")
         print(BE.alpha)  # N * max|a_ij| = 4 * 0.7
         # 2.8
 
@@ -136,7 +137,7 @@ def build_from_fable(
         K = np.exp(-((i - j) / 4) ** 2)
 
         for threshold in [0, 1e-3, 1e-2, 5e-2]:
-            BE_K = BlockEncoding.from_fable(K, threshold=threshold)
+            BE_K = BlockEncoding.from_array(K, method="fable", threshold=threshold)
             print(threshold, BE_K.resources(QuantumFloat(4))["gate counts"]["ry"])
         # 0 252
         # 0.001 108

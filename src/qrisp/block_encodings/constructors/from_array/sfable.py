@@ -22,13 +22,14 @@ from scipy.linalg import hadamard
 from scipy.sparse import issparse
 
 from qrisp.block_encodings.block_encoding_base import BlockEncoding
-from qrisp.block_encodings.constructors.from_array import MatrixType
-from qrisp.block_encodings.constructors.from_fable import _fable_core, _validate
+from qrisp.block_encodings.constructors.from_array.fable import _fable_core, _validate
+from qrisp.block_encodings.constructors.from_array.pauli import MatrixType
 
 
 def build_from_sfable(
     cls: type[BlockEncoding],
     A: MatrixType,
+    *,
     threshold: float = 0.0,
     scale: Optional[float] = None,
 ) -> BlockEncoding:
@@ -36,8 +37,8 @@ def build_from_sfable(
 
     S-FABLE (`Kuklinski & Rempfer, 2024 <https://arxiv.org/abs/2401.04234>`_) block-encodes the
     Hadamard-conjugated matrix $\hat A = H^{\otimes n} A H^{\otimes n}$ with
-    :meth:`FABLE <from_fable>` and undoes the transformation by $n$ additional Hadamard gates on
-    each side of the system register:
+    :ref:`FABLE <BlockEncoding.from_array-fable>` and undoes the transformation by $n$ additional
+    Hadamard gates on each side of the system register:
 
     .. math::
 
@@ -47,7 +48,8 @@ def build_from_sfable(
     so most rotations of the FABLE oracle of $\hat A$ can be removed with a small ``threshold``.
     Empirically, an unstructured sparse matrix with $O(N)$ nonzero entries needs $O(N)$
     rotations and $O(N\log N)$ CNOT gates. S-FABLE loses this advantage for structured matrices
-    (e.g. many equal entries or symmetries), where :meth:`from_fable` usually compresses better.
+    (e.g. many equal entries or symmetries), where :ref:`"fable" <BlockEncoding.from_array-fable>`
+    usually compresses better.
 
     Parameters
     ----------
@@ -55,7 +57,7 @@ def build_from_sfable(
         The class on which this constructor is invoked.
     A : ndarray | csr_array | csr_matrix
         2-D array of shape ``(N, N)`` for a power of two ``N >= 2``.
-    threshold : float
+    threshold : float, optional
         Compression threshold $\delta\geq 0$ on the Walsh-domain full rotation angles of the FABLE
         oracle of $\hat A$. The default is 0 (exact block-encoding).
     scale : float, optional
@@ -97,8 +99,8 @@ def build_from_sfable(
         A.flat[rng.choice(N * N, 2 * N, replace=False)] = rng.uniform(-1, 1, 2 * N)
         A = csr_array(A)
 
-        BE_s = BlockEncoding.from_sfable(A, threshold=1e-2)
-        BE_f = BlockEncoding.from_fable(A, threshold=1e-2)
+        BE_s = BlockEncoding.from_array(A, method="sfable", threshold=1e-2)
+        BE_f = BlockEncoding.from_array(A, method="fable", threshold=1e-2)
 
         print(BE_s.resources(QuantumFloat(4))["gate counts"]["ry"])
         # 47
@@ -116,11 +118,11 @@ def build_from_sfable(
 
         L = 2 * np.eye(N) - np.eye(N, k=1) - np.eye(N, k=-1)
 
-        for name, constructor in [("FABLE", BlockEncoding.from_fable), ("S-FABLE", BlockEncoding.from_sfable)]:
-            BE_L = constructor(L)
-            print(name, BE_L.resources(QuantumFloat(4))["gate counts"]["ry"], BE_L.alpha)
-        # FABLE 159 32.0
-        # S-FABLE 256 62.0
+        for method in ["fable", "sfable"]:
+            BE_L = BlockEncoding.from_array(L, method=method)
+            print(method, BE_L.resources(QuantumFloat(4))["gate counts"]["ry"], BE_L.alpha)
+        # fable 159 32.0
+        # sfable 256 62.0
 
     """
     A, N, _ = _validate(A, threshold)

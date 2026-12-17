@@ -24,13 +24,13 @@ from scipy.linalg import hadamard
 from scipy.sparse import issparse
 
 from qrisp.block_encodings.block_encoding_base import BlockEncoding
-from qrisp.block_encodings.constructors.from_array import MatrixType
-from qrisp.block_encodings.constructors.from_fable import (
+from qrisp.block_encodings.constructors.from_array.fable import (
     _is_real,
     _make_block_encoding,
     _ucr_program_sparse,
     _validate,
 )
+from qrisp.block_encodings.constructors.from_array.pauli import MatrixType
 from qrisp.core.gate_application_functions import ry
 
 _MAX_RELATIVE_ERROR = 1e-2
@@ -39,13 +39,14 @@ _MAX_RELATIVE_ERROR = 1e-2
 def build_from_lsfable(
     cls: type[BlockEncoding],
     A: MatrixType,
+    *,
     threshold: float = 0.0,
     scale: Optional[float] = None,
 ) -> BlockEncoding:
     r"""Constructs an approximate BlockEncoding of a sparse real matrix using LS-FABLE (Lazy S-FABLE).
 
     LS-FABLE (`Kuklinski & Rempfer, 2024 <https://arxiv.org/abs/2401.04234>`_) uses the
-    :meth:`S-FABLE <from_sfable>` circuit, but linearizes the oracle angles,
+    :ref:`S-FABLE <BlockEncoding.from_array-sfable>` circuit, but linearizes the oracle angles,
     $\arccos(x)\approx\pi/2 - x$, for the (small) entries $x$ of $\hat A/\gamma$,
     $\hat A = H^{\otimes n}AH^{\otimes n}$. The Walsh-domain rotation angles of the oracle are
     then given directly by the entries of $A$:
@@ -73,7 +74,7 @@ def build_from_lsfable(
         The class on which this constructor is invoked.
     A : ndarray | csr_array | csr_matrix
         Real 2-D array of shape ``(N, N)`` for a power of two ``N >= 2``.
-    threshold : float
+    threshold : float, optional
         Compression threshold $\delta\geq 0$ on the Walsh-domain full rotation angles $|\hat\theta|$.
         The default is 0 (one rotation per nonzero entry of $A$, plus one if $a_{00} = 0$).
     scale : float, optional
@@ -118,7 +119,7 @@ def build_from_lsfable(
         A = np.zeros((N, N))
         A[0, 3], A[2, 5], A[4, 1], A[6, 6], A[7, 2] = 0.5, -0.8, 0.3, 0.9, -0.4
 
-        BE = BlockEncoding.from_lsfable(A)
+        BE = BlockEncoding.from_array(A, method="lsfable")
         print(BE.resources(QuantumFloat(3))["gate counts"]["ry"])
         # 6
 
@@ -148,7 +149,7 @@ def build_from_lsfable(
         from scipy.sparse import random as sparse_random
 
         A_sp = sparse_random(256, 256, density=2 / 256, format="csr", random_state=0)
-        BE_sp = BlockEncoding.from_lsfable(A_sp, scale=1.0)
+        BE_sp = BlockEncoding.from_array(A_sp, method="lsfable", scale=1.0)
 
         print(A_sp.nnz, BE_sp.resources(QuantumFloat(8))["gate counts"]["ry"], BE_sp.alpha)
         # 512 513 256.0
@@ -161,11 +162,11 @@ def build_from_lsfable(
 
         L = 2 * np.eye(N) - np.eye(N, k=1) - np.eye(N, k=-1)
 
-        BE_1 = BlockEncoding.from_lsfable(L, scale=1.0)
+        BE_1 = BlockEncoding.from_array(L, method="lsfable", scale=1.0)
         # UserWarning: LS-FABLE encodes A with a relative error of 91.4% at scale=1.0.
         # scale=12.88 (the default) guarantees at most 1%, at the cost of a larger subnormalization.
 
-        print(BlockEncoding.from_lsfable(L).alpha)
+        print(BlockEncoding.from_array(L, method="lsfable").alpha)
         # 103.02617062759971
 
     """
@@ -189,7 +190,7 @@ def build_from_lsfable(
                     f"LS-FABLE encodes A with a relative error of {error:.1%} at scale={scale}. "
                     f"scale={_auto_scale(A_hat):.4g} (the default) guarantees at most 1%, "
                     "at the cost of a larger subnormalization.",
-                    stacklevel=2,
+                    stacklevel=3,
                 )
 
     # Walsh-domain angles: -2 a_pq / (N gamma) at mask p + N*q, plus the constant pi at mask 0
