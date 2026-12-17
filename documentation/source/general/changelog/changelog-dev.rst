@@ -116,10 +116,13 @@ New Features
   * Accepts dense or sparse (``csr_array``/``csr_matrix``), real or complex
     input of any size ``N >= 2``; non-power-of-two sizes are zero-padded at no
     extra gate cost.
-  * Two lookup implementations: ``lookup="sequential"`` (default), whose traced
-    Jaspr size is independent of the number of nonzero entries, and
+  * Three lookup implementations: ``lookup="sequential"`` (default), whose
+    traced Jaspr size is independent of the number of nonzero entries;
     ``lookup="low_depth"``, the paper's logarithmic-depth construction that
-    trades depth for ancilla qubits.
+    trades depth for ancilla qubits; and ``lookup="unary"``, a pruned
+    Gidney-elbow unary-iteration oracle (with custom control and self-inverse
+    traced inversion) that cuts T and CNOT counts by roughly an order of
+    magnitude with :math:`O(1)` elbow ancillas.
   * ``hermitian=True`` builds a Hermitian block-encoding
     (:math:`U_A = U_A^\dagger`, Theorem 3.3) for real, non-negative, symmetric
     matrices, which the polynomial transformations can use directly.

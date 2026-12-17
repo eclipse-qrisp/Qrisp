@@ -1087,7 +1087,7 @@ class BlockEncoding:
             A: MatrixType,
             method: Literal["dictionary"],
             *,
-            lookup: Literal["sequential", "low_depth"] = "sequential",
+            lookup: Literal["sequential", "low_depth", "unary"] = "sequential",
             decimals: int = 12,
             hermitian: bool = False,
         ) -> BlockEncoding: ...

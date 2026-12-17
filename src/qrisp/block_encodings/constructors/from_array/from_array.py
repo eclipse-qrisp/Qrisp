@@ -175,4 +175,3 @@ def build_from_array(
         raise ValueError(f"Unknown block-encoding method {method!r}. Expected one of: {valid}.")
     _validate_method_kwargs(selected, builder, kwargs)
     return builder(cls, A, **kwargs)
-

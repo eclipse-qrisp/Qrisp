@@ -104,4 +104,3 @@ def build_from_pauli(cls: type[BlockEncoding], A: MatrixType) -> BlockEncoding:
 
     op = QubitOperator.from_matrix(A, reverse_endianness=True)
     return build_from_operator(cls, op)
-

@@ -29,18 +29,19 @@ from qrisp.block_encodings.block_encoding_base import BlockEncoding
 from qrisp.block_encodings.constructors.from_array.pauli import MatrixType
 from qrisp.core import QuantumVariable
 from qrisp.core.gate_application_functions import cx, mcx, swap, x
-from qrisp.environments import conjugate, control, invert
+from qrisp.environments import conjugate, control, custom_control, invert
 from qrisp.jasp import jrange, qache
 from qrisp.qtypes import QuantumBool
 
 _MATRIX_NDIM = 2
+_LOOKUPS = ("sequential", "low_depth", "unary")
 
 
 def build_from_dictionary(
     cls: type[BlockEncoding],
     A: MatrixType,
     *,
-    lookup: Literal["sequential", "low_depth"] = "sequential",
+    lookup: Literal["sequential", "low_depth", "unary"] = "sequential",
     decimals: int = 12,
     hermitian: bool = False,
 ) -> BlockEncoding:
@@ -73,13 +74,18 @@ def build_from_dictionary(
     A : array_like | csr_array | csr_matrix
         2-D square array of shape ``(N, N)`` with ``N >= 2``. Real or complex. Non-power-of-two
         sizes are implicitly zero-padded to ``2**n`` at no extra gate cost.
-    lookup : {"sequential", "low_depth"}, optional
+    lookup : {"sequential", "low_depth", "unary"}, optional
         Lookup implementation for the sparse Boolean memories.
 
         - ``"sequential"`` (default): one multi-controlled X per nonzero entry; depth
           $O(s\log n)$, $O(n)$ ancillas, $O(1)$ Jaspr size.
         - ``"low_depth"``: Theorem 4.5 parallel CNOT-tree lookup; depth $O(\log((m+n)s))$
           (excluding PREP/UNPREP), $O((m+n)s)$ ancillas.
+        - ``"unary"``: unary iteration with Gidney elbows (`Babbush et al. 2018
+          <https://arxiv.org/abs/1805.03662>`_) that skips address ranges without entries; $O_c$ is
+          two such lookups, the first writing ``del`` and ``out`` at once. About $4$ T gates per
+          elbow and at most $s\log_2(s_0 2^n)$ elbows per lookup, so typically an order of magnitude
+          fewer T and CX gates than ``"sequential"``, and $O(1)$ ancillas. The Jaspr grows with $s$.
 
     decimals : int, optional
         Entries agreeing to ``decimals`` decimals are grouped; entries rounding to zero are
@@ -145,7 +151,7 @@ def build_from_dictionary(
     >>> np.allclose([res[0.0], res[1.0], res[7.0]], [2 / 3, 1 / 6, 1 / 6])
     True
 
-    Compare sequential and low-depth lookups (pass ``max_qubits=...`` for larger matrices):
+    Compare the lookup implementations (pass ``max_qubits=...`` for larger matrices):
 
     >>> BE_ld = BlockEncoding.from_array(A, method="dictionary", lookup="low_depth")
     >>> res_seq = BE.resources(QuantumFloat(3))
@@ -157,6 +163,15 @@ def build_from_dictionary(
     >>> res_ld["depth"] < res_seq["depth"] and res_ld["qubits"] > res_seq["qubits"]
     True
 
+    The unary-iteration lookups need far fewer gates and T gates:
+
+    >>> BE_un = BlockEncoding.from_array(A, method="dictionary", lookup="unary")
+    >>> res_un = BE_un.resources(QuantumFloat(3))
+    >>> print("unary", res_un["depth"], res_un["qubits"], res_un["gate counts"]["t"])  # doctest: +SKIP
+    unary 317 13 92
+    >>> res_un["gate counts"]["t"] < res_seq["gate counts"]["t"] / 10
+    True
+
     Build a Hermitian block-encoding directly for the signless cycle Laplacian:
 
     >>> Q = 2 * np.eye(N) + np.eye(N, k=1) + np.eye(N, k=-1)
@@ -166,8 +181,8 @@ def build_from_dictionary(
     4.0 True
 
     """
-    if lookup not in ("sequential", "low_depth"):
-        raise ValueError(f"Unknown lookup {lookup!r}. Possible lookups are: 'sequential', 'low_depth'.")
+    if lookup not in _LOOKUPS:
+        raise ValueError(f"Unknown lookup {lookup!r}. Possible lookups are: {', '.join(map(repr, _LOOKUPS))}.")
 
     spec = _build_dictionary(A, decimals)
     if hermitian:
@@ -181,25 +196,11 @@ def build_from_dictionary(
         phases = np.exp(1j * np.angle(spec.values)) if np.iscomplexobj(spec.values) else np.sign(spec.values)
         prep_amplitudes = np.pad(magnitudes * phases, (0, 2**m - len(spec.values)))
 
-    # Sparse Boolean memory tables (addresses, words) for O_c1, O_c2, O_c3; zero words are no-ops.
-    tables = [
-        _drop_zero_words(spec.items | (spec.cols << m), np.ones_like(spec.items)),  # O_c1: [idx, sys] -> del
-        _drop_zero_words(spec.items | (spec.cols << (m + 1)), spec.rows),  # O_c2: [idx, del, sys] -> out
-        _drop_zero_words(spec.items | (spec.rows << (m + 1)), spec.cols),  # O_c3: [idx, del, out] -> sys
-    ]
+    oracle = _make_column_oracle(spec.items, spec.rows, spec.cols, m, n, lookup)
 
     def column_oracle(idx, dl, out, system):
-        idx_q = [idx[i] for i in range(m)]
-        out_q = [out[i] for i in range(n)]
-        sys_q = [system[i] for i in range(n)]
-
-        x(dl)
-        _sparse_lookup(idx_q + sys_q, [dl[0]], *tables[0], lookup=lookup)
-        _sparse_lookup(idx_q + [dl[0]] + sys_q, out_q, *tables[1], lookup=lookup)
-        _sparse_lookup(idx_q + [dl[0]] + out_q, sys_q, *tables[2], lookup=lookup)
-        # Swap only the lowest n system qubits so wider operand registers act as I_{2^{k-n}} x A.
-        for i in range(n):
-            swap(sys_q[i], out_q[i])
+        # Act only on the lowest n system qubits so wider operand registers act as I_{2^{k-n}} x A.
+        oracle([idx[i] for i in range(m)], dl[0], [out[i] for i in range(n)], [system[i] for i in range(n)])
 
     @qache
     def unitary(idx, dl, out, system):
@@ -224,7 +225,7 @@ def build_from_dictionary(
 def _build_hermitian(
     cls: type[BlockEncoding],
     spec: "_SparseDictionary",
-    lookup: Literal["sequential", "low_depth"],
+    lookup: Literal["sequential", "low_depth", "unary"],
 ) -> BlockEncoding:
     """Theorem 3.3 Hermitian block-encoding for non-negative symmetric matrices with s0 <= 2**n."""
     n, m = spec.num_sys_qubits, spec.num_idx_qubits
@@ -394,6 +395,99 @@ def _dictionary_items(rows, cols, values, decimals):
     return item_values, items
 
 
+def _column_oracle_tables(items, rows, cols, m: int) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Sparse Boolean memory tables ``(addresses, words)`` of $O_{c_1}, O_{c_2}, O_{c_3}$ for ``m`` index qubits.
+
+    Zero words are dropped since they are no-ops.
+    """
+    return [
+        _drop_zero_words(items | (cols << m), np.ones_like(items)),  # O_c1: [idx, sys] -> del
+        _drop_zero_words(items | (cols << (m + 1)), rows),  # O_c2: [idx, del, sys] -> out
+        _drop_zero_words(items | (rows << (m + 1)), cols),  # O_c3: [idx, del, out] -> sys
+    ]
+
+
+def _make_column_oracle(items, rows, cols, m: int, n: int, lookup: str):  # noqa: PLR0913, PLR0917
+    r"""Return ``oracle(idx_q, dl, out_q, sys_q)``, the column oracle $O_c$ on qubit lists.
+
+    ``m`` and ``n`` are the widths of ``idx_q`` and ``sys_q``. For ``lookup="unary"`` see
+    :func:`_unary_column_oracle`; otherwise it is :func:`_column_oracle` with three sparse lookups.
+    """
+    if lookup == "unary":
+        return _unary_column_oracle(items, rows, cols, n)
+    tables = _column_oracle_tables(items, rows, cols, m)
+
+    def oracle(idx_q, dl, out_q, sys_q) -> None:
+        _column_oracle(idx_q, dl, out_q, sys_q, tables, lookup)
+
+    return oracle
+
+
+def _unary_column_oracle(items, rows, cols, n: int):
+    r"""Column oracle $O_c$ from two pruned unary-iteration lookups (Gidney elbows).
+
+    1. ``x(dl)``, then one lookup on the address $(j, l)$ (column low, key high) writes
+       $(\text{del},\text{out})\mathrel{\oplus}=(1, c_l(j))$ for every entry. This fuses $O_{c_1}$ and $O_{c_2}$.
+    2. One lookup on $(c_l(j), l)$ erases the column: $\text{sys}\mathrel{\oplus}=j$ ($O_{c_3}$). Its address
+       does not contain ``del``: on the ``del = 1`` branch it changes ``sys``, but that branch is
+       orthogonal to the block-encoded subspace and no later gate maps it back.
+    3. With ``sys = 0``, two CNOT layers move the row from ``out`` to ``sys`` (instead of a SWAP).
+
+    Under control, the lookups are conditioned on the control qubit at the root of the unary
+    iteration, and only the second CNOT layer becomes Toffolis.
+    """
+    from qrisp.block_encodings.constructors._data_loading_compat import _unary_lookup
+
+    first = (cols | (items << n), 1 | (rows << 1))
+    keep = cols != 0
+    second = ((rows | (items << n))[keep], cols[keep])
+
+    @custom_control
+    def oracle(idx_q, dl, out_q, sys_q, ctrl=None) -> None:
+        if ctrl is None:
+            x(dl)
+        else:
+            cx(ctrl, dl)
+        _unary_lookup(sys_q + idx_q, [dl, *out_q], *first, ctrl=ctrl)
+        _unary_lookup(out_q + idx_q, sys_q, *second, ctrl=ctrl)
+        for i in range(n):
+            cx(out_q[i], sys_q[i])
+            if ctrl is None:
+                cx(sys_q[i], out_q[i])
+            else:
+                mcx([ctrl, sys_q[i]], out_q[i])
+
+    return oracle
+
+
+def _column_oracle(  # noqa: PLR0913, PLR0917
+    idx_q: list,
+    dl,
+    out_q: list,
+    sys_q: list,
+    tables: list[tuple[np.ndarray, np.ndarray]],
+    lookup: Literal["sequential", "low_depth"],
+    between=None,
+) -> None:
+    r"""Apply the column oracle $O_c$ of Yang et al. (Eq. 3.4) on qubit lists.
+
+    $O_c\ket{l}\ket{0}_{\text{del}}\ket{0}_{\text{out}}\ket{j} = \ket{l}\ket{0}\ket{0}\ket{c_l(j)}$
+    for $j\in S_c(l)$, and $\ket{l}\ket{1}\ket{j}\ket{0}$ otherwise.
+
+    ``between``, if given, is called after $O_{c_2}$ and before $O_{c_3}$. There ``out_q`` holds the
+    row $c_l(j)$ and ``sys_q`` still holds the column $j$ (on the ``del = 0`` branch), which is where
+    the block-sparse encoding by subnormalization applies its position-controlled block encodings.
+    """
+    x(dl)
+    _sparse_lookup(idx_q + sys_q, [dl], *tables[0], lookup=lookup)
+    _sparse_lookup(idx_q + [dl] + sys_q, out_q, *tables[1], lookup=lookup)
+    if between is not None:
+        between()
+    _sparse_lookup(idx_q + [dl] + out_q, sys_q, *tables[2], lookup=lookup)
+    for i in range(len(sys_q)):
+        swap(sys_q[i], out_q[i])
+
+
 def _drop_zero_words(addresses: np.ndarray, words: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     mask = words != 0
     return addresses[mask], words[mask]
@@ -404,7 +498,7 @@ def _sparse_lookup(
     target,
     addresses: np.ndarray,
     words: np.ndarray,
-    lookup: Literal["sequential", "low_depth"] = "sequential",
+    lookup: Literal["sequential", "low_depth", "unary"] = "sequential",
 ) -> None:
     """Apply ``|x>|y> -> |x>|y ^ f(x)>`` for a sparse lookup table ``f(addresses[t]) = words[t]``.
 
@@ -422,6 +516,10 @@ def _sparse_lookup(
 
     if lookup == "low_depth":
         _lookup_low_depth(index, target, addresses, words)
+    elif lookup == "unary":
+        from qrisp.block_encodings.constructors._data_loading_compat import _unary_lookup
+
+        _unary_lookup(index, target, addresses, words)
     else:
         _lookup_sequential(index, target, addresses, words)
 

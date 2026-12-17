@@ -22,6 +22,7 @@ from scipy.sparse import csr_array, csr_matrix
 
 from qrisp import QuantumFloat, h, multi_measurement, prepare, terminal_sampling
 from qrisp.block_encodings import BlockEncoding
+from qrisp.block_encodings.constructors._data_loading_compat import _unary_lookup
 from qrisp.block_encodings.constructors.from_array.dictionary import (
     _dictionary_items,
     _lookup_low_depth,
@@ -109,7 +110,7 @@ def test_dictionary_items_optimal_coloring():
     assert np.isclose(BE.alpha, 2.0)
 
 
-@pytest.mark.parametrize("lookup", [_lookup_sequential, _lookup_low_depth])
+@pytest.mark.parametrize("lookup", [_lookup_sequential, _lookup_low_depth, _unary_lookup])
 def test_lookup(lookup):
     rng = np.random.default_rng(3)
     k, w = 4, 3
@@ -154,6 +155,13 @@ def _random_state(N, seed=0):
         ("low_depth", "2x2_row0"),
         ("low_depth", "2x2_col0"),
         ("low_depth", "2x2_single_item"),
+        ("unary", "2x2_complex"),
+        ("unary", "4x4_mixed"),
+        ("unary", "4x4_repeated"),
+        ("unary", "4x4_two_entries"),
+        ("unary", "2x2_row0"),
+        ("unary", "2x2_col0"),
+        ("unary", "2x2_single_item"),
     ],
 )
 def test_dictionary_block(lookup, name):
@@ -216,7 +224,7 @@ def test_dictionary_non_power_of_two(hermitian):
     _check_rus(BE, A_pad, _random_state(4, seed=2))
 
 
-@pytest.mark.parametrize("lookup", ["sequential", "low_depth"])
+@pytest.mark.parametrize("lookup", ["sequential", "low_depth", "unary"])
 @pytest.mark.parametrize("name", ["2x2_complex", "2x2_row0", "2x2_single_item"])
 def test_dictionary_static_mode(lookup, name):
     A = MATRICES[name]
@@ -252,6 +260,8 @@ def test_dictionary_static_mode(lookup, name):
         ("sequential", _HERMITIAN_2X2),  # m == n (no idx_hi padding)
         ("sequential", _HERMITIAN_4X4),  # m < n
         ("low_depth", _HERMITIAN_2X2),
+        ("unary", _HERMITIAN_2X2),
+        ("unary", _HERMITIAN_4X4),
     ],
 )
 def test_dictionary_hermitian(lookup, A):
@@ -262,7 +272,7 @@ def test_dictionary_hermitian(lookup, A):
     _check_rus(BE.dagger(), A)
 
 
-@pytest.mark.parametrize("lookup", ["sequential", "low_depth"])
+@pytest.mark.parametrize("lookup", ["sequential", "low_depth", "unary"])
 def test_dictionary_hermitian_involutory_and_poly(lookup):
     A = _HERMITIAN_2X2
     BE = BlockEncoding.from_array(A, method="dictionary", lookup=lookup, hermitian=True)
@@ -322,6 +332,21 @@ def test_low_depth_reduces_depth():
     assert res_ld["qubits"] > res_seq["qubits"]
 
 
+def test_unary_reduces_t_count():
+    A = _laplacian(8)
+    res_seq = BlockEncoding.from_array(A, method="dictionary").resources(QuantumFloat(3))
+    res_un = BlockEncoding.from_array(A, method="dictionary", lookup="unary").resources(QuantumFloat(3))
+    t_count = lambda res: res["gate counts"].get("t", 0) + res["gate counts"].get("t_dg", 0)  # noqa: E731
+    assert t_count(res_un) < t_count(res_seq) / 10
+    assert res_un["qubits"] <= res_seq["qubits"]
+
+
+def test_unary_dagger_reuses_ancillas():
+    # A lookup is its own inverse, so the dagger frees each elbow ancilla as early as the forward circuit does.
+    BE = BlockEncoding.from_array(_laplacian(8), method="dictionary", lookup="unary")
+    assert BE.dagger().resources(QuantumFloat(3))["qubits"] == BE.resources(QuantumFloat(3))["qubits"]
+
+
 def test_jaspr_size_does_not_grow_with_matrix_data():
     # Holds for the sequential lookup only; the low-depth lookup allocates qubits per entry.
     n = 3
@@ -347,7 +372,10 @@ def test_jaspr_size_does_not_grow_with_matrix_data():
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(("lookup", "name"), [("sequential", "4x4_mixed"), ("low_depth", "2x2_complex")])
+@pytest.mark.parametrize(
+    ("lookup", "name"),
+    [("sequential", "4x4_mixed"), ("low_depth", "2x2_complex"), ("unary", "4x4_mixed")],
+)
 def test_dictionary_apply_rus_and_dagger(lookup, name):
     A = MATRICES[name]
     BE = BlockEncoding.from_array(A, method="dictionary", lookup=lookup)
@@ -355,7 +383,7 @@ def test_dictionary_apply_rus_and_dagger(lookup, name):
     _check_rus(BE.dagger(), A.conj().T)
 
 
-@pytest.mark.parametrize("lookup", ["sequential", "low_depth"])
+@pytest.mark.parametrize("lookup", ["sequential", "low_depth", "unary"])
 @pytest.mark.parametrize(
     "A",
     [
