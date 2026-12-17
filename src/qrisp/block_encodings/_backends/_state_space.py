@@ -14,7 +14,21 @@
 # * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
 # ********************************************************************************
 
-"""Private state-space quantum transducer backend for :class:`BlockEncoding`."""
+"""Private state-space quantum transducer backend for :class:`BlockEncoding`.
+
+Lowers a state-space realization ``(A, B, C, D)`` over ``m`` port block encodings
+``X_0, ..., X_{m-1}`` into a block encoding of the transfer function
+``T(X) = D + C Delta(X) (I - A Delta(X))^{-1} B``, where ``Delta(X) = bigoplus_j X_j``:
+
+1. Normalize each port ``X_tilde_j = X_j / alpha_j`` and absorb ``alpha_j`` into
+   columns of ``A`` and ``C`` so ``Delta(X_tilde)`` has subnormalization ``1``.
+2. Multiplex ``Delta(X_tilde)`` on ``(coord, *sys)`` via ``q_switch`` (or bypass
+   ``q_switch`` when all ports share the same :class:`BlockEncoding`).
+3. Resolve the feedback loop ``(I - A_tilde Delta(X_tilde))^{-1}`` via finite
+   Horner unrolling when ``A_tilde`` is nilpotent, or via QSVT inversion otherwise.
+4. Project ``coord`` with ``<C_tilde^*| ... |B>`` (turning ``coord`` into an
+   ancilla) and add the direct feedthrough ``D * I``.
+"""
 
 from __future__ import annotations
 
@@ -167,6 +181,7 @@ def _project_coord(
     norm_b = float(np.linalg.norm(b_vec))
     norm_c = float(np.linalg.norm(c_vec))
     amps_b = b_vec / norm_b
+    # invert(prepare)(coord, v) projects onto <v| = sum_j v_j^* <j|, so passing C^* yields sum_j C_j <j|.
     amps_c_conj = c_vec.conj() / norm_c
     same_prep = bool(np.allclose(amps_b, amps_c_conj, atol=_ZERO_TOL))
 
@@ -279,6 +294,8 @@ def _build_scalar_transducer(  # noqa: PLR0913, PLR0917
         return cb_scalar * be_norm
 
     L = I_sys - a_scalar * be_norm
+    # BlockEncoding.inv expects a bound on ||(L / L.alpha)^{-1}||_2 = L.alpha * ||L^{-1}||_2,
+    # and the final output is scaled by cb_scalar, so tighten eps accordingly.
     kappa_L = float(L.alpha) * _resolve_inv_bound(A_tilde, kappa)
     L_inv = L.inv(eps=eps / max(1.0, abs(cb_scalar)), kappa=kappa_L, method=inv_method)
     return cb_scalar * (be_norm @ L_inv)
@@ -320,6 +337,7 @@ def _build_multiport_transducer(  # noqa: PLR0913
         else:
             be_A = _lift_coord_encoding(cls, _encode_routing_matrix(cls, A_pad), sys_num_ops)
             K = be_A @ delta_be
+            # Evaluate the finite Neumann series sum_{k=0}^{nilp_deg} K^k via Horner's scheme.
             series = I_full
             for _ in range(nilp_deg):
                 series = I_full + K @ series
@@ -327,6 +345,8 @@ def _build_multiport_transducer(  # noqa: PLR0913
     else:
         be_A = _lift_coord_encoding(cls, _encode_routing_matrix(cls, A_pad), sys_num_ops)
         L = I_full - (be_A @ delta_be)
+        # Scale kappa by L.alpha for BlockEncoding.inv (which inverts L / L.alpha)
+        # and tighten eps by ||B|| * ||C_tilde|| to keep the projected error within eps.
         kappa_L = float(L.alpha) * _resolve_inv_bound(A_tilde, kappa)
         norm_bc = float(np.linalg.norm(B_arr) * np.linalg.norm(C_tilde))
         L_inv = L.inv(eps=eps / max(1.0, norm_bc), kappa=kappa_L, method=inv_method)
@@ -357,7 +377,7 @@ def build_state_space_transducer(  # noqa: PLR0913, PLR0917
         \mathcal{T}(\mathbf{X}) = D + C\,\Delta(\mathbf{X})\,\big(I - A\,\Delta(\mathbf{X})\big)^{-1} B,
         \qquad \Delta(\mathbf{X}) = \bigoplus_{j=0}^{m-1} X_j,
 
-    where each $X_j$ is given by ``block_encodings[j]``.
+    where each :math:`X_j` is given by ``block_encodings[j]``.
 
     Parameters
     ----------
