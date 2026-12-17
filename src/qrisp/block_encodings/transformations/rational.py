@@ -46,7 +46,9 @@ def _companion_realization(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, complex, np.ndarray, complex, float]:
     """Convert ``p(x) / q(x)`` into a balanced controllable companion realization.
 
-    Constructs ``(A, B, C, D)`` such that ``D + x * C @ (I - x * A)^{-1} @ B == p(x) / q(x)``:
+    Constructs ``(A, B, C, D)`` such that ``D + x * C @ (I - x * A)^{-1} @ B == p(x) / q(x)``.
+    Realizations are not unique: any similarity transform ``(S A S^{-1}, S B, C S^{-1}, D)``
+    yields the same transfer function, which we exploit below for balancing:
 
     - **Controllable companion form:** After normalizing by ``q0 = q[0]``, the unscaled companion
       matrix ``A`` places ``[-q_tilde_1, ..., -q_tilde_m]`` in row 0 and ``1``s on the subdiagonal, with
