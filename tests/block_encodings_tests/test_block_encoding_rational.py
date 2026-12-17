@@ -18,21 +18,13 @@
 
 import numpy as np
 import pytest
-from _helpers import compare_distributions, sample_postselected
+from _helpers import compare_distributions, expected_distribution_from_matrix, sample_postselected
 
 from qrisp import QuantumFloat, QuantumVariable, h, make_jaspr
 from qrisp.block_encodings import BlockEncoding
 from qrisp.block_encodings.transformations.rational import _companion_realization, _convert_kappa_bound
 from qrisp.jasp import count_ops
 from qrisp.operators import X, Z
-
-
-def _expected_distribution_from_matrix(M, psi):
-    """Return normalized computational-basis outcome probabilities for M @ psi."""
-    out = M @ psi
-    probs = np.abs(out) ** 2
-    probs = probs / np.sum(probs)
-    return {k: float(probs[k]) for k in range(len(probs))}
 
 
 def _eval_matrix_rational(M, p, q):
@@ -114,7 +106,7 @@ def test_rational_hermitian_auto_kappa_non_contractive():
 
     psi = np.array([1.0, 1.0]) / np.sqrt(2)
     res = sample_postselected(BE_cayley, prep)
-    compare_distributions(res, _expected_distribution_from_matrix(M_cayley, psi), 1, atol=2e-2)
+    compare_distributions(res, expected_distribution_from_matrix(M_cayley, psi), 1, atol=2e-2)
 
 
 def test_rational_constant_and_polynomial_unroll():
@@ -127,7 +119,7 @@ def test_rational_constant_and_polynomial_unroll():
     # Constant rational: 3 / 2 * I
     BE_const = BE_H.rational([3.0], [2.0])
     res_const = sample_postselected(BE_const, lambda: QuantumVariable(1))
-    compare_distributions(res_const, _expected_distribution_from_matrix(1.5 * np.eye(2), psi), 1, atol=1e-6)
+    compare_distributions(res_const, expected_distribution_from_matrix(1.5 * np.eye(2), psi), 1, atol=1e-6)
 
     # Pure polynomial (constant denominator q = [2.0]): (1 + 0.5 H + 0.25 H^2) / 2
     p = [1.0, 0.5, 0.25]
@@ -135,7 +127,7 @@ def test_rational_constant_and_polynomial_unroll():
     BE_poly = BE_H.rational(p, q)
     res_poly = sample_postselected(BE_poly, lambda: QuantumVariable(1))
     compare_distributions(
-        res_poly, _expected_distribution_from_matrix(_eval_matrix_rational(M, p, q), psi), 1, atol=1e-6
+        res_poly, expected_distribution_from_matrix(_eval_matrix_rational(M, p, q), psi), 1, atol=1e-6
     )
 
 
@@ -155,7 +147,7 @@ def test_rational_cayley_transform():
 
     psi = np.array([1.0, 1.0]) / np.sqrt(2)
     res = sample_postselected(BE_cayley, prep)
-    compare_distributions(res, _expected_distribution_from_matrix(M_cayley, psi), 1, atol=2e-2)
+    compare_distributions(res, expected_distribution_from_matrix(M_cayley, psi), 1, atol=2e-2)
 
 
 def test_rational_pade_approximant():
@@ -173,7 +165,7 @@ def test_rational_pade_approximant():
 
     psi = np.array([1.0, 0.0])
     res = sample_postselected(BE_pade, lambda: QuantumVariable(1))
-    compare_distributions(res, _expected_distribution_from_matrix(M_pade, psi), 1, atol=2e-2)
+    compare_distributions(res, expected_distribution_from_matrix(M_pade, psi), 1, atol=2e-2)
 
 
 def test_rational_non_hermitian():
@@ -188,7 +180,7 @@ def test_rational_non_hermitian():
 
     psi = np.array([1.0, 0.0])
     res = sample_postselected(BE_rat, lambda: QuantumVariable(1))
-    compare_distributions(res, _expected_distribution_from_matrix(M_target, psi), 1, atol=2e-2)
+    compare_distributions(res, expected_distribution_from_matrix(M_target, psi), 1, atol=2e-2)
 
 
 def test_rational_on_linear_combination_subclass():
@@ -205,7 +197,7 @@ def test_rational_on_linear_combination_subclass():
 
     psi = np.array([1.0, 0.0])
     res = sample_postselected(BE_rat, lambda: QuantumVariable(1))
-    compare_distributions(res, _expected_distribution_from_matrix(M_target, psi), 1, atol=2e-2)
+    compare_distributions(res, expected_distribution_from_matrix(M_target, psi), 1, atol=2e-2)
 
 
 def test_rational_jasp_tracing_and_count_ops():

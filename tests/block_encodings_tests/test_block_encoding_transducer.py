@@ -18,21 +18,13 @@
 
 import numpy as np
 import pytest
-from _helpers import compare_distributions, sample_postselected
+from _helpers import compare_distributions, expected_distribution_from_matrix, sample_postselected
 
 from qrisp import QuantumFloat, QuantumVariable, h, make_jaspr, x
 from qrisp.block_encodings import BlockEncoding
 from qrisp.block_encodings._backends._state_space import build_state_space_transducer
 from qrisp.jasp import count_ops, qache
 from qrisp.operators import X, Y, Z
-
-
-def _expected_distribution_from_matrix(M, psi):
-    """Return normalized computational-basis outcome probabilities for M @ psi."""
-    out = M @ psi
-    probs = np.abs(out) ** 2
-    probs = probs / np.sum(probs)
-    return {k: float(probs[k]) for k in range(len(probs))}
 
 
 def test_state_space_backend_is_private():
@@ -90,7 +82,7 @@ def test_transducer_unroll_multivariate_polynomial():
     psi = np.array([1.0, 0.0])
 
     res = sample_postselected(BE_t, lambda: QuantumVariable(1))
-    expected = _expected_distribution_from_matrix(M_target, psi)
+    expected = expected_distribution_from_matrix(M_target, psi)
     compare_distributions(res, expected, 1, atol=1e-6)
 
 
@@ -113,7 +105,7 @@ def test_transducer_unroll_non_power_of_two_ports():
     psi = np.array([1.0, 0.0])
 
     res = sample_postselected(BE_t, lambda: QuantumVariable(1))
-    compare_distributions(res, _expected_distribution_from_matrix(M_target, psi), 1, atol=1e-6)
+    compare_distributions(res, expected_distribution_from_matrix(M_target, psi), 1, atol=1e-6)
 
 
 def test_cayley_transducer():
@@ -143,7 +135,7 @@ def test_cayley_transducer():
 
     psi = np.array([1.0, 1.0]) / np.sqrt(2)
     res = sample_postselected(BE_cayley, prep)
-    compare_distributions(res, _expected_distribution_from_matrix(M_cayley, psi), 1, atol=2e-2)
+    compare_distributions(res, expected_distribution_from_matrix(M_cayley, psi), 1, atol=2e-2)
 
 
 def test_transducer_qsvt_multivariate_rational():
@@ -171,7 +163,7 @@ def test_transducer_qsvt_multivariate_rational():
 
     psi = np.array([1.0, 0.0])
     res = sample_postselected(BE_t, lambda: QuantumVariable(1))
-    compare_distributions(res, _expected_distribution_from_matrix(M_target, psi), 1, atol=2e-2)
+    compare_distributions(res, expected_distribution_from_matrix(M_target, psi), 1, atol=2e-2)
 
 
 def test_transducer_shared_child_traced_once_and_counts_ops():
