@@ -275,7 +275,7 @@ def _estimate_hermitian_kappa_bound(
     return _HERMITIAN_SAFETY_MARGIN / min_sv
 
 
-def apply_rational(
+def apply_rational(  # noqa: D417
     self: BlockEncoding,
     p: npt.ArrayLike,
     q: npt.ArrayLike,
@@ -365,10 +365,14 @@ def apply_rational(
 
     m = A.shape[0]
     routing_encoder = None
-    if m >= 2:
+    if m > 1:
         n_coord = (m - 1).bit_length()
         row0 = alpha * A[0, :]
-        routing_encoder = lambda c, _A_pad: _build_companion_encoding(c, row0, gamma, m, n_coord)
+
+        def _encode_companion(c, _A_pad):
+            return _build_companion_encoding(c, row0, gamma, m, n_coord)
+
+        routing_encoder = _encode_companion
 
     try:
         return build_state_space_transducer(
