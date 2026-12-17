@@ -3,7 +3,7 @@
 User Guide
 ==========
 
-Welcome to the Qrisp User Guide! This guide is a **chapter-by-chapter introduction to programming in Qrisp**. Rather than teaching quantum computing through low-level gate circuits or walking through one specific algorithm at a time, it focuses on **Qrisp's high-level programming paradigm**: typed quantum variables, built-in arithmetic, modular functions, automatic uncomputation, quantum control flow, and data structures.
+Welcome to the Qrisp User Guide! This guide is a **chapter-by-chapter introduction to programming in Qrisp**. Rather than teaching quantum computing through low-level gate circuits or walking through one specific algorithm at a time, it focuses on **Qrisp's high-level programming paradigm**: typed quantum variables, built-in arithmetic, modular functions, automatic uncomputation, quantum control flow, data structures, operators, and block encodings.
 
 The goal is to give you the mental model and building blocks you need to translate **your own problems** into clean, maintainable Qrisp code.
 
@@ -15,8 +15,8 @@ Where should I start?
 
 If you haven't installed Qrisp yet, follow the :doc:`setup instructions <../setup>`. You can also download any chapter as a Jupyter notebook using the download button in the right sidebar.
 
-Chapters
---------
+Part I: Core Qrisp Programming
+------------------------------
 
 .. list-table::
    :widths: 15 35 50
@@ -45,10 +45,29 @@ Chapters
      - ``QuantumArray`` (NumPy-like arrays and views) and ``QuantumDictionary`` (loading classical lookup tables into quantum programs).
    * - **Chapter 6**
      - :doc:`Inspecting, Running, and Scaling <ch6_inspecting_running_and_scaling>`
-     - Compiling and inspecting resource usage, simulators vs. real hardware backends, Qiskit export, and scaling with Jasp.
+     - Compiling and inspecting resource usage, simulators vs. real hardware backends, Qiskit export, and scaling with Jasp (including ``<<`` manual uncomputation).
    * - **Chapter 7**
      - :doc:`Modeling Your Own Problem <ch7_modeling_your_problem>`
      - A reusable four-step blueprint for turning your own problem into Qrisp code, plus a roadmap to Qrisp's applied tutorials.
+
+Part II: Operators & Quantum Linear Algebra *(Optional)*
+--------------------------------------------------------
+
+Interested in physics, quantum chemistry, or scientific computing? These two short chapters introduce Qrisp's high-level abstractions for Hamiltonians and matrix algebra before pointing you to the dedicated in-depth tutorials.
+
+.. list-table::
+   :widths: 15 35 50
+   :header-rows: 1
+
+   * - Chapter
+     - Title
+     - What you will learn
+   * - **Chapter 8** *(Optional)*
+     - :doc:`Quantum Operators <ch8_operators>`
+     - ``QubitOperator`` (Pauli Hamiltonians, expectation values, Trotterization) and ``FermionicOperator`` (creation/annihilation operators and Jordan–Wigner mapping).
+   * - **Chapter 9** *(Optional)*
+     - :doc:`Block Encodings <ch9_block_encodings>`
+     - ``BlockEncoding`` constructors, NumPy-like matrix arithmetic, GQSP transformations (``.poly``, ``.inv``, ``.sim``), ``.apply_rus()``, and ``.resources()``.
 
 .. toctree::
    :maxdepth: 2
@@ -62,3 +81,5 @@ Chapters
    ch5_data_structures.ipynb
    ch6_inspecting_running_and_scaling.ipynb
    ch7_modeling_your_problem.ipynb
+   ch8_operators.ipynb
+   ch9_block_encodings.ipynb
