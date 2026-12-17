@@ -402,7 +402,7 @@ This track demonstrates how to bridge the gap between complex scientific theory 
             </div>
             </a>
 
-        .. image:: ../../_static/BE_thumbnail.png
+        .. image:: ../../_static/advection_diffusion_thumbnail.png
             :alt: 1D Advection–Diffusion Rational Block Encoding Tutorial
 
         +++
