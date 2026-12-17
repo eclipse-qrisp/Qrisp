@@ -74,22 +74,26 @@ def build_linear_combination(  # noqa: D417
     --------
     Combine two block-encodings with coefficients ``[2.0, -1.0]``:
 
-    ::
-
-        from qrisp import QuantumFloat, terminal_sampling
-        from qrisp.block_encodings import BlockEncoding
-        from qrisp.operators import X, Z
-
-        BE1 = BlockEncoding.from_operator(X(0) * X(1))
-        BE2 = BlockEncoding.from_operator(Z(0) + Z(1))
-        BE = BlockEncoding.linear_combination([BE1, BE2], coefficients=[2.0, -1.0])
-
-        @terminal_sampling
-        def main():
-            return BE.apply_rus(lambda: QuantumFloat(2))()
-
-        main()
-        # {0.0: 0.5, 3.0: 0.5}
+    >>> import numpy as np
+    >>> from qrisp import QuantumFloat, terminal_sampling
+    >>> from qrisp.block_encodings import BlockEncoding
+    >>> from qrisp.operators import X, Z
+    >>>
+    >>> BE1 = BlockEncoding.from_operator(X(0) * X(1))
+    >>> BE2 = BlockEncoding.from_operator(Z(0) + Z(1))
+    >>> BE = BlockEncoding.linear_combination([BE1, BE2], coefficients=[2.0, -1.0])
+    >>>
+    >>> @terminal_sampling
+    ... def main():
+    ...     return BE.apply_rus(lambda: QuantumFloat(2))()
+    >>>
+    >>> res = main()
+    >>> print(res)  # doctest: +SKIP
+    {0.0: 0.5, 3.0: 0.5}
+    >>> sorted(res)
+    [0.0, 3.0]
+    >>> np.allclose(list(res.values()), 0.5)
+    True
 
     """
     if coefficients is None:
@@ -153,23 +157,27 @@ def build_product(  # noqa: D417
     --------
     Form the product of three block-encodings:
 
-    ::
-
-        from qrisp import QuantumFloat, terminal_sampling
-        from qrisp.block_encodings import BlockEncoding
-        from qrisp.operators import X, Y, Z
-
-        BE1 = BlockEncoding.from_operator(X(0) + Z(1))
-        BE2 = BlockEncoding.from_operator(Y(0) + Z(1))
-        BE3 = BlockEncoding.from_operator(Z(0))
-        BE = BlockEncoding.product([BE1, BE2, BE3])
-
-        @terminal_sampling
-        def main():
-            return BE.apply_rus(lambda: QuantumFloat(2))()
-
-        main()
-        # {0.0: 0.5, 1.0: 0.5}
+    >>> import numpy as np
+    >>> from qrisp import QuantumFloat, terminal_sampling
+    >>> from qrisp.block_encodings import BlockEncoding
+    >>> from qrisp.operators import X, Y, Z
+    >>>
+    >>> BE1 = BlockEncoding.from_operator(X(0) + Z(1))
+    >>> BE2 = BlockEncoding.from_operator(Y(0) + Z(1))
+    >>> BE3 = BlockEncoding.from_operator(Z(0))
+    >>> BE = BlockEncoding.product([BE1, BE2, BE3])
+    >>>
+    >>> @terminal_sampling
+    ... def main():
+    ...     return BE.apply_rus(lambda: QuantumFloat(2))()
+    >>>
+    >>> res = main()
+    >>> print(res)  # doctest: +SKIP
+    {0.0: 0.5, 1.0: 0.5}
+    >>> sorted(res)
+    [0.0, 1.0]
+    >>> np.allclose(list(res.values()), 0.5)
+    True
 
     """
     product = ProductBlockEncoding(block_encodings, method=method)
@@ -206,37 +214,39 @@ def apply_add(self, other: BlockEncoding) -> BlockEncoding:  # noqa: D417
     --------
     Define two block-encodings and add them.
 
-    ::
-
-        from qrisp import *
-        from qrisp.block_encodings import BlockEncoding
-        from qrisp.operators import X, Y, Z
-
-        H1 = X(0)*X(1) + 0.2*Y(0)*Y(1)
-        H2 = Z(0)*Z(1) + X(2)
-        H3 = H1 + H2
-
-        BE1 = BlockEncoding.from_operator(H1)
-        BE2 = BlockEncoding.from_operator(H2)
-        BE3 = BlockEncoding.from_operator(H3)
-
-        BE_add = BE1 + BE2
-
-        def operand_prep():
-            qv = QuantumFloat(3)
-            return qv
-
-        @terminal_sampling
-        def main(BE):
-            qv = BE.apply_rus(operand_prep)()
-            return qv
-
-        res_be3 = main(BE3)
-        res_be_add = main(BE_add)
-        print("Result from BE of H1 + H2: ", res_be3)
-        print("Result from BE1 + BE2: ", res_be_add)
-        # Result from BE of H1 + H2:  {0: 0.37878788804466035, 4: 0.37878788804466035, 3: 0.24242422391067933}
-        # Result from BE1 + BE2:  {0: 0.37878789933341894, 4: 0.37878789933341894, 3: 0.24242420133316217}
+    >>> import numpy as np
+    >>> from qrisp import QuantumFloat, terminal_sampling
+    >>> from qrisp.block_encodings import BlockEncoding
+    >>> from qrisp.operators import X, Y, Z
+    >>>
+    >>> H1 = X(0) * X(1) + 0.2 * Y(0) * Y(1)
+    >>> H2 = Z(0) * Z(1) + X(2)
+    >>> H3 = H1 + H2
+    >>>
+    >>> BE1 = BlockEncoding.from_operator(H1)
+    >>> BE2 = BlockEncoding.from_operator(H2)
+    >>> BE3 = BlockEncoding.from_operator(H3)
+    >>> BE_add = BE1 + BE2
+    >>>
+    >>> def operand_prep():
+    ...     qv = QuantumFloat(3)
+    ...     return qv
+    >>>
+    >>> @terminal_sampling
+    ... def main(BE):
+    ...     qv = BE.apply_rus(operand_prep)()
+    ...     return qv
+    >>>
+    >>> res_be3 = main(BE3)
+    >>> res_be_add = main(BE_add)
+    >>> print("Result from BE of H1 + H2: ", res_be3)  # doctest: +SKIP
+    Result from BE of H1 + H2:  {0: 0.37878788804466035, 4: 0.37878788804466035, 3: 0.24242422391067933}
+    >>> print("Result from BE1 + BE2: ", res_be_add)  # doctest: +SKIP
+    Result from BE1 + BE2:  {0: 0.37878789933341894, 4: 0.37878789933341894, 3: 0.24242420133316217}
+    >>> sorted(res_be3) == sorted(res_be_add)
+    True
+    >>> np.allclose([res_be3[k] for k in sorted(res_be3)], [res_be_add[k] for k in sorted(res_be_add)])
+    True
 
     """
     if not isinstance(other, BlockEncoding):
@@ -273,37 +283,39 @@ def apply_sub(self, other: BlockEncoding) -> BlockEncoding:  # noqa: D417
     --------
     Define two block-encodings and subtract them.
 
-    ::
-
-        from qrisp import *
-        from qrisp.block_encodings import BlockEncoding
-        from qrisp.operators import X, Y, Z
-
-        H1 = X(0)*X(1) + 0.2*Y(0)*Y(1)
-        H2 = Z(0)*Z(1) + X(2)
-        H3 = H1 - H2
-
-        BE1 = BlockEncoding.from_operator(H1)
-        BE2 = BlockEncoding.from_operator(H2)
-        BE3 = BlockEncoding.from_operator(H3)
-
-        BE_sub = BE1 - BE2
-
-        def operand_prep():
-            qv = QuantumFloat(3)
-            return qv
-
-        @terminal_sampling
-        def main(BE):
-            qv = BE.apply_rus(operand_prep)()
-            return qv
-
-        res_be3 = main(BE3)
-        res_be_sub = main(BE_sub)
-        print("Result from BE of H1 - H2: ", res_be3)
-        print("Result from BE1 - BE2: ", res_be_sub)
-        # Result from BE of H1 - H2:  {0: 0.37878788804466035, 4: 0.37878788804466035, 3: 0.24242422391067933}
-        # Result from BE1 - BE2:  {0: 0.37878789933341894, 4: 0.37878789933341894, 3: 0.24242420133316217}
+    >>> import numpy as np
+    >>> from qrisp import QuantumFloat, terminal_sampling
+    >>> from qrisp.block_encodings import BlockEncoding
+    >>> from qrisp.operators import X, Y, Z
+    >>>
+    >>> H1 = X(0) * X(1) + 0.2 * Y(0) * Y(1)
+    >>> H2 = Z(0) * Z(1) + X(2)
+    >>> H3 = H1 - H2
+    >>>
+    >>> BE1 = BlockEncoding.from_operator(H1)
+    >>> BE2 = BlockEncoding.from_operator(H2)
+    >>> BE3 = BlockEncoding.from_operator(H3)
+    >>> BE_sub = BE1 - BE2
+    >>>
+    >>> def operand_prep():
+    ...     qv = QuantumFloat(3)
+    ...     return qv
+    >>>
+    >>> @terminal_sampling
+    ... def main(BE):
+    ...     qv = BE.apply_rus(operand_prep)()
+    ...     return qv
+    >>>
+    >>> res_be3 = main(BE3)
+    >>> res_be_sub = main(BE_sub)
+    >>> print("Result from BE of H1 - H2: ", res_be3)  # doctest: +SKIP
+    Result from BE of H1 - H2:  {0: 0.37878788804466035, 4: 0.37878788804466035, 3: 0.24242422391067933}
+    >>> print("Result from BE1 - BE2: ", res_be_sub)  # doctest: +SKIP
+    Result from BE1 - BE2:  {0: 0.37878789933341894, 4: 0.37878789933341894, 3: 0.24242420133316217}
+    >>> sorted(res_be3) == sorted(res_be_sub)
+    True
+    >>> np.allclose([res_be3[k] for k in sorted(res_be3)], [res_be_sub[k] for k in sorted(res_be_sub)])
+    True
 
     """
     if not isinstance(other, BlockEncoding):
@@ -340,43 +352,46 @@ def apply_mul(self, other: "ArrayLike") -> BlockEncoding:  # noqa: D417
     --------
     Define two block-encodings and implement their scaled sum as a new block encoding.
 
-    ::
-
-        from qrisp import *
-        from qrisp.block_encodings import BlockEncoding
-        from qrisp.operators import X, Y, Z
-
-        # Commuting operators H1 and H2
-        H1 = X(0)*X(1) + 0.2*Y(0)*Y(1)
-        H2 = Z(0)*Z(1) + X(2)
-        H3 = 2*H1 + H2
-
-        BE1 = BlockEncoding.from_operator(H1)
-        BE2 = BlockEncoding.from_operator(H2)
-        BE3 = BlockEncoding.from_operator(H3)
-
-        BE_mul = 2*BE1 + BE2
-        BE_mul_r = BE1*2 + BE2
-
-        def operand_prep():
-            qv = QuantumFloat(3)
-            return qv
-
-        @terminal_sampling
-        def main(BE):
-            qv = BE.apply_rus(operand_prep)()
-            return qv
-
-        res_be3 = main(BE3)
-        res_be_mul = main(BE_mul)
-        res_be_mul_r = main(BE_mul_r)
-
-        print("Result from BE of 2 * H1 + H2: ", res_be3)
-        print("Result from 2 * BE1 + BE2: ", res_be_mul)
-        print("Result from BE1 * 2 + BE2: ", res_be_mul_r)
-        # Result from BE of 2 * H1 + H2:  {3.0: 0.5614033770142979, 0.0: 0.21929831149285103, 4.0: 0.21929831149285103}
-        # Result from 2 * BE1 + BE2:  {3.0: 0.5614033770142979, 0.0: 0.21929831149285103, 4.0: 0.21929831149285103}
-        # Result from BE1 * 2 + BE2:  {3.0: 0.5614033770142979, 0.0: 0.21929831149285103, 4.0: 0.21929831149285103}
+    >>> import numpy as np
+    >>> from qrisp import QuantumFloat, terminal_sampling
+    >>> from qrisp.block_encodings import BlockEncoding
+    >>> from qrisp.operators import X, Y, Z
+    >>>
+    >>> # Commuting operators H1 and H2
+    >>> H1 = X(0) * X(1) + 0.2 * Y(0) * Y(1)
+    >>> H2 = Z(0) * Z(1) + X(2)
+    >>> H3 = 2 * H1 + H2
+    >>>
+    >>> BE1 = BlockEncoding.from_operator(H1)
+    >>> BE2 = BlockEncoding.from_operator(H2)
+    >>> BE3 = BlockEncoding.from_operator(H3)
+    >>> BE_mul = 2 * BE1 + BE2
+    >>> BE_mul_r = BE1 * 2 + BE2
+    >>>
+    >>> def operand_prep():
+    ...     qv = QuantumFloat(3)
+    ...     return qv
+    >>>
+    >>> @terminal_sampling
+    ... def main(BE):
+    ...     qv = BE.apply_rus(operand_prep)()
+    ...     return qv
+    >>>
+    >>> res_be3 = main(BE3)
+    >>> res_be_mul = main(BE_mul)
+    >>> res_be_mul_r = main(BE_mul_r)
+    >>> print("Result from BE of 2 * H1 + H2: ", res_be3)  # doctest: +SKIP
+    Result from BE of 2 * H1 + H2:  {3.0: 0.5614033770142979, 0.0: 0.21929831149285103, 4.0: 0.21929831149285103}
+    >>> print("Result from 2 * BE1 + BE2: ", res_be_mul)  # doctest: +SKIP
+    Result from 2 * BE1 + BE2:  {3.0: 0.5614033770142979, 0.0: 0.21929831149285103, 4.0: 0.21929831149285103}
+    >>> print("Result from BE1 * 2 + BE2: ", res_be_mul_r)  # doctest: +SKIP
+    Result from BE1 * 2 + BE2:  {3.0: 0.5614033770142979, 0.0: 0.21929831149285103, 4.0: 0.21929831149285103}
+    >>> sorted(res_be3) == sorted(res_be_mul) == sorted(res_be_mul_r)
+    True
+    >>> np.allclose([res_be3[k] for k in sorted(res_be3)], [res_be_mul[k] for k in sorted(res_be_mul)])
+    True
+    >>> np.allclose([res_be3[k] for k in sorted(res_be3)], [res_be_mul_r[k] for k in sorted(res_be_mul_r)])
+    True
 
     """
     if isinstance(other, ArrayLike):
@@ -414,38 +429,40 @@ def apply_matmul(self, other: BlockEncoding) -> BlockEncoding:  # noqa: D417
     --------
     Define two block-encodings and multiply them.
 
-    ::
-
-        from qrisp import *
-        from qrisp.block_encodings import BlockEncoding
-        from qrisp.operators import X, Y, Z
-
-        # Commuting operators H1 and H2
-        H1 = X(0)*X(1) + 0.2*Y(0)*Y(1)
-        H2 = Z(0)*Z(1) + X(2)
-        H3 = H1 * H2
-
-        BE1 = BlockEncoding.from_operator(H1)
-        BE2 = BlockEncoding.from_operator(H2)
-        BE3 = BlockEncoding.from_operator(H3)
-
-        BE_mul = BE1 @ BE2
-
-        def operand_prep():
-            qv = QuantumFloat(3)
-            return qv
-
-        @terminal_sampling
-        def main(BE):
-            qv = BE.apply_rus(operand_prep)()
-            return qv
-
-        res_be3 = main(BE3)
-        res_be_mul = main(BE_mul)
-        print("Result from BE of H1 * H2: ", res_be3)
-        print("Result from BE1 @ BE2: ", res_be_mul)
-        # Result from BE of H1 * H2:  {3.0: 0.5, 7.0: 0.5}
-        # Result from BE1 @ BE2:  {3.0: 0.5, 7.0: 0.5}
+    >>> import numpy as np
+    >>> from qrisp import QuantumFloat, terminal_sampling
+    >>> from qrisp.block_encodings import BlockEncoding
+    >>> from qrisp.operators import X, Y, Z
+    >>>
+    >>> # Commuting operators H1 and H2
+    >>> H1 = X(0) * X(1) + 0.2 * Y(0) * Y(1)
+    >>> H2 = Z(0) * Z(1) + X(2)
+    >>> H3 = H1 * H2
+    >>>
+    >>> BE1 = BlockEncoding.from_operator(H1)
+    >>> BE2 = BlockEncoding.from_operator(H2)
+    >>> BE3 = BlockEncoding.from_operator(H3)
+    >>> BE_mul = BE1 @ BE2
+    >>>
+    >>> def operand_prep():
+    ...     qv = QuantumFloat(3)
+    ...     return qv
+    >>>
+    >>> @terminal_sampling
+    ... def main(BE):
+    ...     qv = BE.apply_rus(operand_prep)()
+    ...     return qv
+    >>>
+    >>> res_be3 = main(BE3)
+    >>> res_be_mul = main(BE_mul)
+    >>> print("Result from BE of H1 * H2: ", res_be3)  # doctest: +SKIP
+    Result from BE of H1 * H2:  {3.0: 0.5, 7.0: 0.5}
+    >>> print("Result from BE1 @ BE2: ", res_be_mul)  # doctest: +SKIP
+    Result from BE1 @ BE2:  {3.0: 0.5, 7.0: 0.5}
+    >>> sorted(res_be3) == sorted(res_be_mul)
+    True
+    >>> np.allclose([res_be3[k] for k in sorted(res_be3)], [res_be_mul[k] for k in sorted(res_be_mul)])
+    True
 
     """
     if not isinstance(other, BlockEncoding):
@@ -486,71 +503,70 @@ def apply_kron(self, other: BlockEncoding) -> BlockEncoding:  # noqa: D417
 
     Define two block-encodings and perform their Kronecker product.
 
-    ::
-
-        from qrisp import *
-        from qrisp.block_encodings import BlockEncoding
-        from qrisp.operators import X, Y, Z
-
-        H1 = X(0)*X(1) + 0.2*Y(0)*Y(1)
-        H2 = Z(0)*Z(1) + X(2)
-
-        BE1 = BlockEncoding.from_operator(H1)
-        BE2 = BlockEncoding.from_operator(H2)
-
-        BE_composed = BE1.kron(BE2)
-
-        n1 = H1.find_minimal_qubit_amount()
-        n2 = H2.find_minimal_qubit_amount()
-
-        def operand_prep():
-            qv1 = QuantumVariable(n1)
-            qv2 = QuantumVariable(n2)
-            return qv1, qv2
-
-        @terminal_sampling
-        def main(BE):
-            return BE.apply_rus(operand_prep)()
-
-        result = main(BE_composed)
-        print("Result from BE1.kron(BE2): ", result)
+    >>> import numpy as np
+    >>> from qrisp import QuantumVariable, terminal_sampling
+    >>> from qrisp.block_encodings import BlockEncoding
+    >>> from qrisp.operators import X, Y, Z
+    >>>
+    >>> H1 = X(0) * X(1) + 0.2 * Y(0) * Y(1)
+    >>> H2 = Z(0) * Z(1) + X(2)
+    >>> BE1 = BlockEncoding.from_operator(H1)
+    >>> BE2 = BlockEncoding.from_operator(H2)
+    >>> BE_composed = BE1.kron(BE2)
+    >>>
+    >>> n1 = H1.find_minimal_qubit_amount()
+    >>> n2 = H2.find_minimal_qubit_amount()
+    >>>
+    >>> def operand_prep():
+    ...     qv1 = QuantumVariable(n1)
+    ...     qv2 = QuantumVariable(n2)
+    ...     return qv1, qv2
+    >>>
+    >>> @terminal_sampling
+    ... def main(BE):
+    ...     return BE.apply_rus(operand_prep)()
+    >>>
+    >>> result = main(BE_composed)
+    >>> print("Result from BE1.kron(BE2): ", result)  # doctest: +SKIP
+    >>> len(result) == 2 and np.allclose(list(result.values()), 0.5)
+    True
 
     **Example 2:**
 
     Perform multiple Kronecker products of block-encodings in sequence.
 
-    ::
-
-        from qrisp import *
-        from qrisp.operators import X, Y, Z
-
-        H1 = X(0)*X(1)
-        H2 = Z(0)*Z(1)
-        H3 = Y(0)*Y(1)
-
-        BE1 = BlockEncoding.from_operator(H1)
-        BE2 = BlockEncoding.from_operator(H2)
-        BE3 = BlockEncoding.from_operator(H3)
-
-        # Compose BE1 with the composition of BE2 and BE3
-        BE_composed = BE1.kron(BE2.kron(BE3))
-
-        n1 = H1.find_minimal_qubit_amount()
-        n2 = H2.find_minimal_qubit_amount()
-        n3 = H3.find_minimal_qubit_amount()
-
-        def operand_prep():
-            qv1 = QuantumVariable(n1)
-            qv2 = QuantumVariable(n2)
-            qv3 = QuantumVariable(n3)
-            return qv1, qv2, qv3
-
-        @terminal_sampling
-        def main(BE):
-            return BE.apply_rus(operand_prep)()
-
-        result = main(BE_composed)
-        print("Result from BE1.kron(BE2.kron(BE3)): ", result)
+    >>> import numpy as np
+    >>> from qrisp import QuantumVariable, terminal_sampling
+    >>> from qrisp.block_encodings import BlockEncoding
+    >>> from qrisp.operators import X, Y, Z
+    >>>
+    >>> H1 = X(0) * X(1)
+    >>> H2 = Z(0) * Z(1)
+    >>> H3 = Y(0) * Y(1)
+    >>> BE1 = BlockEncoding.from_operator(H1)
+    >>> BE2 = BlockEncoding.from_operator(H2)
+    >>> BE3 = BlockEncoding.from_operator(H3)
+    >>>
+    >>> # Compose BE1 with the composition of BE2 and BE3
+    >>> BE_composed = BE1.kron(BE2.kron(BE3))
+    >>> n1 = H1.find_minimal_qubit_amount()
+    >>> n2 = H2.find_minimal_qubit_amount()
+    >>> n3 = H3.find_minimal_qubit_amount()
+    >>>
+    >>> def operand_prep():
+    ...     qv1 = QuantumVariable(n1)
+    ...     qv2 = QuantumVariable(n2)
+    ...     qv3 = QuantumVariable(n3)
+    ...     return qv1, qv2, qv3
+    >>>
+    >>> @terminal_sampling
+    ... def main(BE):
+    ...     return BE.apply_rus(operand_prep)()
+    >>>
+    >>> result = main(BE_composed)
+    >>> print("Result from BE1.kron(BE2.kron(BE3)): ", result)  # doctest: +SKIP
+    >>> len(result) == 1 and np.allclose(list(result.values()), 1.0)
+    True
 
     """
     m = len(self._anc_templates)
@@ -590,35 +606,36 @@ def apply_neg(self) -> BlockEncoding:
     --------
     Define a block-encoding and negate it.
 
-    ::
-
-        from qrisp import *
-        from qrisp.block_encodings import BlockEncoding
-        from qrisp.operators import X, Y, Z
-
-        H1 = X(0)*X(1) - 0.2*Y(0)*Y(1)
-        H2 = 0.2*Y(0)*Y(1) - X(0)*X(1)
-
-        BE1 = BlockEncoding.from_operator(H1)
-        BE2 = BlockEncoding.from_operator(H2)
-        BE3 = -BE1
-
-        def operand_prep():
-            qv = QuantumFloat(3)
-            return qv
-
-        @terminal_sampling
-        def main(BE):
-            qv = BE.apply_rus(operand_prep)()
-            return qv
-
-        res_be2 = main(BE2)
-        res_be_neg = main(BE3)
-
-        print("Result from BE of H2 = - H1: ", res_be2)
-        print("Result from - BE1: ", res_be_neg)
-        # Result from BE of H2 = - H1:  {3.0: 1.0}
-        # Result from - BE1:  {3.0: 1.0}
+    >>> import numpy as np
+    >>> from qrisp import QuantumFloat, terminal_sampling
+    >>> from qrisp.block_encodings import BlockEncoding
+    >>> from qrisp.operators import X, Y, Z
+    >>>
+    >>> H1 = X(0) * X(1) - 0.2 * Y(0) * Y(1)
+    >>> H2 = 0.2 * Y(0) * Y(1) - X(0) * X(1)
+    >>> BE1 = BlockEncoding.from_operator(H1)
+    >>> BE2 = BlockEncoding.from_operator(H2)
+    >>> BE3 = -BE1
+    >>>
+    >>> def operand_prep():
+    ...     qv = QuantumFloat(3)
+    ...     return qv
+    >>>
+    >>> @terminal_sampling
+    ... def main(BE):
+    ...     qv = BE.apply_rus(operand_prep)()
+    ...     return qv
+    >>>
+    >>> res_be2 = main(BE2)
+    >>> res_be_neg = main(BE3)
+    >>> print("Result from BE of H2 = - H1: ", res_be2)  # doctest: +SKIP
+    Result from BE of H2 = - H1:  {3.0: 1.0}
+    >>> print("Result from - BE1: ", res_be_neg)  # doctest: +SKIP
+    Result from - BE1:  {3.0: 1.0}
+    >>> sorted(res_be2) == sorted(res_be_neg)
+    True
+    >>> np.allclose([res_be2[k] for k in sorted(res_be2)], [res_be_neg[k] for k in sorted(res_be_neg)])
+    True
 
     """
     terms = tuple((-coefficient, block_encoding) for coefficient, block_encoding in self._get_lcu_terms())

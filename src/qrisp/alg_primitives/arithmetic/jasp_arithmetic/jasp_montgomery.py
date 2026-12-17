@@ -29,7 +29,7 @@ from qrisp.environments import control, custom_control, invert
 from qrisp.jasp import DynamicQubitArray, check_for_tracing_mode, jlen, jrange, q_cond
 from qrisp.qtypes import QuantumBool, QuantumFloat, QuantumModulus
 
-from .jasp_bigintiger import BigInteger
+from .jasp_bigintiger import BigInteger, _bi_modinv_pow2
 from .jasp_mod_tools import (
     _ALL_ONES_64,
     _LIMB_BITS,
@@ -146,7 +146,7 @@ def _aux_inverses(N: BigInteger | Array, R: BigInteger | Array, m: Array) -> tup
     tuple
         ``N**-1`` modulo ``2**64``, and for a BigInteger modulus ``N**-1`` modulo
         ``2**(m + 1)`` if the aux register has more than 64 qubits (0 otherwise). The
-        second inverse is computed with ``modinv`` only in that case.
+        second inverse is computed with ``_bi_modinv_pow2`` only in that case.
 
     """
     inverse_64 = _inverse_mod_2_64(N)
@@ -154,7 +154,13 @@ def _aux_inverses(N: BigInteger | Array, R: BigInteger | Array, m: Array) -> tup
         # An integer modulus has at most 63 bits, and its shift at most 63
         return inverse_64, jnp.int64(0)
     zero = BigInteger(jnp.zeros_like(N.digits))
-    inverse = lax.cond(m + 1 > _MAX_MACHINE_AUX_BITS, lambda: modinv(N, R << 1), lambda: zero)
+    one = BigInteger.create_static(1, N.digits.shape[0])
+
+    def _pow2_inverse() -> BigInteger:
+        mask = (R << 1) - one
+        return _bi_modinv_pow2(N) & mask
+
+    inverse = lax.cond(m + 1 > _MAX_MACHINE_AUX_BITS, _pow2_inverse, lambda: zero)
     return inverse_64, inverse
 
 
