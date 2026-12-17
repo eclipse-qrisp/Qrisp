@@ -1583,8 +1583,9 @@ class BlockEncoding:
     # that circular import.
     # ------------------------------------------------------------------
     if TYPE_CHECKING:
+        from typing import Literal, Optional, overload
+
         from .constructors import (
-            build_from_array,
             build_from_eye,
             build_from_foqcs_lcu_operator,
             build_from_foqcs_lcu_prep,
@@ -1592,6 +1593,7 @@ class BlockEncoding:
             build_from_operator,
             build_from_projector,
         )
+        from .constructors.from_array import ArrayMethod, MatrixType
         from .transformations import (
             apply_inv,
             apply_poly,
@@ -1600,7 +1602,33 @@ class BlockEncoding:
             apply_svt,
         )
 
-        from_array = classmethod(build_from_array)
+        @overload
+        @classmethod
+        def from_array(
+            cls,
+            A: MatrixType,
+            method: Literal["auto", "pauli"] = "auto",
+        ) -> BlockEncoding: ...
+
+        @overload
+        @classmethod
+        def from_array(
+            cls,
+            A: MatrixType,
+            method: Literal["fable", "sfable", "lsfable"],
+            *,
+            threshold: float = 0.0,
+            scale: Optional[float] = None,
+        ) -> BlockEncoding: ...
+
+        @classmethod
+        def from_array(
+            cls,
+            A: MatrixType,
+            method: ArrayMethod = "auto",
+            **kwargs: Any,
+        ) -> BlockEncoding: ...
+
         from_eye = classmethod(build_from_eye)
         from_lcu = classmethod(build_from_lcu)
         from_foqcs_lcu_prep = classmethod(build_from_foqcs_lcu_prep)
