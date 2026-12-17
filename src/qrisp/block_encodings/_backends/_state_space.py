@@ -283,7 +283,6 @@ def _build_scalar_transducer(  # noqa: PLR0913, PLR0917
     chosen_method: str,
     eps: float,
     kappa: float | None,
-    inv_method: Literal["QSVT", "GQSVT"],
 ) -> BlockEncoding:
     """Build the feedback term for a 1-port transducer without a coordination register."""
     be_norm = _normalized_encoding(cls, be)
@@ -297,7 +296,7 @@ def _build_scalar_transducer(  # noqa: PLR0913, PLR0917
     # BlockEncoding.inv expects a bound on ||(L / L.alpha)^{-1}||_2 = L.alpha * ||L^{-1}||_2,
     # and the final output is scaled by cb_scalar, so tighten eps accordingly.
     kappa_L = float(L.alpha) * _resolve_inv_bound(A_tilde, kappa)
-    L_inv = L.inv(eps=eps / max(1.0, abs(cb_scalar)), kappa=kappa_L, method=inv_method)
+    L_inv = L.inv(eps=eps / max(1.0, abs(cb_scalar)), kappa=kappa_L, method="QSVT")
     return cb_scalar * (be_norm @ L_inv)
 
 
@@ -308,11 +307,9 @@ def _build_multiport_transducer(  # noqa: PLR0913
     B_arr: np.ndarray,
     C_tilde: np.ndarray,
     *,
-    chosen_method: str,
-    nilp_deg: int | None,
+    unroll_degree: int | None,
     eps: float,
     kappa: float | None,
-    inv_method: Literal["QSVT", "GQSVT"],
 ) -> BlockEncoding:
     """Build the projected feedback term for an ``m >= 2`` multi-port transducer."""
     m = len(encodings)
@@ -330,16 +327,15 @@ def _build_multiport_transducer(  # noqa: PLR0913
     delta_be = _build_select_encoding(cls, encodings, coord_dim)
     I_full = _eye_encoding(cls, 1 + sys_num_ops)
 
-    if chosen_method == "unroll":
-        assert nilp_deg is not None
-        if nilp_deg == 0:
+    if unroll_degree is not None:
+        if unroll_degree == 0:
             inner_be = delta_be
         else:
             be_A = _lift_coord_encoding(cls, _encode_routing_matrix(cls, A_pad), sys_num_ops)
             K = be_A @ delta_be
-            # Evaluate the finite Neumann series sum_{k=0}^{nilp_deg} K^k via Horner's scheme.
+            # Evaluate the finite Neumann series sum_{k=0}^{unroll_degree} K^k via Horner's scheme.
             series = I_full
-            for _ in range(nilp_deg):
+            for _ in range(unroll_degree):
                 series = I_full + K @ series
             inner_be = delta_be @ series
     else:
@@ -349,7 +345,7 @@ def _build_multiport_transducer(  # noqa: PLR0913
         # and tighten eps by ||B|| * ||C_tilde|| to keep the projected error within eps.
         kappa_L = float(L.alpha) * _resolve_inv_bound(A_tilde, kappa)
         norm_bc = float(np.linalg.norm(B_arr) * np.linalg.norm(C_tilde))
-        L_inv = L.inv(eps=eps / max(1.0, norm_bc), kappa=kappa_L, method=inv_method)
+        L_inv = L.inv(eps=eps / max(1.0, norm_bc), kappa=kappa_L, method="QSVT")
         inner_be = delta_be @ L_inv
 
     return _project_coord(cls, inner_be, B_pad, C_pad, n_coord)
@@ -366,7 +362,6 @@ def build_state_space_transducer(  # noqa: PLR0913, PLR0917
     eps: float = 1e-3,
     kappa: float | None = None,
     method: Literal["auto", "qsvt", "unroll"] = "auto",
-    inv_method: Literal["QSVT", "GQSVT"] = "QSVT",
 ) -> BlockEncoding:
     r"""Construct a BlockEncoding from a state-space quantum transducer realization.
 
@@ -405,8 +400,6 @@ def build_state_space_transducer(  # noqa: PLR0913, PLR0917
         - ``"qsvt"``: general feedback inversion via :meth:`BlockEncoding.inv`.
         - ``"auto"``: selects ``"unroll"`` if :math:`A` is nilpotent, otherwise ``"qsvt"``.
         Default is ``"auto"``.
-    inv_method : {"QSVT", "GQSVT"}, optional
-        Inversion backend forwarded to :meth:`BlockEncoding.inv`. Default is ``"QSVT"``.
 
     Returns
     -------
@@ -450,7 +443,6 @@ def build_state_space_transducer(  # noqa: PLR0913, PLR0917
             chosen_method=chosen_method,
             eps=eps,
             kappa=kappa,
-            inv_method=inv_method,
         )
     else:
         feedback_be = _build_multiport_transducer(
@@ -459,11 +451,9 @@ def build_state_space_transducer(  # noqa: PLR0913, PLR0917
             A_tilde,
             B_arr,
             C_tilde,
-            chosen_method=chosen_method,
-            nilp_deg=nilp_deg,
+            unroll_degree=nilp_deg if chosen_method == "unroll" else None,
             eps=eps,
             kappa=kappa,
-            inv_method=inv_method,
         )
 
     return feedback_be if D_scalar == 0 else D_scalar * I_sys + feedback_be

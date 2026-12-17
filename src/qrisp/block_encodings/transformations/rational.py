@@ -18,8 +18,6 @@
 
 from __future__ import annotations
 
-from typing import Literal
-
 import numpy as np
 import numpy.typing as npt
 
@@ -222,7 +220,6 @@ def apply_rational(
     *,
     eps: float = 1e-3,
     kappa: float | None = None,
-    inv_method: Literal["QSVT", "GQSVT"] = "QSVT",
 ) -> BlockEncoding:
     r"""Returns a BlockEncoding representing a rational transformation :math:`p(X) q(X)^{-1}`.
 
@@ -254,8 +251,6 @@ def apply_rational(
           approximants of :math:`e^{tX}`).
 
         Otherwise ``kappa`` must be provided explicitly (raises ``ValueError`` if omitted).
-    inv_method : {"QSVT", "GQSVT"}, optional
-        Inversion method forwarded to :meth:`BlockEncoding.inv`. Default is ``"QSVT"``.
 
     Returns
     -------
@@ -317,7 +312,6 @@ def apply_rational(
             [self] * m,
             eps=eps,
             kappa=internal_kappa,
-            inv_method=inv_method,
         )
     except ValueError as err:
         if kappa is None and "Cannot infer kappa" in str(err):
