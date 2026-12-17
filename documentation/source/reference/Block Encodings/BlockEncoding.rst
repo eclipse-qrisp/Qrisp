@@ -27,8 +27,6 @@ Constructors
      - Constructs a BlockEncoding using the Fast One-Qubit-Controlled Select Linear Combination of Unitaries (FOQCS-LCU) protocol.
    * - :func:`~qrisp.block_encodings.BlockEncoding.from_projector`
      - Constructs a BlockEncoding of a projector.
-   * - :func:`~qrisp.block_encodings.BlockEncoding.from_dictionary`
-     - Constructs a dictionary-based BlockEncoding of a sparse matrix.
 
 .. toctree::
    :hidden:
@@ -40,7 +38,6 @@ Constructors
    methods/from_foqcs_lcu_operator
    methods/from_foqcs_lcu_prep
    methods/from_projector
-   methods/from_dictionary
 
 Utilities
 ---------

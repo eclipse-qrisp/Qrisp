@@ -100,9 +100,12 @@ New Features
   * Raises ``ValueError`` for a non-positive shot count — including a
     dynamic one, which only becomes concrete once the backend runs.
 
-- **Dictionary-based block-encoding of sparse matrices**
-  :meth:`BlockEncoding.from_dictionary <qrisp.block_encodings.BlockEncoding.from_dictionary>`
-  implements the dictionary-based block-encoding of sparse matrices
+- **Method dispatch for** ``BlockEncoding.from_array`` **and dictionary-based block-encoding of sparse matrices**
+  :meth:`~qrisp.block_encodings.BlockEncoding.from_array` now accepts a ``method``
+  keyword argument (defaulting to ``"auto"``, which selects Pauli decomposition
+  :ref:`"pauli" <BlockEncoding.from_array-pauli>`) together with method-specific
+  keyword arguments, and adds :ref:`"dictionary" <BlockEncoding.from_array-dictionary>`,
+  implementing the dictionary-based block-encoding of sparse matrices
   (`Yang et al., Quantum 9, 1805 (2025) <https://arxiv.org/abs/2405.18007>`_).
   The matrix is split into data items of equal-valued entries in distinct rows
   and columns, giving a subnormalization equal to the sum of the absolute
@@ -113,9 +116,9 @@ New Features
   * Accepts dense or sparse (``csr_array``/``csr_matrix``), real or complex
     input of any size ``N >= 2``; non-power-of-two sizes are zero-padded at no
     extra gate cost.
-  * Two lookup implementations: ``method="sequential"`` (default), whose traced
+  * Two lookup implementations: ``lookup="sequential"`` (default), whose traced
     Jaspr size is independent of the number of nonzero entries, and
-    ``method="low_depth"``, the paper's logarithmic-depth construction that
+    ``lookup="low_depth"``, the paper's logarithmic-depth construction that
     trades depth for ancilla qubits.
   * ``hermitian=True`` builds a Hermitian block-encoding
     (:math:`U_A = U_A^\dagger`, Theorem 3.3) for real, non-negative, symmetric
@@ -123,7 +126,7 @@ New Features
   * Data items are assigned by an optimal bipartite edge coloring, minimizing
     the subnormalization for the given set of distinct values.
 
-  (`PR 1069 <https://github.com/eclipse-qrisp/Qrisp/pull/1069>`_)
+  (`PR #1069 <https://github.com/eclipse-qrisp/Qrisp/pull/1069>`_)
 
 Improvements
 ------------
