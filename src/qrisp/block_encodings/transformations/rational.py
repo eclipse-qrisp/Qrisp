@@ -46,6 +46,27 @@ def _companion_realization(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, complex, np.ndarray, complex, float]:
     """Convert ``p(x) / q(x)`` into a balanced controllable companion realization.
 
+    Constructs ``(A, B, C, D)`` such that ``D + x * C @ (I - x * A)^{-1} @ B == p(x) / q(x)``:
+
+    - **Controllable companion form:** After normalizing by ``q0 = q[0]``, the unscaled companion
+      matrix ``A`` places ``[-q_tilde_1, ..., -q_tilde_m]`` in row 0 and ``1``s on the subdiagonal, with
+      ``B = e_0``. Solving ``(I - x * A) s = B`` acts as a shift register producing
+      ``s = [1, x, ..., x^{m-1}]^T / q_tilde(x)``, and ``C`` forms the numerator combination
+      ``p_tilde_k - p_tilde_0 * q_tilde_k``.
+    - **Balancing:** Applying the diagonal similarity transform
+      ``S = diag(1, gamma / alpha, (gamma / alpha)^2, ...)`` with
+      ``gamma = max_k (|q_tilde_k| * alpha^k)^{1/k}`` leaves the transfer function unchanged while
+      bounding every nonzero entry of ``A_tilde = alpha * A`` by ``gamma``. Explicitly, for
+      ``m = max(deg p, deg q) >= 1`` (with ``p_tilde = p / q0`` and ``q_tilde = q / q0`` padded
+      to length ``m + 1``):
+
+      - ``A[0, j] = -q_tilde[j + 1] * (alpha / gamma)^j``  for ``j = 0, ..., m - 1``,
+      - ``A[i, i - 1] = gamma / alpha``                    for ``i = 1, ..., m - 1`` (0 elsewhere),
+      - ``B = [1, 0, ..., 0]^T``,
+      - ``C[j] = (p_tilde[j + 1] - p_tilde[0] * q_tilde[j + 1]) * (alpha / gamma)^j``
+        for ``j = 0, ..., m - 1``,
+      - ``D = p_tilde[0]``.
+
     Coefficients are ordered from lowest to highest power, matching :meth:`BlockEncoding.poly`.
     Returns ``(A, B, C, D, q_pad, q0, gamma)``.
     """
