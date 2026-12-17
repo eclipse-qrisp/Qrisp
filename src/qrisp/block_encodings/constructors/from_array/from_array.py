@@ -16,6 +16,7 @@
 
 """Dispatches BlockEncoding.from_array to matrix block-encoding methods."""
 
+import inspect
 from collections.abc import Callable
 from typing import Any, Literal
 
@@ -38,6 +39,33 @@ _ARRAY_METHODS: dict[str, Callable[..., BlockEncoding]] = {
 def _resolve_auto_method(A: MatrixType) -> str:
     """Select the default block-encoding method for ``A`` (currently Pauli decomposition)."""
     return "pauli"
+
+
+def _validate_method_kwargs(
+    method: str,
+    builder: Callable[..., BlockEncoding],
+    kwargs: dict[str, Any],
+) -> None:
+    """Validate that ``kwargs`` are accepted by ``builder`` and raise a user-facing TypeError otherwise."""
+    if not kwargs:
+        return
+    params = list(inspect.signature(builder).parameters.values())
+    if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params):
+        return
+    # Skip leading (cls, A) positional arguments and inspect method-specific options.
+    allowed = {
+        p.name
+        for p in params[2:]
+        if p.kind in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
+    }
+    unexpected = sorted(set(kwargs) - allowed)
+    if unexpected:
+        bad = ", ".join(repr(k) for k in unexpected)
+        supported = ", ".join(repr(k) for k in sorted(allowed)) if allowed else "none"
+        raise TypeError(
+            f"BlockEncoding.from_array(..., method={method!r}) got unexpected keyword argument(s): "
+            f"{bad}. Supported method-specific options: {supported}."
+        )
 
 
 def build_from_array(
@@ -69,7 +97,8 @@ def build_from_array(
 
     **kwargs
         Additional method-specific keyword arguments forwarded to the selected
-        method. Click on a method above for its supported parameters and details.
+        method. Click on a method above or in the table below for its supported
+        parameters and details.
 
     Returns
     -------
@@ -83,6 +112,43 @@ def build_from_array(
         option is invalid for the selected method.
     TypeError
         If an unsupported keyword argument is passed for the selected method.
+
+    Notes
+    -----
+    Comparison of available methods for an $N \times N$ matrix $A$ ($N = 2^n$):
+
+    .. list-table::
+       :header-rows: 1
+       :widths: 12 30 22 14 22
+
+       * - Method
+         - Supported Matrices
+         - Normalization $\alpha$
+         - Ancillas
+         - Key Parameters
+       * - :ref:`"pauli" <BlockEncoding.from_array-pauli>`
+         - Hermitian part $(A + A^{\dagger})/2$ (dense or sparse)
+         - $\sum_i \alpha_i$ (Pauli $\ell_1$-norm)
+         - $\lceil \log_2 M \rceil$
+         - —
+       * - :ref:`"fable" <BlockEncoding.from_array-fable>`
+         - Arbitrary real or complex (dense or structured)
+         - $N\gamma$ (default $\max_{ij} |a_{ij}|$)
+         - $n + 1$
+         - ``threshold``, ``scale``
+       * - :ref:`"sfable" <BlockEncoding.from_array-sfable>`
+         - Unstructured sparse, real or complex
+         - $N\gamma$ (default $\max_{ij} |\hat{a}_{ij}|$)
+         - $n + 1$
+         - ``threshold``, ``scale``
+       * - :ref:`"lsfable" <BlockEncoding.from_array-lsfable>`
+         - Unstructured sparse, real (approximate)
+         - $N\gamma$ (auto-scaled to $\leq 1\%$ error)
+         - $n + 1$
+         - ``threshold``, ``scale``
+
+    Here $M$ denotes the number of nonzero Pauli terms in the decomposition of
+    $(A + A^{\dagger})/2$, and $\hat{A} = H^{\otimes n} A H^{\otimes n}$.
 
     Examples
     --------
@@ -112,4 +178,5 @@ def build_from_array(
     if builder is None:
         valid = ", ".join(repr(m) for m in ("auto", *_ARRAY_METHODS))
         raise ValueError(f"Unknown block-encoding method {method!r}. Expected one of: {valid}.")
+    _validate_method_kwargs(selected, builder, kwargs)
     return builder(cls, A, **kwargs)
