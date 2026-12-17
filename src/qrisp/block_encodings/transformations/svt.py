@@ -75,80 +75,71 @@ def apply_svt(
     Define a non-Hermitian matrix $A$ and a vector $\vec{b}$. The matrix $A$ has singular value decomposition
     $A = U \Sigma V^{\dagger}$ for unitary matrices $U, V$.
 
-    ::
-
-        import numpy as np
-
-        N = 4
-        A = np.eye(N, k=1) + 3 * np.eye(N)
-        A[N-1,0] = 1
-
-        b = np.array([1,0,0,0])
-
-        print(A)
-        # [[3. 1. 0. 0.]
-        # [0. 3. 1. 0.]
-        # [0. 0. 3. 1.]
-        # [1. 0. 0. 3.]]
+    >>> import numpy as np
+    >>>
+    >>> N = 4
+    >>> A = np.eye(N, k=1) + 3 * np.eye(N)
+    >>> A[N - 1, 0] = 1
+    >>> b = np.array([1, 0, 0, 0])
+    >>>
+    >>> print(A)
+    [[3. 1. 0. 0.]
+     [0. 3. 1. 0.]
+     [0. 0. 3. 1.]
+     [1. 0. 0. 3.]]
 
     Generate a BlockEncoding of $A$ and use :meth:`svt` to obtain a BlockEncoding of $p(A)=U p(\Sigma) V^{\dagger}$
     for an odd parity polynomial.
 
-    ::
-
-        from qrisp import QuantumFloat, prepare, terminal_sampling
-        from qrisp.block_encodings import BlockEncoding
-
-        def U0(qv): pass
-        def U1(qv): qv-=1
-        BE = BlockEncoding.from_lcu(np.array([3,1]), [U0,U1])
-
-        BE_poly = BE.svt(np.array([0.,1.,0.,1.]), parity="odd")
-
-        # Prepare initial system state |b>
-        def operand_prep():
-            qv = QuantumFloat(2)
-            prepare(qv, b)
-            return qv
-
-        @terminal_sampling
-        def main():
-            operand = BE_poly.apply_rus(operand_prep)()
-            return operand
-
-        res_dict = main()
-        amps = np.sqrt([res_dict.get(i, 0) for i in range(len(b))])
-        print(amps)
-        # [0.85184732 0.21296187 0.0709873  0.47324855]
+    >>> from qrisp import QuantumFloat, prepare, terminal_sampling
+    >>> from qrisp.block_encodings import BlockEncoding
+    >>>
+    >>> def U0(qv): pass
+    >>> def U1(qv): qv -= 1
+    >>> BE = BlockEncoding.from_lcu(np.array([3, 1]), [U0, U1])
+    >>> BE_poly = BE.svt(np.array([0., 1., 0., 1.]), parity="odd")
+    >>>
+    >>> # Prepare initial system state |b>
+    >>> def operand_prep():
+    ...     qv = QuantumFloat(2)
+    ...     prepare(qv, b)
+    ...     return qv
+    >>>
+    >>> @terminal_sampling
+    ... def main():
+    ...     operand = BE_poly.apply_rus(operand_prep)()
+    ...     return operand
+    >>>
+    >>> res_dict = main()
+    >>> amps = np.sqrt([res_dict.get(i, 0) for i in range(len(b))])
+    >>> print(amps)  # doctest: +SKIP
+    [0.85184732 0.21296187 0.0709873  0.47324855]
 
     Finally, compare the quantum simulation result with the classical solution:
 
-    ::
-
-        # Compute the SVD
-        U, S, Vh = np.linalg.svd(A)
-
-        # Apply polynomial z + z^3 to singular values
-        S_poly = S + S ** 3
-
-        # Reconstruct transformed matrix
-        A_poly = U @ np.diag(S_poly) @ Vh
-
-        res = A_poly @ b / np.linalg.norm(A_poly @ b)
-        print(res)
-        # [0.85184734 0.21296184 0.07098728 0.47324852]
+    >>> # Compute the SVD
+    >>> U, S, Vh = np.linalg.svd(A)
+    >>> # Apply polynomial z + z^3 to singular values
+    >>> S_poly = S + S ** 3
+    >>> # Reconstruct transformed matrix
+    >>> A_poly = U @ np.diag(S_poly) @ Vh
+    >>> res = A_poly @ b / np.linalg.norm(A_poly @ b)
+    >>> print(res)  # doctest: +SKIP
+    [0.85184734 0.21296184 0.07098728 0.47324852]
+    >>> np.allclose(amps, np.abs(res), atol=1e-4)
+    True
 
     .. warning::
 
         For non-Hermitian matrices performing Singular Value Transform
         is not the same as applying a matrix polynomial.
 
-    ::
-
-        A_poly = A + A @ A @ A
-        res = A_poly @ b / np.linalg.norm(A_poly @ b)
-        print(res)
-        # [0.71388113 0.02379604 0.21416434 0.66628906]
+    >>> A_poly = A + A @ A @ A
+    >>> res = A_poly @ b / np.linalg.norm(A_poly @ b)
+    >>> print(res)  # doctest: +SKIP
+    [0.71388113 0.02379604 0.21416434 0.66628906]
+    >>> np.allclose(amps, np.abs(res), atol=1e-2)
+    False
 
     """
     from qrisp.algorithms.gqsp import QSVT
