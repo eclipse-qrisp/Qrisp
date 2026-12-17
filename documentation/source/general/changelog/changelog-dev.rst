@@ -104,7 +104,7 @@ New Features
   Added :meth:`BlockEncoding.rational <qrisp.block_encodings.BlockEncoding.rational>`
   to approximate :math:`p(X) q(X)^{-1}` for Hermitian and non-Hermitian
   block-encoded operators (such as Cayley transforms and Padé approximants)
-  in a single QSVT/GQSVT inversion pass, backed by a private state-space
+  in a single QSVT inversion pass, backed by a private state-space
   transducer engine (``qrisp.block_encodings._backends._state_space``).
 
 Improvements

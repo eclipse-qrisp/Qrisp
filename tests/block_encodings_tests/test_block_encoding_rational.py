@@ -200,6 +200,26 @@ def test_rational_on_linear_combination_subclass():
     compare_distributions(res, expected_distribution_from_matrix(M_target, psi), 1, atol=2e-2)
 
 
+@pytest.mark.parametrize(
+    ("p", "q"),
+    [
+        pytest.param([1.0], [1.0, -0.3], id="deg_p_lt_deg_q"),
+        pytest.param([1.0, 0.2, 0.1], [1.0, -0.3], id="deg_p_gt_deg_q"),
+    ],
+)
+def test_rational_unequal_degrees(p, q):
+    """rational handles unequal numerator and denominator degrees (deg p < deg q and deg p > deg q)."""
+    H = 0.5 * X(0) + 0.3 * Z(0)
+    BE_H = BlockEncoding.from_operator(H)
+
+    BE_rat = BE_H.rational(p, q, eps=1e-2)
+    M_target = _eval_matrix_rational(H.to_array(), p, q)
+
+    psi = np.array([1.0, 0.0])
+    res = sample_postselected(BE_rat, lambda: QuantumVariable(1))
+    compare_distributions(res, expected_distribution_from_matrix(M_target, psi), 1, atol=2e-2)
+
+
 def test_rational_jasp_tracing_and_count_ops():
     """BlockEncoding.rational traces cleanly with make_jaspr and supports count_ops resource estimation."""
     H = X(0) + 0.5 * Z(0)
