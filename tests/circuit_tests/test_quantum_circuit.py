@@ -2592,24 +2592,20 @@ class TestQuantumCircuitGateMethodUnitaries:
         "theta, phi",
         [(np.pi / 4, 0.0), (np.pi / 2, np.pi / 4), (1.2, 0.7), (2.5, -1.3)],
     )
-    def test_r_unitary(self, theta, phi):
-        """qc.r(theta, phi) produces the R(theta, phi) unitary.
-
-        This is the regression test for the parameter-order bug: the method
-        previously called RGate(phi, theta) instead of RGate(theta, phi).
-        """
-        from qrisp.circuit.standard_operations import RGate
+    def test_prx_unitary(self, theta, phi):
+        """qc.prx(theta, phi) produces the PRX(theta, phi) unitary."""
+        from qrisp.circuit.standard_operations import PRXGate
 
         qc = QuantumCircuit(1)
-        qc.r(theta, phi, 0)
-        assert np.allclose(qc.get_unitary(), RGate(theta, phi).get_unitary(), atol=1e-10)
+        qc.prx(theta, phi, 0)
+        assert np.allclose(qc.get_unitary(), PRXGate(theta, phi).get_unitary(), atol=1e-10)
 
-    def test_r_theta_phi_order_is_not_commutative(self):
-        """r(theta, phi) and r(phi, theta) produce different unitaries when theta ≠ phi."""
+    def test_prx_theta_phi_order_is_not_commutative(self):
+        """prx(theta, phi) and prx(phi, theta) produce different unitaries when theta ≠ phi."""
         qc1 = QuantumCircuit(1)
-        qc1.r(0.3, 1.1, 0)
+        qc1.prx(0.3, 1.1, 0)
         qc2 = QuantumCircuit(1)
-        qc2.r(1.1, 0.3, 0)
+        qc2.prx(1.1, 0.3, 0)
         assert not np.allclose(qc1.get_unitary(), qc2.get_unitary(), atol=1e-6)
 
     @pytest.mark.parametrize(

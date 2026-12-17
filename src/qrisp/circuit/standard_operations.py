@@ -332,7 +332,7 @@ class RGate(PRXGate):
     def __init__(self, theta: FloatLike = 0, phi: FloatLike = 0) -> None:
         """Initialize the deprecated R gate as ``PRXGate(theta, phi)``."""
         warnings.warn(
-            "DeprecationWarning: RGate is deprecated and will be removed in a later "
+            "DeprecationWarning: RGate is deprecated and will be removed in v0.12 "
             "release of Qrisp. Use PRXGate instead, RGate(theta, phi) is identical "
             "to PRXGate(theta, phi).",
             QrispDeprecationWarning,
