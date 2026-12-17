@@ -17,12 +17,15 @@ changelog enforcement.
 New Features
 ------------
 
-- **1-sparse decomposition block encoding**
-  :meth:`BlockEncoding.from_one_sparse <qrisp.block_encodings.BlockEncoding.from_one_sparse>`
-  block-encodes a sparse matrix as a linear combination of 1-sparse matrices
+- **Method dispatch for** ``BlockEncoding.from_array`` **and 1-sparse decomposition block encoding**
+  :meth:`~qrisp.block_encodings.BlockEncoding.from_array` now accepts a ``method``
+  keyword argument (defaulting to ``"auto"``, which selects Pauli decomposition
+  :ref:`"pauli" <BlockEncoding.from_array-pauli>`) together with method-specific
+  keyword arguments, and adds :ref:`"one_sparse" <BlockEncoding.from_array-one_sparse>`,
+  which block-encodes a sparse matrix as a linear combination of 1-sparse matrices
   (`Lapworth, Smalley, Sünderhauf, arXiv:2610.27915 <https://arxiv.org/abs/2610.27915>`_),
-  with subnormalisation $\alpha=\sum_k\|A_k\|_{\max}$, which stays a small multiple of
-  $\|A\|_2$ for unstructured mesh matrices. It supports row-column, diagonal-offset and
+  with subnormalisation :math:`\alpha=\sum_k\|A_k\|_{\max}`, which stays a small multiple of
+  :math:`\|A\|_2` for unstructured mesh matrices. It supports row-column, diagonal-offset and
   offset-list addressing, direct, listed and bitwise rotations, digitisation of the values
   (rounded to nearest by default; ``rounding="floor"`` reproduces Eq. 16 of the paper), and
   measurement-based uncomputation through :mod:`qrisp.alg_primitives.data_loading` when that
