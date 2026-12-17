@@ -28,8 +28,7 @@ from qrisp.typing import NDArrayLike
 
 
 def unbalanced_w_state(qv: QuantumVariable | Sequence[Qubit], amplitudes: NDArrayLike) -> None:
-    r"""Prepare a generalized W state, i.e. an unbalanced Dicke state of Hamming
-    weight 1, on the given :ref:`QuantumVariable`.
+    r"""Prepare a generalized W state (unbalanced Dicke state of Hamming weight 1) on a :ref:`QuantumVariable`.
 
     The resulting quantum state is
 
@@ -88,10 +87,15 @@ def unbalanced_w_state(qv: QuantumVariable | Sequence[Qubit], amplitudes: NDArra
     --------
     >>> import numpy as np
     >>> from qrisp import QuantumVariable, unbalanced_w_state
+    >>>
     >>> a = np.array([1j, 2, 3, 4])
     >>> qv = QuantumVariable(4)
     >>> unbalanced_w_state(qv, a)
-    >>> print(qv.qs.statevector())
+    >>> print(qv.qs.statevector())  # doctest: +SKIP
+    >>> sv = qv.qs.statevector("function")
+    >>> states = ["1000", "0100", "0010", "0001"]
+    >>> np.allclose([sv({qv: s}) for s in states], a / np.linalg.norm(a))
+    True
 
     """
     a = jnp.asarray(amplitudes, dtype=complex)
