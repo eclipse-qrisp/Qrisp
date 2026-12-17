@@ -30,16 +30,16 @@ from scipy.sparse.csgraph import maximum_bipartite_matching
 
 from qrisp.alg_primitives.arithmetic import gidney_adder
 from qrisp.alg_primitives.state_preparation import prepare
-from qrisp.block_encodings._qrom_compat import qrom_xor, select
 from qrisp.block_encodings.block_encoding_base import BlockEncoding
-from qrisp.block_encodings.constructors.from_array import MatrixType
-from qrisp.block_encodings.constructors.one_sparse_decomposition import (
+from qrisp.block_encodings.constructors._data_loading_compat import qrom_xor, select
+from qrisp.block_encodings.constructors.from_array.one_sparse_decomposition import (
     DecompositionMethod,
     OneSparseDecomposition,
     Rounding,
     _addr_width,
     decompose_one_sparse,
 )
+from qrisp.block_encodings.constructors.from_array.pauli import MatrixType
 from qrisp.core.gate_application_functions import ry, rz, swap, x
 from qrisp.environments import conjugate, control, custom_control, invert
 from qrisp.jasp import q_cond
@@ -197,10 +197,10 @@ def one_sparse_layout(  # noqa: PLR0912, PLR0913, PLR0915, PLR0917
     mbu: bool = False,
     value_decimals: int = 12,
 ) -> OneSparseLayout:
-    r"""Plan the registers and lookup tables of :meth:`BlockEncoding.from_one_sparse` without building a circuit.
+    r"""Plan the registers and lookup tables of the 1-sparse block encoding without building a circuit.
 
     Useful to read off qubit counts for matrices too large to trace. Parameters as in
-    :meth:`BlockEncoding.from_one_sparse`.
+    :ref:`from_array(method="one_sparse") <BlockEncoding.from_array-one_sparse>`.
 
     Returns
     -------
@@ -380,9 +380,9 @@ def _traced_rotation(ry_angle, rz_angle, data, with_rz: bool) -> None:
 
 def build_from_one_sparse(  # noqa: PLR0913, PLR0915
     cls: type[BlockEncoding],
-    A: MatrixType | None = None,
-    decomposition: DecompositionMethod | OneSparseDecomposition = "max",
+    A: MatrixType | OneSparseDecomposition | None = None,
     *,
+    decomposition: DecompositionMethod | OneSparseDecomposition = "max",
     addressing: Addressing = "auto",
     rotations: Rotations = "direct",
     rot_bits: int = 10,
@@ -419,7 +419,7 @@ def build_from_one_sparse(  # noqa: PLR0913, PLR0915
        $a|0\rangle+\sqrt{1-a^2}|1\rangle$, $a=A^{(k)}_{ij}/\beta_k$, in the same pass.
        Columns without an entry rotate the data qubit to $|1\rangle$.
     3. The system register is moved from $j$ to $i$ (``addressing``).
-    4. A second lookup over $(k, i)$ erases the address register; then PREP$^\dagger$.
+    4. A second lookup over $(k, i)$ erases the address register; then $\text{PREP}^\dagger$.
 
     **Addressing** (Sec. 2.1–2.3 of the paper):
 
@@ -447,15 +447,16 @@ def build_from_one_sparse(  # noqa: PLR0913, PLR0915
       $R$. The angle $\theta=2\arccos a$ is rounded to a multiple of $2\pi/2^{\text{rot\_bits}}$,
       which changes the encoded values by up to $\pi/2^{\text{rot\_bits}}$. Real matrices only.
 
-    The rotation counts exclude the $2(S-1)$ rotations of PREP and PREP$^\dagger$ (the paper's $2S$).
+    The rotation counts exclude the $2(S-1)$ rotations of PREP and $\text{PREP}^\dagger$ (the paper's $2S$).
 
     Parameters
     ----------
     cls : type[BlockEncoding]
         The class on which this constructor is invoked.
-    A : array_like | csr_array | csr_matrix, optional
-        Square real or complex matrix. A size that is not a power of two is zero-padded. Ignored
-        if ``decomposition`` is an :class:`OneSparseDecomposition`.
+    A : array_like | csr_array | csr_matrix | OneSparseDecomposition, optional
+        Square real or complex matrix, or a precomputed :class:`OneSparseDecomposition`. A matrix
+        size that is not a power of two is zero-padded. Ignored if ``decomposition`` is an
+        :class:`OneSparseDecomposition`.
     decomposition : {"max", "row", "rowmax"} or OneSparseDecomposition
         The search heuristic of :func:`decompose_one_sparse`, or a precomputed decomposition.
         Default is ``"max"``.
@@ -527,40 +528,38 @@ def build_from_one_sparse(  # noqa: PLR0913, PLR0915
     --------
     A 1D Laplacian has three 1-sparse matrices and $\alpha=\|A\|_{\max}$ summed over them:
 
-    ::
-
-        import numpy as np
-        from qrisp import *
-        from qrisp.block_encodings import BlockEncoding
-
-        N = 8
-        A = 2 * np.eye(N) - np.eye(N, k=1) - np.eye(N, k=-1)
-
-        BE = BlockEncoding.from_one_sparse(A)
-        print(BE.alpha)
-        # 4.0
-
-        b = np.arange(1, N + 1)
-
-        def prep_b():
-            qf = QuantumFloat(3)
-            prepare(qf, b)
-            return qf
-
-        @terminal_sampling
-        def main():
-            return BE.apply_rus(prep_b)()
-
-        res = main()
-        Ab = A @ b
-        print(np.allclose([res.get(i, 0) for i in range(N)], Ab**2 / np.sum(Ab**2)))
-        # True
+    >>> import numpy as np
+    >>> from qrisp import QuantumFloat, prepare, terminal_sampling
+    >>> from qrisp.block_encodings import BlockEncoding
+    >>>
+    >>> N = 8
+    >>> A = 2 * np.eye(N) - np.eye(N, k=1) - np.eye(N, k=-1)
+    >>>
+    >>> BE = BlockEncoding.from_array(A, method="one_sparse")
+    >>> print(BE.alpha)
+    4.0
+    >>>
+    >>> b = np.arange(1, N + 1)
+    >>>
+    >>> def prep_b():
+    ...     qf = QuantumFloat(3)
+    ...     prepare(qf, b)
+    ...     return qf
+    >>>
+    >>> @terminal_sampling
+    ... def main():
+    ...     return BE.apply_rus(prep_b)()
+    >>>
+    >>> res = main()
+    >>> Ab = A @ b
+    >>> np.allclose([res.get(i, 0.0) for i in range(N)], Ab**2 / np.sum(Ab**2))
+    True
 
     Reduced precision with a list of values (the paper's "1-sparse + digital rotations"):
 
-    ::
-
-        BE = BlockEncoding.from_one_sparse(A, rotations="list", digits=6)
+    >>> BE_list = BlockEncoding.from_array(A, method="one_sparse", rotations="list", digits=6)
+    >>> BE_list.alpha
+    4.0
 
     """
     if engine not in _ENGINES:
@@ -573,10 +572,12 @@ def build_from_one_sparse(  # noqa: PLR0913, PLR0915
             "rotations and the erasing lookup is measurement based. Use rotations='list' or 'bitwise', "
             "or mbu=False, to load by SelectSwap.",
             UserWarning,
-            stacklevel=2,
+            stacklevel=3,
         )
     if isinstance(decomposition, OneSparseDecomposition):
         dec = decomposition
+    elif isinstance(A, OneSparseDecomposition):
+        dec = A
     else:
         if A is None:
             raise ValueError("Provide the matrix A or a precomputed OneSparseDecomposition")

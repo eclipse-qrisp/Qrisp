@@ -16,8 +16,8 @@
 
 
 from .block_encoding import BlockEncoding, LinearCombinationBlockEncoding, ProductBlockEncoding
-from .constructors.from_one_sparse import OneSparseLayout, one_sparse_layout
-from .constructors.one_sparse_decomposition import (
+from .constructors.from_array.one_sparse import OneSparseLayout, one_sparse_layout
+from .constructors.from_array.one_sparse_decomposition import (
     OneSparseDecomposition,
     decompose_one_sparse,
     rcm_reorder,

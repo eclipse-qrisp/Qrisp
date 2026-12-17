@@ -1042,6 +1042,8 @@ class BlockEncoding:
     # only.
     # ------------------------------------------------------------------
     if TYPE_CHECKING:
+        from typing import Literal, overload
+
         from .block_encoding_arithmetic import (
             apply_add,
             apply_kron,
@@ -1054,14 +1056,19 @@ class BlockEncoding:
             build_product,
         )
         from .constructors import (
-            build_from_array,
             build_from_eye,
             build_from_foqcs_lcu_operator,
             build_from_foqcs_lcu_prep,
             build_from_lcu,
-            build_from_one_sparse,
             build_from_operator,
             build_from_projector,
+        )
+        from .constructors.from_array import ArrayMethod, MatrixType
+        from .constructors.from_array.one_sparse import Addressing, Rotations
+        from .constructors.from_array.one_sparse_decomposition import (
+            DecompositionMethod,
+            OneSparseDecomposition,
+            Rounding,
         )
         from .transformations import (
             apply_inv,
@@ -1071,10 +1078,46 @@ class BlockEncoding:
             apply_svt,
         )
 
-        from_array = classmethod(build_from_array)
+        @overload
+        @classmethod
+        def from_array(
+            cls,
+            A: MatrixType,
+            method: Literal["auto", "pauli"] = "auto",
+        ) -> BlockEncoding: ...
+
+        @overload
+        @classmethod
+        def from_array(
+            cls,
+            A: MatrixType | OneSparseDecomposition | None,
+            method: Literal["one_sparse"],
+            *,
+            decomposition: DecompositionMethod | OneSparseDecomposition = "max",
+            addressing: Addressing = "auto",
+            rotations: Rotations = "direct",
+            rot_bits: int = 10,
+            mbu: bool = False,
+            engine: Literal["elbow", "tree"] = "elbow",
+            qroam_k: int | Literal["auto"] | None = None,
+            max_matrices: int | None = None,
+            digits: int | None = None,
+            rounding: Rounding = "nearest",
+            bin_width: float | None = None,
+        ) -> BlockEncoding: ...
+
+        @classmethod
+        def from_array(
+            cls,
+            A: MatrixType | OneSparseDecomposition | None,
+            method: ArrayMethod = "auto",
+            **kwargs: Any,
+        ) -> BlockEncoding:
+            """Constructs a BlockEncoding from a 2-D array."""
+            ...
+
         from_eye = classmethod(build_from_eye)
         from_lcu = classmethod(build_from_lcu)
-        from_one_sparse = classmethod(build_from_one_sparse)
         from_foqcs_lcu_prep = classmethod(build_from_foqcs_lcu_prep)
         from_foqcs_lcu_operator = classmethod(build_from_foqcs_lcu_operator)
         from_operator = classmethod(build_from_operator)

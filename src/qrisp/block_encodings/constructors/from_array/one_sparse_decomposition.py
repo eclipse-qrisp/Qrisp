@@ -276,7 +276,8 @@ def decompose_one_sparse(  # noqa: PLR0912, PLR0913, PLR0915
 
     A matrix is 1-sparse if it has at most one nonzero entry in every row and every column.
     The decomposition $A=\sum_{k=0}^{S-1}A_k$ determines the subnormalisation
-    $\alpha=\sum_k\|A_k\|_{\max}$ of :meth:`BlockEncoding.from_one_sparse`. The entries are
+    $\alpha=\sum_k\|A_k\|_{\max}$ of
+    :ref:`from_array(method="one_sparse") <BlockEncoding.from_array-one_sparse>`. The entries are
     distributed greedily:
 
     * ``"max"`` (default, max-search): entries sorted by decreasing $|a_{ij}|$; each 1-sparse
