@@ -14,7 +14,7 @@
 # * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
 # ********************************************************************************
 
-"""Tests the 1-sparse decomposition block encoding (BlockEncoding.from_one_sparse, arXiv:2610.27915)."""
+"""Tests the 1-sparse decomposition method of BlockEncoding.from_array (arXiv:2610.27915)."""
 
 import warnings
 
@@ -29,8 +29,8 @@ from qrisp.block_encodings import (
     one_sparse_layout,
     rcm_reorder,
 )
-from qrisp.block_encodings._qrom_compat import HAS_DATA_LOADING
-from qrisp.block_encodings.constructors.one_sparse_decomposition import bin_values, digitise_values
+from qrisp.block_encodings.constructors._data_loading_compat import HAS_DATA_LOADING
+from qrisp.block_encodings.constructors.from_array.one_sparse_decomposition import bin_values, digitise_values
 from qrisp.jasp import count_ops
 
 ADDRESSING = ("row_col", "offset", "offset_list")
@@ -217,7 +217,7 @@ def test_decomposition_binning_retightens_beta():
     assert np.isclose(dec.beta[0], 0.9995)
     assert np.isclose(max(abs(v) for v in dec.unique_values), 1.0)
     assert np.allclose(dec.to_sparse().toarray(), np.diag([0.9995, 0.9995, 0.5, 0.5]))
-    BE = BlockEncoding.from_one_sparse(decomposition=dec)
+    BE = BlockEncoding.from_array(dec, method="one_sparse")
     assert np.isclose(BE.alpha, 0.9995)
 
 
@@ -261,29 +261,29 @@ def test_layout_widths():
 @pytest.mark.parametrize("addressing", ADDRESSING)
 @pytest.mark.parametrize("rotations", ["direct", "list"])
 def test_block_static(A, addressing, rotations):
-    BE = BlockEncoding.from_one_sparse(A, addressing=addressing, rotations=rotations)
+    BE = BlockEncoding.from_array(A, method="one_sparse", addressing=addressing, rotations=rotations)
     assert np.allclose(_static_block(BE, int(np.log2(len(A)))), A, atol=1e-5)
 
 
 @pytest.mark.parametrize("addressing", ADDRESSING)
 def test_block_bitwise(addressing):
     bits = 8
-    BE = BlockEncoding.from_one_sparse(EQ10, addressing=addressing, rotations="bitwise", rot_bits=bits)
+    BE = BlockEncoding.from_array(EQ10, method="one_sparse", addressing=addressing, rotations="bitwise", rot_bits=bits)
     assert np.max(np.abs(_static_block(BE, 2) - EQ10)) <= BE.alpha * np.pi / 2**bits
 
 
 @pytest.mark.parametrize("addressing", ADDRESSING)
 def test_block_complex(addressing):
     A = _random_sparse(4, 2, seed=5, complex_values=True)
-    BE = BlockEncoding.from_one_sparse(A, addressing=addressing)
+    BE = BlockEncoding.from_array(A, method="one_sparse", addressing=addressing)
     assert np.allclose(_static_block(BE, 2), A, atol=1e-5)
     with pytest.raises(ValueError, match="real"):
-        BlockEncoding.from_one_sparse(A, rotations="bitwise")
+        BlockEncoding.from_array(A, method="one_sparse", rotations="bitwise")
 
 
 def test_block_non_power_of_two():
     A = np.eye(6) - 0.5 * np.eye(6, k=2)
-    BE = BlockEncoding.from_one_sparse(A)
+    BE = BlockEncoding.from_array(A, method="one_sparse")
     expected = np.zeros((8, 8))
     expected[:6, :6] = A
     assert np.allclose(_static_block(BE, 3), expected, atol=1e-5)
@@ -291,7 +291,7 @@ def test_block_non_power_of_two():
 
 @pytest.mark.parametrize("addressing", ADDRESSING)
 def test_dagger_and_wider_operand(addressing):
-    BE = BlockEncoding.from_one_sparse(RAND8, addressing=addressing)
+    BE = BlockEncoding.from_array(RAND8, method="one_sparse", addressing=addressing)
     assert np.allclose(_static_block(BE.dagger(), 3), RAND8.T, atol=1e-5)
     assert np.allclose(_static_block(BE, 4), np.kron(np.eye(2), RAND8), atol=1e-5)
 
@@ -299,7 +299,7 @@ def test_dagger_and_wider_operand(addressing):
 @pytest.mark.parametrize("addressing", ADDRESSING)
 def test_controlled(addressing):
     # BE - 0.5 * BE controls both unitaries on an LCU ancilla.
-    BE = BlockEncoding.from_one_sparse(RAND8, addressing=addressing)
+    BE = BlockEncoding.from_array(RAND8, method="one_sparse", addressing=addressing)
     assert np.allclose(_static_block(BE - 0.5 * BE, 3), 0.5 * RAND8, atol=1e-5)
 
 
@@ -309,7 +309,7 @@ def test_controlled_jasp(A, addressing):
     # Same in Jasp, plus a sum with the adjoint. The "offset" move is deliberately left uncontrolled
     # (the address register is |0> when the control is off): a controlled gidney_adder with a quantum
     # summand has wrong relative phases (Qrisp issue #1087), which this test would catch.
-    BE = BlockEncoding.from_one_sparse(A, addressing=addressing)
+    BE = BlockEncoding.from_array(A, method="one_sparse", addressing=addressing)
     _check_rus(BE - 0.5 * BE, 0.5 * A)
     _check_rus(BE + BE.dagger(), A + A.T)
 
@@ -317,13 +317,13 @@ def test_controlled_jasp(A, addressing):
 @pytest.mark.parametrize("addressing", ADDRESSING)
 @pytest.mark.parametrize("rotations", ["direct", "list"])
 def test_apply_rus(addressing, rotations):
-    BE = BlockEncoding.from_one_sparse(RAND8, addressing=addressing, rotations=rotations)
+    BE = BlockEncoding.from_array(RAND8, method="one_sparse", addressing=addressing, rotations=rotations)
     _check_rus(BE, RAND8, seed=3)
 
 
 def test_symmetric_matrix_is_not_marked_hermitian_and_poly_works():
     # The unitary is not Hermitian even for symmetric A: qubitization must hermitianise it.
-    BE = BlockEncoding.from_one_sparse(LAP8)
+    BE = BlockEncoding.from_array(LAP8, method="one_sparse")
     assert not BE.is_hermitian
     _check_rus(BE.poly(np.array([0.1, 0.0, 0.8])), 0.1 * np.eye(8) + 0.8 * LAP8 @ LAP8, seed=5, atol=1e-4)
 
@@ -331,7 +331,7 @@ def test_symmetric_matrix_is_not_marked_hermitian_and_poly_works():
 def test_digitised_list_encodes_digitised_matrix():
     A = _random_sparse(8, 3, seed=6)
     dec = decompose_one_sparse(A, digits=3)
-    BE = BlockEncoding.from_one_sparse(decomposition=dec, rotations="list")
+    BE = BlockEncoding.from_array(None, method="one_sparse", decomposition=dec, rotations="list")
     assert np.allclose(_static_block(BE, 3), dec.to_sparse().toarray(), atol=1e-5)
 
 
@@ -339,7 +339,9 @@ def test_digitised_list_encodes_digitised_matrix():
 @pytest.mark.parametrize("addressing", ADDRESSING)
 @pytest.mark.parametrize("rotations", ["direct", "list", "bitwise"])
 def test_mbu(addressing, rotations):
-    BE = BlockEncoding.from_one_sparse(RAND8, addressing=addressing, rotations=rotations, mbu=True, rot_bits=12)
+    BE = BlockEncoding.from_array(
+        RAND8, method="one_sparse", addressing=addressing, rotations=rotations, mbu=True, rot_bits=12
+    )
     # The MBU circuits are wide (completed permutations, ~30 qubits with the lookup workspace). Qrisp's
     # simulator drops amplitudes below QRISP_SIMULATOR_CUTOFF_RATIO (2e-4 of the largest, float32), which
     # moves the sampled probabilities by ~5e-4 on such states; with the cutoff disabled they match to 1e-7.
@@ -361,7 +363,7 @@ def test_mbu(addressing, rotations):
 @pytest.mark.parametrize("rotations", ["direct", "list"])
 def test_tree_engine(addressing, rotations):
     # The tree engine calls the leaves with a traced index, so the tables are indexed in Jasp.
-    BE = BlockEncoding.from_one_sparse(RAND8, addressing=addressing, rotations=rotations, engine="tree")
+    BE = BlockEncoding.from_array(RAND8, method="one_sparse", addressing=addressing, rotations=rotations, engine="tree")
     _check_rus(BE, RAND8, seed=1)
     _check_rus(BE.dagger(), RAND8.T, seed=2)
     _check_rus(BE - 0.5 * BE, 0.5 * RAND8, seed=3)
@@ -371,7 +373,7 @@ def test_tree_engine(addressing, rotations):
 @pytest.mark.parametrize("engine", ["elbow", "tree"])
 def test_mbu_controlled(engine):
     # Measurement-based uncomputation inside a control environment (LCU ancilla) and under dagger.
-    BE = BlockEncoding.from_one_sparse(RAND8, mbu=True, engine=engine)
+    BE = BlockEncoding.from_array(RAND8, method="one_sparse", mbu=True, engine=engine)
     atol = 2e-3  # simulator cutoff on wide states, see test_mbu
     _check_rus(BE - 0.5 * BE, 0.5 * RAND8, seed=5, atol=atol)
     _check_rus(BE.dagger(), RAND8.T, seed=6, atol=atol)
@@ -383,7 +385,7 @@ def test_qroam(mbu):
     # A 4x4 Laplacian (three 1-sparse matrices): the lambda = 2 target copies make the simulated
     # states wide (35 qubits for an 8x8 matrix, 19 here).
     A = 2 * np.eye(4) - np.eye(4, k=1) - np.eye(4, k=-1)
-    BE = BlockEncoding.from_one_sparse(A, rotations="list", mbu=mbu, qroam_k=1)
+    BE = BlockEncoding.from_array(A, method="one_sparse", rotations="list", mbu=mbu, qroam_k=1)
     _check_rus(BE, A, seed=7, atol=2e-3)
     _check_rus(BE - 0.5 * BE, 0.5 * A, seed=8, atol=2e-3)
 
@@ -391,11 +393,11 @@ def test_qroam(mbu):
 def test_qroam_k_without_effect_warns():
     # With direct rotations the loading lookup holds the rotations and MBU erases by measurement.
     with pytest.warns(UserWarning, match="qroam_k has no effect"):
-        BlockEncoding.from_one_sparse(LAP8, mbu=True, qroam_k=2)
+        BlockEncoding.from_array(LAP8, method="one_sparse", mbu=True, qroam_k=2)
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        BlockEncoding.from_one_sparse(LAP8, rotations="list", mbu=True, qroam_k=2)
-        BlockEncoding.from_one_sparse(LAP8, mbu=False, qroam_k=2)
+        BlockEncoding.from_array(LAP8, method="one_sparse", rotations="list", mbu=True, qroam_k=2)
+        BlockEncoding.from_array(LAP8, method="one_sparse", mbu=False, qroam_k=2)
 
 
 def test_invalid_inputs():
@@ -406,10 +408,10 @@ def test_invalid_inputs():
     with pytest.raises(ValueError, match="method"):
         decompose_one_sparse(LAP8, method="colour")
     with pytest.raises(ValueError, match="addressing"):
-        BlockEncoding.from_one_sparse(LAP8, addressing="diag")
+        BlockEncoding.from_array(LAP8, method="one_sparse", addressing="diag")
     with pytest.raises(ValueError, match="rotations"):
-        BlockEncoding.from_one_sparse(LAP8, rotations="digital")
+        BlockEncoding.from_array(LAP8, method="one_sparse", rotations="digital")
     with pytest.raises(ValueError, match="engine"):
-        BlockEncoding.from_one_sparse(LAP8, engine="gray")
+        BlockEncoding.from_array(LAP8, method="one_sparse", engine="gray")
     with pytest.raises(ValueError, match="Provide"):
-        BlockEncoding.from_one_sparse()
+        BlockEncoding.from_array(None, method="one_sparse")
