@@ -592,4 +592,3 @@ def _cnot_tree(register: QuantumVariable, groups: list[list[int]], fan_out: bool
                 cx(parent, child)
             else:
                 cx(child, parent)
-
