@@ -241,10 +241,19 @@ def apply_rational(
     eps : float, optional
         Target precision for the underlying inversion. Default is ``1e-3``.
     kappa : float, optional
-        Upper bound on :math:`\|q(X)^{-1}\|_2`. If omitted, inferred automatically when possible
-        (for Hermitian operators whenever :math:`q` has no roots on :math:`[-\alpha, \alpha]`, or
-        for general operators when the denominator coefficients are sufficiently small relative to
-        ``self.alpha``); otherwise must be provided explicitly.
+        Upper bound on :math:`\|q(X)^{-1}\|_2`. May be omitted (``None``, default) in three cases:
+
+        - **Constant denominator** (:math:`\deg q = 0`): evaluated exactly without inversion.
+        - **Hermitian operator** (``self.is_hermitian == True``): inferred automatically whenever
+          :math:`q(x)` has no real roots on :math:`[-\alpha, \alpha]`, where :math:`\alpha` is
+          ``self.alpha`` (e.g., Cayley transforms or smooth spectral filters).
+        - **General / non-Hermitian operator**: inferred automatically when the denominator
+          coefficients are small enough relative to :math:`\alpha` that all roots of :math:`q` lie
+          well outside the complex disk :math:`|x| \le \alpha` (roughly
+          :math:`\max_{k \ge 1} (|q_k / q_0|\,\alpha^k)^{1/k} < 1`, e.g., moderate-step Padé
+          approximants of :math:`e^{tX}`).
+
+        Otherwise ``kappa`` must be provided explicitly (raises ``ValueError`` if omitted).
     inv_method : {"QSVT", "GQSVT"}, optional
         Inversion method forwarded to :meth:`BlockEncoding.inv`. Default is ``"QSVT"``.
 
@@ -300,7 +309,7 @@ def apply_rational(
     m = A.shape[0]
     try:
         return build_state_space_transducer(
-            type(self),
+            BlockEncoding,
             A,
             B,
             C,

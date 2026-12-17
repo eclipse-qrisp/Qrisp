@@ -191,6 +191,23 @@ def test_rational_non_hermitian():
     compare_distributions(res, _expected_distribution_from_matrix(M_target, psi), 1, atol=2e-2)
 
 
+def test_rational_on_linear_combination_subclass():
+    """rational works when invoked on a LinearCombinationBlockEncoding subclass."""
+    BE0 = BlockEncoding.from_operator(X(0))
+    BE1 = BlockEncoding.from_operator(Z(0))
+    BE_sum = 0.5 * BE0 + 0.3 * BE1
+
+    p = [1.0, 0.4]
+    q = [1.0, -0.2]
+    BE_rat = BE_sum.rational(p, q, eps=1e-2)
+    M_sum = 0.5 * X(0).to_array() + 0.3 * Z(0).to_array()
+    M_target = _eval_matrix_rational(M_sum, p, q)
+
+    psi = np.array([1.0, 0.0])
+    res = sample_postselected(BE_rat, lambda: QuantumVariable(1))
+    compare_distributions(res, _expected_distribution_from_matrix(M_target, psi), 1, atol=2e-2)
+
+
 def test_rational_jasp_tracing_and_count_ops():
     """BlockEncoding.rational traces cleanly with make_jaspr and supports count_ops resource estimation."""
     H = X(0) + 0.5 * Z(0)

@@ -390,6 +390,24 @@ This track demonstrates how to bridge the gap between complex scientific theory 
         +++
         **Dynamical Cooling**
 
+    .. grid-item-card::
+        :shadow: sm
+        :text-align: center
+
+        .. raw:: html
+
+            <a href="./advection_diffusion_rational.html">
+            <div class="example-img-plot-overlay">
+            <p class="sd-card-text">Solve the non-Hermitian 1D advection–diffusion PDE using a degree-2 Padé approximant with BlockEncoding.rational.</p>
+            </div>
+            </a>
+
+        .. image:: ../../_static/BE_thumbnail.png
+            :alt: 1D Advection–Diffusion Rational Block Encoding Tutorial
+
+        +++
+        **1D Advection–Diffusion with Rational Block Encodings**
+
 
 You’ve now explored the breadth of what’s possible when you trade gate-level surgery for high-level logic.
 From your first QuantumVariable to fault-tolerant resource estimation, you have the roadmap to develop utility-scale applications that once seemed out of reach.
@@ -419,3 +437,4 @@ So, take these concepts, experiment, and start building the future of quantum co
    GQSP_filtering.ipynb
    HHL.ipynb
    dynamical_cooling.ipynb
+   advection_diffusion_rational.ipynb
