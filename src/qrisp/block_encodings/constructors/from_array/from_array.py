@@ -132,7 +132,7 @@ def build_from_array(
          - Arbitrary sparse real or complex, any $N$
          - $\sum_{k=0}^{S-1} \|A_k\|_{\max}$
          - $s + n_d + n_{\text{val}} + 1$
-         - ``decomposition``, ``addressing``, ``rotations``, ``mbu``
+         - ``decomposition``, ``addressing``, ``rotations``, ``rot_bits``
 
     Here $M$ denotes the number of nonzero Pauli terms in the decomposition of
     $A$, $S$ the number of 1-sparse matrices, and $s = \lceil \log_2 S \rceil$.

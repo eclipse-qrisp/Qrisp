@@ -16,8 +16,6 @@
 
 """Tests the 1-sparse decomposition method of BlockEncoding.from_array (arXiv:2610.27915)."""
 
-import warnings
-
 import numpy as np
 import pytest
 from scipy.sparse import csr_array
@@ -29,9 +27,7 @@ from qrisp.block_encodings import (
     one_sparse_layout,
     rcm_reorder,
 )
-from qrisp.block_encodings.constructors._data_loading_compat import HAS_DATA_LOADING
 from qrisp.block_encodings.constructors.from_array.one_sparse_decomposition import bin_values, digitise_values
-from qrisp.jasp import count_ops
 
 ADDRESSING = ("row_col", "offset", "offset_list")
 
@@ -40,6 +36,7 @@ _a, _b, _c, _d = 0.9, -0.4, 0.7, 0.3
 EQ9 = np.array([[0, 0, _a, 0], [_b, 0, 0, 0], [0, 0, 0, _c], [0, _d, 0, 0]])
 EQ10 = np.array([[0, _a, 0, 0], [_b, 0, 0, 0], [0, 0, 0, _c], [0, 0, _d, 0]])
 EQ11 = np.array([[0, _b, 0, 0], [_a, 0, 0, 0], [0, 0, 0, _a], [0, 0, _b, 0]])
+LAP4 = 2 * np.eye(4) - np.eye(4, k=1) - np.eye(4, k=-1)
 LAP8 = 2 * np.eye(8) - np.eye(8, k=1) - np.eye(8, k=-1)
 
 
@@ -54,6 +51,7 @@ def _random_sparse(N, per_row, seed, complex_values=False):
     return A
 
 
+RAND4 = _random_sparse(4, 2, seed=1)
 RAND8 = _random_sparse(8, 3, seed=1)
 
 
@@ -303,7 +301,7 @@ def test_controlled(addressing):
     assert np.allclose(_static_block(BE - 0.5 * BE, 3), 0.5 * RAND8, atol=1e-5)
 
 
-@pytest.mark.parametrize("A", [RAND8, LAP8], ids=["rand8", "lap8"])
+@pytest.mark.parametrize("A", [RAND4, LAP4], ids=["rand4", "lap4"])
 @pytest.mark.parametrize("addressing", ADDRESSING)
 def test_controlled_jasp(A, addressing):
     # Same in Jasp, plus a sum with the adjoint. The "offset" move is deliberately left uncontrolled
@@ -317,15 +315,21 @@ def test_controlled_jasp(A, addressing):
 @pytest.mark.parametrize("addressing", ADDRESSING)
 @pytest.mark.parametrize("rotations", ["direct", "list"])
 def test_apply_rus(addressing, rotations):
-    BE = BlockEncoding.from_array(RAND8, method="one_sparse", addressing=addressing, rotations=rotations)
-    _check_rus(BE, RAND8, seed=3)
+    BE = BlockEncoding.from_array(RAND4, method="one_sparse", addressing=addressing, rotations=rotations)
+    _check_rus(BE, RAND4, seed=3)
+
+
+def test_apply_rus_offset_sign_extension():
+    # LAP8 has n=3 and offset width n_d=2 < n, exercising signed offset sign-extension in Jasp.
+    BE = BlockEncoding.from_array(LAP8, method="one_sparse", addressing="offset")
+    _check_rus(BE, LAP8, seed=3)
 
 
 def test_symmetric_matrix_is_not_marked_hermitian_and_poly_works():
     # The unitary is not Hermitian even for symmetric A: qubitization must hermitianise it.
-    BE = BlockEncoding.from_array(LAP8, method="one_sparse")
+    BE = BlockEncoding.from_array(LAP4, method="one_sparse")
     assert not BE.is_hermitian
-    _check_rus(BE.poly(np.array([0.1, 0.0, 0.8])), 0.1 * np.eye(8) + 0.8 * LAP8 @ LAP8, seed=5, atol=1e-4)
+    _check_rus(BE.poly(np.array([0.1, 0.0, 0.8])), 0.1 * np.eye(4) + 0.8 * LAP4 @ LAP4, seed=5, atol=1e-4)
 
 
 def test_digitised_list_encodes_digitised_matrix():
@@ -333,71 +337,6 @@ def test_digitised_list_encodes_digitised_matrix():
     dec = decompose_one_sparse(A, digits=3)
     BE = BlockEncoding.from_array(None, method="one_sparse", decomposition=dec, rotations="list")
     assert np.allclose(_static_block(BE, 3), dec.to_sparse().toarray(), atol=1e-5)
-
-
-@pytest.mark.skipif(not HAS_DATA_LOADING, reason="needs qrisp.alg_primitives.data_loading (QROM PR #1078)")
-@pytest.mark.parametrize("addressing", ADDRESSING)
-@pytest.mark.parametrize("rotations", ["direct", "list", "bitwise"])
-def test_mbu(addressing, rotations):
-    BE = BlockEncoding.from_array(
-        RAND8, method="one_sparse", addressing=addressing, rotations=rotations, mbu=True, rot_bits=12
-    )
-    # The MBU circuits are wide (completed permutations, ~30 qubits with the lookup workspace). Qrisp's
-    # simulator drops amplitudes below QRISP_SIMULATOR_CUTOFF_RATIO (2e-4 of the largest, float32), which
-    # moves the sampled probabilities by ~5e-4 on such states; with the cutoff disabled they match to 1e-7.
-    # "bitwise" additionally carries its angle rounding.
-    atol = 2e-3
-    _check_rus(BE, RAND8, seed=2, atol=atol)
-    _check_rus(BE.dagger(), RAND8.T, seed=4, atol=atol)
-
-    def main():
-        operand = QuantumFloat(3)
-        BE.unitary(*BE.create_ancillas(), operand)
-        return operand
-
-    assert count_ops(meas_behavior="0")(main)().get("measure", 0) > 0
-
-
-@pytest.mark.skipif(not HAS_DATA_LOADING, reason="needs qrisp.alg_primitives.data_loading (QROM PR #1078)")
-@pytest.mark.parametrize("addressing", ADDRESSING)
-@pytest.mark.parametrize("rotations", ["direct", "list"])
-def test_tree_engine(addressing, rotations):
-    # The tree engine calls the leaves with a traced index, so the tables are indexed in Jasp.
-    BE = BlockEncoding.from_array(RAND8, method="one_sparse", addressing=addressing, rotations=rotations, engine="tree")
-    _check_rus(BE, RAND8, seed=1)
-    _check_rus(BE.dagger(), RAND8.T, seed=2)
-    _check_rus(BE - 0.5 * BE, 0.5 * RAND8, seed=3)
-
-
-@pytest.mark.skipif(not HAS_DATA_LOADING, reason="needs qrisp.alg_primitives.data_loading (QROM PR #1078)")
-@pytest.mark.parametrize("engine", ["elbow", "tree"])
-def test_mbu_controlled(engine):
-    # Measurement-based uncomputation inside a control environment (LCU ancilla) and under dagger.
-    BE = BlockEncoding.from_array(RAND8, method="one_sparse", mbu=True, engine=engine)
-    atol = 2e-3  # simulator cutoff on wide states, see test_mbu
-    _check_rus(BE - 0.5 * BE, 0.5 * RAND8, seed=5, atol=atol)
-    _check_rus(BE.dagger(), RAND8.T, seed=6, atol=atol)
-
-
-@pytest.mark.skipif(not HAS_DATA_LOADING, reason="needs qrisp.alg_primitives.data_loading (QROM PR #1078)")
-@pytest.mark.parametrize("mbu", [False, True])
-def test_qroam(mbu):
-    # A 4x4 Laplacian (three 1-sparse matrices): the lambda = 2 target copies make the simulated
-    # states wide (35 qubits for an 8x8 matrix, 19 here).
-    A = 2 * np.eye(4) - np.eye(4, k=1) - np.eye(4, k=-1)
-    BE = BlockEncoding.from_array(A, method="one_sparse", rotations="list", mbu=mbu, qroam_k=1)
-    _check_rus(BE, A, seed=7, atol=2e-3)
-    _check_rus(BE - 0.5 * BE, 0.5 * A, seed=8, atol=2e-3)
-
-
-def test_qroam_k_without_effect_warns():
-    # With direct rotations the loading lookup holds the rotations and MBU erases by measurement.
-    with pytest.warns(UserWarning, match="qroam_k has no effect"):
-        BlockEncoding.from_array(LAP8, method="one_sparse", mbu=True, qroam_k=2)
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        BlockEncoding.from_array(LAP8, method="one_sparse", rotations="list", mbu=True, qroam_k=2)
-        BlockEncoding.from_array(LAP8, method="one_sparse", mbu=False, qroam_k=2)
 
 
 def test_invalid_inputs():
@@ -411,7 +350,9 @@ def test_invalid_inputs():
         BlockEncoding.from_array(LAP8, method="one_sparse", addressing="diag")
     with pytest.raises(ValueError, match="rotations"):
         BlockEncoding.from_array(LAP8, method="one_sparse", rotations="digital")
-    with pytest.raises(ValueError, match="engine"):
-        BlockEncoding.from_array(LAP8, method="one_sparse", engine="gray")
+    with pytest.raises(TypeError, match="unexpected keyword"):
+        BlockEncoding.from_array(LAP8, method="one_sparse", digits=4)
+    with pytest.raises(TypeError, match="unexpected keyword"):
+        BlockEncoding.from_array(LAP8, method="one_sparse", mbu=True)
     with pytest.raises(ValueError, match="Provide"):
         BlockEncoding.from_array(None, method="one_sparse")

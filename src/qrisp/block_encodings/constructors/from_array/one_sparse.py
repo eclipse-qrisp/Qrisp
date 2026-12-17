@@ -18,31 +18,26 @@
 
 from __future__ import annotations
 
-import warnings
 from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Literal
 
 import jax.numpy as jnp
 import numpy as np
-from scipy.sparse import csr_array
-from scipy.sparse.csgraph import maximum_bipartite_matching
 
 from qrisp.alg_primitives.arithmetic import gidney_adder
 from qrisp.alg_primitives.state_preparation import prepare
 from qrisp.block_encodings.block_encoding_base import BlockEncoding
-from qrisp.block_encodings.constructors._data_loading_compat import qrom_xor, select
 from qrisp.block_encodings.constructors.from_array.one_sparse_decomposition import (
     DecompositionMethod,
     OneSparseDecomposition,
-    Rounding,
     _addr_width,
     decompose_one_sparse,
 )
 from qrisp.block_encodings.constructors.from_array.pauli import MatrixType
 from qrisp.core.gate_application_functions import ry, rz, swap, x
-from qrisp.environments import conjugate, control, custom_control, invert
-from qrisp.jasp import q_cond
+from qrisp.environments import conjugate, control, custom_control
+from qrisp.jasp import q_cond, q_switch
 from qrisp.qtypes import QuantumBool, QuantumFloat
 
 Addressing = Literal["auto", "row_col", "offset", "offset_list"]
@@ -50,7 +45,6 @@ Rotations = Literal["direct", "list", "bitwise"]
 
 _ADDRESSING = ("auto", "row_col", "offset", "offset_list")
 _ROTATIONS = ("direct", "list", "bitwise")
-_ENGINES = ("elbow", "tree")
 
 
 def _signed_width(dmin: int, dmax: int) -> int:
@@ -61,76 +55,6 @@ def _signed_width(dmin: int, dmax: int) -> int:
     return w
 
 
-def _offset_allowed(addressing: str, n: int, offsets: tuple[int, ...]):
-    """Predicate for the diagonal offsets a completed permutation may use without growing the address register."""
-    if addressing == "offset_list":
-        allowed = set(offsets)
-        return allowed.__contains__
-    if addressing == "offset":
-        w = _signed_width(min(offsets), max(offsets))
-        if w < n:
-            return lambda d: -(1 << (w - 1)) <= d < (1 << (w - 1))
-    return lambda d: True
-
-
-def _complete_permutations(  # noqa: PLR0912
-    dec: OneSparseDecomposition, addressing: str
-) -> list[tuple[int, int, int]]:
-    r"""Extend every 1-sparse matrix to a full permutation of the computational basis.
-
-    Returns dummy entries ``(k, i, j)`` (value zero) that map the unused columns of $A_k$ bijectively
-    onto its unused rows. Measurement-based uncomputation needs this: its phase correction is read
-    from the uncompute table, so every branch must hold exactly the tabulated value. Dummy offsets
-    are taken from the existing ones where a bipartite matching allows it, so the address register
-    does not grow; otherwise the remaining columns are paired with the remaining rows in order.
-    """
-    N = dec.N
-    allowed = _offset_allowed(addressing, dec.n, dec.offsets)
-    local_offsets = dec.offsets if addressing == "offset_list" else None
-    used_r: list[set[int]] = [set() for _ in range(dec.S)]
-    used_c: list[set[int]] = [set() for _ in range(dec.S)]
-    for k, i, j, _ in dec.entries:
-        used_r[k].add(i)
-        used_c[k].add(j)
-
-    dummies = []
-    for k in range(dec.S):
-        cols = [j for j in range(N) if j not in used_c[k]]
-        if not cols:
-            continue
-        rows = [i for i in range(N) if i not in used_r[k]]
-        row_pos = {i: b for b, i in enumerate(rows)}
-        if addressing == "row_col":
-            dummies += [(k, i, j) for i, j in zip(rows, cols)]
-            continue
-        # Sparse bipartite graph: column j may go to row i = j + d for an allowed offset d.
-        if local_offsets is not None:
-            candidates = local_offsets
-        else:
-            w = _signed_width(min(dec.offsets), max(dec.offsets))
-            candidates = range(-(1 << (w - 1)), 1 << (w - 1)) if w < dec.n else None
-        ea, eb = [], []
-        for a, j in enumerate(cols):
-            if candidates is None:
-                targets = rows
-            else:
-                targets = [j + d for d in candidates if j + d in row_pos]
-            for i in targets:
-                if allowed(i - j):
-                    ea.append(a)
-                    eb.append(row_pos[i])
-        match = -np.ones(len(cols), dtype=np.int64)
-        if ea:
-            graph = csr_array((np.ones(len(ea)), (ea, eb)), shape=(len(cols), len(rows)))
-            match = maximum_bipartite_matching(graph, perm_type="column")
-        matched = set(int(b) for b in match if b >= 0)
-        free = iter(rows[b] for b in range(len(rows)) if b not in matched)
-        for a, j in enumerate(cols):
-            i = rows[match[a]] if match[a] >= 0 else next(free)
-            dummies.append((k, i, j))
-    return dummies
-
-
 @dataclass(frozen=True)
 class OneSparseLayout:
     r"""Register widths and classical tables of a 1-sparse block encoding.
@@ -139,7 +63,7 @@ class OneSparseLayout:
     ``n_sp`` qubits selecting the 1-sparse matrix, ``n_d`` addressing qubits (row index, diagonal
     offset or position in the offset list) and ``n_rot`` qubits for the values (the data qubit,
     plus the value index of ``rotations="list"`` or the angle register of ``rotations="bitwise"``).
-    Internal ancillas of the QROM (unary iteration, adders) are not included.
+    Internal ancillas of ``q_switch`` and adders are not included.
     """
 
     addressing: str
@@ -194,7 +118,6 @@ def one_sparse_layout(  # noqa: PLR0912, PLR0913, PLR0915, PLR0917
     addressing: Addressing = "auto",
     rotations: Rotations = "direct",
     rot_bits: int = 10,
-    mbu: bool = False,
     value_decimals: int = 12,
 ) -> OneSparseLayout:
     r"""Plan the registers and lookup tables of the 1-sparse block encoding without building a circuit.
@@ -219,9 +142,7 @@ def one_sparse_layout(  # noqa: PLR0912, PLR0913, PLR0915, PLR0917
         raise ValueError(f"rot_bits must be a positive integer, got {rot_bits!r}")
     addressing = _resolve_addressing(addressing, dec)
     N, n = dec.N, dec.n
-
-    dummies = _complete_permutations(dec, addressing) if mbu else []
-    offsets = tuple(sorted(set(dec.offsets) | {i - j for _, i, j in dummies}))
+    offsets = dec.offsets
 
     # Addressing value written at (k, j) and erased at (k, i).
     if addressing == "row_col":
@@ -296,9 +217,6 @@ def one_sparse_layout(  # noqa: PLR0912, PLR0913, PLR0915, PLR0917
         fwd[j + N * k] = fwd_a(i, j) | v
         bwd[i + N * k] = bwd_a(i, j) | v
         present[j + N * k] = True
-    for k, i, j in dummies:
-        fwd[j + N * k] = fwd_a(i, j) | (empty_val << n_d)
-        bwd[i + N * k] = bwd_a(i, j) | (empty_val << n_d)
 
     return OneSparseLayout(
         addressing=addressing,
@@ -338,9 +256,9 @@ def _write_bits(value: int, target) -> None:
             x(target[b])
 
 
-# With engine="tree" in Jasp mode, the SELECT of the data-loading module calls the leaves with a
-# traced index, so that the program stays compact. The helpers below are the traced counterparts of
-# the Python leaves: table lookups by jnp indexing and gates behind classical q_cond.
+# In Jasp mode, function-mode q_switch calls branch functions with a traced index so that the
+# Jaspr stays O(1) in the table length. The helpers below are the traced counterparts of the
+# Python leaves: table lookups by jnp indexing and gates behind classical q_cond.
 
 
 def _is_static(value) -> bool:
@@ -357,12 +275,10 @@ def _rotation_angles(a) -> tuple[float, float]:
 
 
 def _staged(values, dtype):
-    """A classical table as a jnp array, for indexing with a traced leaf index (``engine="tree"``).
+    """A classical table as a jnp array, for indexing with a traced leaf index.
 
-    The array is created inside the traced leaf, from one NumPy array, so it is a single constant of
-    the leaf's jaxpr. Stacking scalar literals instead costs $O(K)$ equations on every leaf trace,
-    which made tracing superlinear. The constant also reaches the inverse jaspr built by
-    ``custom_inversion`` (dagger and ``mbu=True`` are tested with the tree engine).
+    Created inside the traced leaf from one NumPy array so it stays a single constant of the
+    leaf's jaxpr rather than O(K) scalar equations.
     """
     return jnp.asarray(np.asarray(values), dtype=dtype)
 
@@ -378,6 +294,20 @@ def _traced_rotation(ry_angle, rz_angle, data, with_rz: bool) -> None:
         q_cond(rz_angle != 0, lambda: rz(rz_angle, data), lambda: None)
 
 
+def _xor_table_lookup(index, target, table: tuple[int, ...], nbits: int) -> None:
+    """XOR ``table[index]`` into ``target`` via :func:`q_switch <qrisp.q_switch>`."""
+    if not any(table):
+        return
+
+    def leaf(t, tgt) -> None:
+        if _is_static(t):
+            _write_bits(table[t], tgt)
+        else:
+            _traced_write(_staged(table, jnp.int64)[t], tgt, nbits)
+
+    q_switch(index, leaf, target, branch_amount=len(table), method="tree")
+
+
 def build_from_one_sparse(  # noqa: PLR0913, PLR0915
     cls: type[BlockEncoding],
     A: MatrixType | OneSparseDecomposition | None = None,
@@ -386,13 +316,6 @@ def build_from_one_sparse(  # noqa: PLR0913, PLR0915
     addressing: Addressing = "auto",
     rotations: Rotations = "direct",
     rot_bits: int = 10,
-    mbu: bool = False,
-    engine: Literal["elbow", "tree"] = "elbow",
-    qroam_k: int | Literal["auto"] | None = None,
-    max_matrices: int | None = None,
-    digits: int | None = None,
-    rounding: Rounding = "nearest",
-    bin_width: float | None = None,
 ) -> BlockEncoding:
     r"""Constructs a BlockEncoding of a sparse matrix from its decomposition into 1-sparse matrices.
 
@@ -439,9 +362,9 @@ def build_from_one_sparse(  # noqa: PLR0913, PLR0915
       $Z$ rotations in total.
     * ``"list"`` (Sec. 2.4, Fig. 5, 6, 20): the lookup also writes the position $r$ of the entry
       in the list of $R$ distinct values, and a SELECT over $r$ applies each rotation once:
-      $R$ rotations and $\lceil\log_2 R\rceil$ more qubits. Combine with ``digits`` (Eq. 16) to
-      bound $R\leq 2^{\text{digits}+1}+1$; this is the "1-sparse + digital rotations" encoding of
-      Tables 5 and 6.
+      $R$ rotations and $\lceil\log_2 R\rceil$ more qubits. Combine with
+      ``decompose_one_sparse(A, digits=...)`` (Eq. 16) to bound $R\leq 2^{\text{digits}+1}+1$;
+      this is the "1-sparse + digital rotations" encoding of Tables 5 and 6.
     * ``"bitwise"`` (App. A, Eq. 33): the lookup writes the rotation angle itself with
       ``rot_bits`` bits and ``rot_bits`` controlled rotations apply it, independent of $Z$ and
       $R$. The angle $\theta=2\arccos a$ is rounded to a multiple of $2\pi/2^{\text{rot\_bits}}$,
@@ -454,9 +377,10 @@ def build_from_one_sparse(  # noqa: PLR0913, PLR0915
     cls : type[BlockEncoding]
         The class on which this constructor is invoked.
     A : array_like | csr_array | csr_matrix | OneSparseDecomposition, optional
-        Square real or complex matrix, or a precomputed :class:`OneSparseDecomposition`. A matrix
-        size that is not a power of two is zero-padded. Ignored if ``decomposition`` is an
-        :class:`OneSparseDecomposition`.
+        Square real or complex matrix, or a precomputed :class:`OneSparseDecomposition` (for
+        example from :func:`decompose_one_sparse` with ``digits``, ``bin_width``, or
+        ``max_matrices``). A matrix size that is not a power of two is zero-padded. Ignored if
+        ``decomposition`` is an :class:`OneSparseDecomposition`.
     decomposition : {"max", "row", "rowmax"} or OneSparseDecomposition
         The search heuristic of :func:`decompose_one_sparse`, or a precomputed decomposition.
         Default is ``"max"``.
@@ -466,34 +390,6 @@ def build_from_one_sparse(  # noqa: PLR0913, PLR0915
         See above. Default is ``"direct"``.
     rot_bits : int
         Angle precision of ``rotations="bitwise"``. Default is 10.
-    mbu : bool
-        If ``True``, the second lookup is erased by measurement-based uncomputation
-        (`Berry et al. <https://arxiv.org/abs/1902.02134>`_, App. C; App. A of the paper): X-basis
-        measurements and a phase lookup instead of a second unitary lookup, roughly halving its
-        T count. Requires the data-loading module (:func:`qrisp.alg_primitives.data_loading.qrom`)
-        and Jasp mode; otherwise the unitary lookup is used. The 1-sparse matrices are completed to
-        full permutations so that the erasure is exact on every branch. ``dagger()``,
-        ``control`` and the transformations stay valid: under inversion the roles of the two
-        lookups swap. Default is ``False``.
-    engine : {"elbow", "tree"}
-        SELECT engine of the lookups (see :func:`qrisp.alg_primitives.data_loading.select`).
-        ``"elbow"`` (default) is unary iteration with Gidney elbows, about $4L$ T gates for $L$
-        leaves. ``"tree"`` costs about 2.6 times the T gates, but in Jasp mode it is traced as a
-        loop, so the program and the tracing time stay small for large matrices.
-    qroam_k : int or "auto", optional
-        Load the lookup tables by SelectSwap (QROAM,
-        :func:`qrisp.alg_primitives.data_loading.qroam`) with $2^{\text{qroam\_k}}$ temporary
-        registers: about $2SN/2^k + b(2^k-1)$ Toffolis per lookup instead of about $SN$, for
-        $b$-bit table words, at the cost of $b(2^k-1)$ more qubits. For a $64\times 64$ mesh
-        matrix with ``rotations="list", digits=8, mbu=True``, ``qroam_k=2`` saves about 30% of
-        the T gates for 37 more qubits; ``qroam_k=0`` costs more than the plain lookup.
-        QROAM only replaces lookups that run unitarily. With ``rotations="direct"`` the rotations
-        sit in the leaves of the loading lookup, so only the erasing lookup can use QROAM, and with
-        ``mbu=True`` that lookup is measurement based and does not depend on ``qroam_k``: this
-        combination warns and is equivalent to ``qroam_k=None``. Requires the data-loading module;
-        ignored otherwise. Default is ``None`` (plain lookups).
-    max_matrices, digits, rounding, bin_width
-        Preprocessing passed to :func:`decompose_one_sparse` when ``decomposition`` is a method name.
 
     Returns
     -------
@@ -507,20 +403,16 @@ def build_from_one_sparse(  # noqa: PLR0913, PLR0915
     ValueError
         If the matrix is not square, is zero or contains non-finite entries, or an option is unknown.
 
-    Warns
-    -----
-    UserWarning
-        If ``qroam_k`` is set together with ``rotations="direct"`` and ``mbu=True``, where it has
-        no effect.
-
     Notes
     -----
     - **Qubits:** $n + s + n_d + n_{\text{val}} + 1$, where $n_d$ is $n$, the offset width or
-      $\lceil\log_2 L\rceil$, plus the internal ancillas of the lookups and adders.
+      $\lceil\log_2 L\rceil$, plus the internal ancillas of ``q_switch`` and adders.
       :func:`one_sparse_layout` returns the widths without building the circuit.
-    - Encoded values are exact up to floating point for ``"direct"`` and ``"list"``. Use
-      ``digits``/``bin_width`` to trade accuracy for fewer distinct values; the encoded matrix is
-      then ``decompose_one_sparse(...).to_sparse()``.
+    - Encoded values are exact up to floating point for ``"direct"`` and ``"list"``. To trade
+      accuracy for fewer distinct values or layers, preprocess with
+      ``dec = decompose_one_sparse(A, digits=..., bin_width=..., max_matrices=...)`` and pass
+      ``dec`` to ``BlockEncoding.from_array(dec, method="one_sparse", ...)``; the encoded matrix
+      is then ``dec.to_sparse()``.
     - The block-encoding unitary is not Hermitian, also for Hermitian $A$
       (``is_hermitian=False``); :meth:`~BlockEncoding.qubitization` hermitianises it.
 
@@ -557,23 +449,13 @@ def build_from_one_sparse(  # noqa: PLR0913, PLR0915
 
     Reduced precision with a list of values (the paper's "1-sparse + digital rotations"):
 
-    >>> BE_list = BlockEncoding.from_array(A, method="one_sparse", rotations="list", digits=6)
+    >>> from qrisp.block_encodings import decompose_one_sparse
+    >>> dec = decompose_one_sparse(A, digits=6)
+    >>> BE_list = BlockEncoding.from_array(dec, method="one_sparse", rotations="list")
     >>> BE_list.alpha
     4.0
 
     """
-    if engine not in _ENGINES:
-        raise ValueError(f"Unknown engine {engine!r}; use one of {_ENGINES}")
-    if qroam_k is not None and qroam_k != "auto" and (not isinstance(qroam_k, (int, np.integer)) or qroam_k < 0):
-        raise ValueError(f"qroam_k must be a non-negative integer, 'auto' or None, got {qroam_k!r}")
-    if qroam_k is not None and rotations == "direct" and mbu:
-        warnings.warn(
-            "qroam_k has no effect with rotations='direct' and mbu=True: the loading lookup holds the "
-            "rotations and the erasing lookup is measurement based. Use rotations='list' or 'bitwise', "
-            "or mbu=False, to load by SelectSwap.",
-            UserWarning,
-            stacklevel=3,
-        )
     if isinstance(decomposition, OneSparseDecomposition):
         dec = decomposition
     elif isinstance(A, OneSparseDecomposition):
@@ -581,20 +463,12 @@ def build_from_one_sparse(  # noqa: PLR0913, PLR0915
     else:
         if A is None:
             raise ValueError("Provide the matrix A or a precomputed OneSparseDecomposition")
-        dec = decompose_one_sparse(
-            A,
-            method=decomposition,
-            max_matrices=max_matrices,
-            digits=digits,
-            rounding=rounding,
-            bin_width=bin_width,
-        )
+        dec = decompose_one_sparse(A, method=decomposition)
 
-    lay = one_sparse_layout(dec, addressing, rotations, rot_bits, mbu)
+    lay = one_sparse_layout(dec, addressing, rotations, rot_bits)
     N, n, S, s = dec.N, dec.n, dec.S, dec.s
     n_d, n_val = lay.n_d, lay.n_val
     n_tgt = n_d + n_val
-    index_width = n + s
     K = S * N
     fwd_table, bwd_table, present = lay.fwd_table, lay.bwd_table, lay.present
     values = lay.values
@@ -609,7 +483,7 @@ def build_from_one_sparse(  # noqa: PLR0913, PLR0915
     if lay.addressing == "offset_list":
         add_offsets = [d % N for d in lay.offsets]
 
-    # Rotation angles per leaf, for the traced leaves of engine="tree" ((0, 0) = no gate).
+    # Rotation angles per leaf, for traced leaves in Jasp mode ((0, 0) = no gate).
     is_complex = dec.is_complex
     leaf_angles = [(0.0, 0.0)] * K
     for t, a in leaf_value.items():
@@ -632,11 +506,18 @@ def build_from_one_sparse(  # noqa: PLR0913, PLR0915
     def forward_lookup(index, target, data) -> None:
         if rotations == "direct":
             if n_tgt:
-                select(index, index_width, lambda t, tgt, dq: direct_leaf(t, dq, tgt), K, target, data, engine=engine)
+                q_switch(
+                    index,
+                    lambda t, tgt, dq: direct_leaf(t, dq, tgt),
+                    target,
+                    data,
+                    branch_amount=K,
+                    method="tree",
+                )
             else:
-                select(index, index_width, direct_leaf, K, data, engine=engine)
+                q_switch(index, direct_leaf, data, branch_amount=K, method="tree")
         else:
-            qrom_xor(index, index_width, target, fwd_table, engine=engine, qroam_k=qroam_k)
+            _xor_table_lookup(index, target, fwd_table, n_tgt)
 
     def apply_values(vreg, data) -> None:
         if rotations == "list":
@@ -651,7 +532,7 @@ def build_from_one_sparse(  # noqa: PLR0913, PLR0915
                     _data_rotation(values[r - offset_r], dq)
 
             if n_val:
-                select(vreg, n_val, leaf, len(values) + offset_r, data, engine=engine)
+                q_switch(vreg, leaf, data, branch_amount=len(values) + offset_r, method="tree")
             else:
                 leaf(0, data)
         elif rotations == "bitwise":
@@ -684,7 +565,7 @@ def build_from_one_sparse(  # noqa: PLR0913, PLR0915
                 elif add_offsets[pos]:
                     gidney_adder(add_offsets[pos], sysq)
 
-            select(areg, n_d, leaf, len(add_offsets), sys, engine=engine)
+            q_switch(areg, leaf, sys, branch_amount=len(add_offsets), method="tree")
 
     has_k = s > 0
     has_a = n_d > 0
@@ -734,8 +615,8 @@ def build_from_one_sparse(  # noqa: PLR0913, PLR0915
                     move(areg, sys)
             index_out = sys + k_bits if has_k else sys
             if target is not None:
-                with controlled(), invert():
-                    qrom_xor(index_out, index_width, target, bwd_table, mbu=mbu, engine=engine, qroam_k=qroam_k)
+                with controlled():
+                    _xor_table_lookup(index_out, target, bwd_table, n_tgt)
 
         # PREP is a conjugation, so it stays uncontrolled.
         if has_k:

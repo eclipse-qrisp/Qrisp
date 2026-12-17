@@ -1068,7 +1068,6 @@ class BlockEncoding:
         from .constructors.from_array.one_sparse_decomposition import (
             DecompositionMethod,
             OneSparseDecomposition,
-            Rounding,
         )
         from .transformations import (
             apply_inv,
@@ -1097,13 +1096,6 @@ class BlockEncoding:
             addressing: Addressing = "auto",
             rotations: Rotations = "direct",
             rot_bits: int = 10,
-            mbu: bool = False,
-            engine: Literal["elbow", "tree"] = "elbow",
-            qroam_k: int | Literal["auto"] | None = None,
-            max_matrices: int | None = None,
-            digits: int | None = None,
-            rounding: Rounding = "nearest",
-            bin_width: float | None = None,
         ) -> BlockEncoding: ...
 
         @classmethod
