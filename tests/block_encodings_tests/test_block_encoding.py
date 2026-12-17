@@ -133,10 +133,11 @@ def test_block_encoding_from_array(matrix, expected_hermitian):
     _assert_block_encoding_matches_matrix(B, dense, b)
 
 
-def test_block_encoding_from_array_hermitian_exact():
+@pytest.mark.parametrize("method", ["auto", "pauli"])
+def test_block_encoding_from_array_hermitian_exact(method):
     """Exact sampling regression check for a Hermitian BlockEncoding.from_array."""
     M = np.array([[0, 1, 0, 1], [1, 0, 0, 0], [0, 0, 1, 0], [1, 0, 0, 0]])
-    B = BlockEncoding.from_array(M)
+    B = BlockEncoding.from_array(M, method=method)
 
     @terminal_sampling
     def main():
@@ -190,6 +191,21 @@ def test_block_encoding_from_array_value_error(bad_array):
     """Verify BlockEncoding.from_array rejects non-2D, non-square, and non-power-of-two arrays."""
     with pytest.raises(ValueError):
         BlockEncoding.from_array(bad_array)
+
+
+def test_block_encoding_from_array_dispatch_errors():
+    """Verify BlockEncoding.from_array validates method names and method-specific kwargs."""
+    A = np.eye(2)
+    with pytest.raises(ValueError, match="Unknown block-encoding method"):
+        BlockEncoding.from_array(A, method="unknown")
+    with pytest.raises(TypeError, match=r"method='pauli'.*unexpected keyword argument.*'lookup'.*none"):
+        BlockEncoding.from_array(A, method="pauli", lookup="low_depth")
+    with pytest.raises(
+        TypeError,
+        match=r"method='dictionary'.*unexpected keyword argument.*'bogus'.*'decimals', 'hermitian', 'lookup'",
+    ):
+        BlockEncoding.from_array(A, method="dictionary", bogus=1)
+    assert not hasattr(BlockEncoding, "from_dictionary")
 
 
 def test_block_encoding_from_lcu():
