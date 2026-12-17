@@ -502,9 +502,9 @@ Qrisp is an open-source project developed across organizations. We are open to a
 
    general/tutorial/index
    reference/index
-   general/community_day
    reference/Development Guide/index
    general/setup
    general/papers/index
+   general/community_day
    general/changelog/index
    general/imprint
