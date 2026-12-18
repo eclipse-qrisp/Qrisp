@@ -24,8 +24,12 @@ from qrisp.jasp import check_for_tracing_mode, expectation_value
 
 
 def IQAE(qargs, state_function, eps, alpha, mes_kwargs={}):
-    r"""Accelerated Quantum Amplitude Estimation (IQAE). This function performs :ref:`QAE <QAE>` with a fraction of the quantum resources of the well-known `QAE algorithm <https://arxiv.org/abs/quant-ph/0005055>`_.
-    See `Accelerated Quantum Amplitude Estimation without QFT <https://arxiv.org/abs/2407.16795>`_.
+    r"""Accelerated Quantum Amplitude Estimation (IQAE).
+
+    This function performs :ref:`QAE <QAE>` with a fraction of the quantum resources of
+    the well-known `QAE algorithm <https://arxiv.org/abs/quant-ph/0005055>`_.
+    See `Accelerated Quantum Amplitude Estimation without QFT
+    <https://arxiv.org/abs/2407.16795>`_.
 
     The problem of iterative quantum amplitude estimation is described as follows:
 
@@ -70,36 +74,30 @@ def IQAE(qargs, state_function, eps, alpha, mes_kwargs={}):
 
     For this, we set up the corresponding ``state_function`` acting on the variables in ``input_list``:
 
-    ::
-
-        from qrisp import QuantumFloat, QuantumBool, control, z, h, ry, IQAE
-        import numpy as np
-
-        n = 6
-        inp = QuantumFloat(n,-n)
-        tar = QuantumBool()
-        input_list = [inp, tar]
+    >>> import numpy as np
+    >>> from qrisp import IQAE, QuantumBool, QuantumFloat, control, h, ry
+    >>>
+    >>> n = 6
+    >>> inp = QuantumFloat(n, -n)
+    >>> tar = QuantumBool()
+    >>> input_list = [inp, tar]
 
     For example, if $f(x)=\sin^2(x)$, the ``state_function`` can be implemented as follows:
 
-    ::
-
-        def state_function(inp, tar):
-            h(inp)
-
-            N = 2**inp.size
-            for k in range(inp.size):
-                with control(inp[k]):
-                    ry(2**(k+1)/N,tar)
+    >>> def state_function(inp, tar):
+    ...     h(inp)
+    ...     N = 2**inp.size
+    ...     for k in range(inp.size):
+    ...         with control(inp[k]):
+    ...             ry(2**(k + 1) / N, tar)
 
     Finally, we apply IQAE and obtain an estimate $a$ for the value of the integral $A=0.27268$.
 
-    ::
-
-        a = IQAE(input_list, state_function, eps=0.01, alpha=0.01)
-
-    >>> a
+    >>> a = IQAE(input_list, state_function, eps=0.01, alpha=0.01)
+    >>> print(a)  # doctest: +SKIP
     0.26782038552705856
+    >>> bool(np.isclose(a, 0.27268, atol=0.02))
+    True
 
     """
     if callable(qargs):

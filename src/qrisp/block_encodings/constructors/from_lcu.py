@@ -123,20 +123,25 @@ def build_from_lcu(
 
     Examples
     --------
-    ::
-
-        from qrisp import *
-        from qrisp.block_encodings import BlockEncoding
-        def f0(x): x-=1
-        def f1(x): x+=1
-        BE = BlockEncoding.from_lcu(np.array([1., 1.]), [f0, f1])
-
-        @terminal_sampling
-        def main():
-            return BE.apply_rus(lambda : QuantumFloat(2))()
-
-        main()
-        # {1.0: 0.5, 3.0: 0.5}
+    >>> import numpy as np
+    >>> from qrisp import QuantumFloat, terminal_sampling
+    >>> from qrisp.block_encodings import BlockEncoding
+    >>>
+    >>> def f0(x): x -= 1
+    >>> def f1(x): x += 1
+    >>> BE = BlockEncoding.from_lcu(np.array([1., 1.]), [f0, f1])
+    >>>
+    >>> @terminal_sampling
+    ... def main():
+    ...     return BE.apply_rus(lambda: QuantumFloat(2))()
+    >>>
+    >>> res = main()
+    >>> print(res)  # doctest: +SKIP
+    {1.0: 0.5, 3.0: 0.5}
+    >>> sorted(res)
+    [1.0, 3.0]
+    >>> np.allclose(list(res.values()), 0.5)
+    True
 
     """
     complex_coeffs = np.array(coeffs, dtype=complex)

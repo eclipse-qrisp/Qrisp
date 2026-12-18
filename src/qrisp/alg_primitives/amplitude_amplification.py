@@ -98,10 +98,13 @@ def amplitude_amplification(
 
     >>> import numpy as np
     >>> from qrisp import QuantumBool, amplitude_amplification, ry, z
+    >>>
     >>> def state_function(qb):
     ...     ry(np.pi / 8, qb)
+    >>>
     >>> def oracle_function(qb):
     ...     z(qb)
+    >>>
     >>> qb = QuantumBool()
     >>> state_function(qb)
     >>> qb.qs.statevector(decimals=5)
