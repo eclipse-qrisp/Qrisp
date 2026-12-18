@@ -2171,6 +2171,69 @@ class QuantumCircuit:
 
         return convert_to_cirq(self)
 
+    def to_pyzx(self, as_graph=False):
+        """Convert this circuit to a PyZX ``Circuit`` or ZX-graph.
+
+        Parameters
+        ----------
+        as_graph : bool, optional
+            If True, return a PyZX ZX-graph. If False, return a PyZX circuit.
+            The default is False.
+
+        Returns
+        -------
+        pyzx.Circuit or pyzx.graph.base.BaseGraph
+            The matching PyZX object. It represents the same circuit, up to
+            global phase.
+
+        Raises
+        ------
+        ImportError
+            If PyZX is not installed or is older than ``0.10.1``.
+        ValueError
+            If a gate cannot be converted, or if a gate parameter is a symbol.
+
+        Notes
+        -----
+        Requires PyZX >= 0.10.1.
+
+        Qrisp gates are converted directly when PyZX has the same gate. For
+        example, ``h`` becomes ``HAD``. Other gates are first broken down by
+        Qrisp's transpiler. If that fails, a ``ValueError`` is raised.
+        Classically controlled gates are not supported, because PyZX cannot
+        make a gate depend on a classical bit.
+
+        PyZX ignores global phase. So ``gphase`` is dropped. ``id``,
+        ``barrier``, ``qb_alloc``, and ``qb_dealloc`` are dropped too. A
+        control that fires on ``|0>`` is kept by adding ``NOT`` gates around
+        the gate. Symbols must be replaced by numbers before conversion.
+
+        A measurement keeps its classical bit: measuring into the ``i``-th
+        ``Clbit`` becomes a PyZX ``Measurement`` with ``result_bit=i``.
+
+        Examples
+        --------
+        Make a Qrisp circuit and convert it to PyZX:
+
+        >>> from qrisp import QuantumCircuit
+        >>> from qrisp.circuit import XGate
+        >>> qc = QuantumCircuit(2)
+        >>> qc.h(0)
+        >>> qc.cx(0, 1)
+        >>> qc.append(XGate().control(ctrl_state=0), [0, 1])
+        >>> qc.ryy(0.1, 0, 1)
+        >>> pyzx_circuit = qc.to_pyzx()
+        >>> graph = qc.to_pyzx(as_graph=True)
+
+        ``pyzx_circuit`` is a PyZX ``Circuit`` and ``graph`` is a PyZX ZX-graph.
+        Both represent the same circuit, up to global phase.
+
+        """
+        # NOTE: This is here to avoid circular imports
+        from qrisp.interface import convert_to_pyzx
+
+        return convert_to_pyzx(self, as_graph=as_graph)
+
     @classmethod
     def from_cirq(cls, cirq_circuit):
         """Class method to create QuantumCircuits from Cirq Circuits.
@@ -2208,6 +2271,86 @@ class QuantumCircuit:
         from qrisp.interface import convert_from_cirq
 
         return convert_from_cirq(cirq_circuit)
+
+    @classmethod
+    def from_pyzx(cls, pyzx_input):
+        """Convert a PyZX ``Circuit`` or ZX-graph to a ``QuantumCircuit``.
+
+        Parameters
+        ----------
+        pyzx_input : pyzx.Circuit or pyzx.graph.base.BaseGraph
+            The PyZX circuit or ZX-graph to convert. A graph is first turned
+            into a PyZX circuit. If the graph is not circuit-like, PyZX
+            simplifies it and extracts a circuit. If PyZX cannot extract a
+            circuit, a ``ValueError`` is raised. For example, graphs that mix
+            phase gadgets with measurements cannot be extracted.
+
+        Returns
+        -------
+        QuantumCircuit
+            A Qrisp circuit with the same behavior, up to global phase.
+
+        Raises
+        ------
+        ImportError
+            If PyZX is not installed or is older than ``0.10.1``.
+        ValueError
+            If a gate cannot be converted, if a phase is a symbol, if a graph
+            is not circuit-like and PyZX cannot extract a circuit from it, or
+            if the circuit uses qubit initialization or postselection.
+
+        Notes
+        -----
+        Requires PyZX >= 0.10.1.
+
+        PyZX gates are converted directly when Qrisp has the same gate. Other
+        gates are broken down with PyZX's ``to_basic_gates()``. Gates with no
+        Qrisp equivalent, such as ``FSim``, ``InitAncilla``, ``PostSelect``,
+        ``DiscardBit``, and ``ConditionalGate``, raise ``ValueError``.
+
+        A measurement uses the declared ``Clbit`` objects. ``result_bit`` picks
+        a bit (``result_bit=i`` means ``c[i]``). A name such as ``meas[1]`` is
+        mapped to the declared register. A measurement without a destination
+        gets a new clbit. The round trip can differ by a global phase. Symbols
+        must be replaced by numbers before conversion.
+
+        Examples
+        --------
+        Start with a PyZX ZX-graph. Here it is created from a PyZX circuit:
+
+        >>> from fractions import Fraction
+        >>> from pyzx import Circuit
+        >>> pyzx_circuit = Circuit(2)
+        >>> pyzx_circuit.add_gate("HAD", 0)
+        >>> pyzx_circuit.add_gate("CNOT", 0, 1)
+        >>> pyzx_circuit.add_gate("ZPhase", 1, Fraction(1, 3))
+        >>> graph = pyzx_circuit.to_graph()
+
+        Turn the graph into a Qrisp circuit:
+
+        >>> from qrisp import QuantumCircuit
+        >>> qc = QuantumCircuit.from_pyzx(graph)
+
+        The result does the same thing as the PyZX circuit, up to a global
+        phase:
+
+        >>> import numpy as np
+        >>> U = pyzx_circuit.to_matrix()
+        >>> U_qrisp = qc.get_unitary()
+        >>> index = np.unravel_index(np.argmax(np.abs(U)), U.shape)
+        >>> phase = U_qrisp[index] / U[index]
+        >>> np.allclose(phase * U, U_qrisp)
+        True
+        >>> np.allclose(abs(phase), 1.0)
+        True
+
+        A :class:`pyzx.Circuit` can also be passed directly.
+
+        """
+        # NOTE: This is here to avoid circular imports
+        from qrisp.interface import convert_from_pyzx
+
+        return convert_from_pyzx(pyzx_input)
 
     def to_pdag(self, remove_artificials: bool = False):
         """Method to convert the given QuantumCircuit to a PermeabilityGraph.

@@ -89,6 +89,7 @@ dev-testing = [
     "pytest-rerunfailures>=16.4",
     "qiskit-aer",
     "cirq",
+    "pyzx>=0.10.1,<=0.10.7",
     "tqecd",
     "iqm-client[qrisp]>=35.0.0",
     # PySCF does not support Windows. The marker lets the same `dev` group
