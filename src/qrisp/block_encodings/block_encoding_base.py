@@ -1019,21 +1019,30 @@ class BlockEncoding:
         return BlockEncoding(new_alpha, self._anc_templates, new_unitary, num_ops=self.num_ops)
 
     def qpe(self) -> Callable:
-        """
+        r"""
         Apply QPE to a walk operator derived from a block encoding. The walk 
         operator is constructed using the qubitization method of the block encoding. 
 
+        Rather than running QPE directly on the block-encoding unitary $U$ or
+        constructing $e^{-iHt}$, this method converts $U$ into a qubitized
+        walk operator $W$ whose eigenphases are directly related to the
+        eigenvalues of the Hermitian operator $H$, and applies iterative QPE
+        (``IQPE``) to $W$.
+
         Returns
         -------
-        callable
+        Callable
             A function ``qpe_function(qv, precision)`` that takes a quantum variable 
             and applies QPE to the walk operator derived from the block encoding.
 
-        Rasises
+        Raises
         ------
         ValueError
             If the block encoding does not have exactly one operand, since QPE requires 
             a single operand.
+        TypeError
+            If ``qv`` is not a ``QuantumVariable`` when calling the returned
+            function.
         
         Examples
         --------
