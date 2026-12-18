@@ -500,6 +500,7 @@ Qrisp is an open-source project developed across organizations. We are open to a
 .. toctree::
    :hidden:
 
+   general/user_guide/index
    general/tutorial/index
    reference/index
    general/community_day
