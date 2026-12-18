@@ -17,6 +17,14 @@ changelog enforcement.
 New Features
 ------------
 
+- **Amplitude amplification for** :class:`~qrisp.block_encodings.BlockEncoding`
+  Added :meth:`~qrisp.block_encodings.BlockEncoding.apply_aa`, which applies a
+  single-operand block encoding using
+  :func:`~qrisp.fixed_point_amplitude_amplification` to boost the
+  all-zero ancilla probability to at least ``1 - delta`` for any initial
+  success probability ``p >= p_min``
+  (`PR #1098 <https://github.com/eclipse-qrisp/Qrisp/pull/1098>`_).
+
 - **Fixed-point amplitude amplification**
   Added :func:`~qrisp.fixed_point_amplitude_amplification` implementing the
   Yoder–Low–Chuang fixed-point amplitude amplification algorithm.

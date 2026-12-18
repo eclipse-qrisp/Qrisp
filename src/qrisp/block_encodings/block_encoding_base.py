@@ -28,6 +28,7 @@ import numpy as np
 from jax.tree_util import register_pytree_node_class
 from jax.typing import ArrayLike
 
+from qrisp.alg_primitives.amplitude_amplification import fixed_point_amplitude_amplification
 from qrisp.alg_primitives.reflection import reflection
 from qrisp.block_encodings.predicates import _is_static_scalar, _validate_scalar
 from qrisp.core import QuantumVariable
@@ -514,6 +515,109 @@ class BlockEncoding:
             return success_bool, *operands
 
         return rus_function
+
+    def apply_aa(
+        self,
+        operand_prep: Callable[..., Any],
+        p_min: float,
+        delta: float = 1e-2,
+    ) -> Callable[..., tuple[QuantumVariable, list[QuantumVariable]]]:
+        r"""Applies the BlockEncoding using measurement-free fixed-point amplitude amplification.
+
+        Boosts the probability of measuring all ancillas in $\ket{0}$ to at least
+        $1 - \delta$ for any initial success probability $p \ge p_{\min}$, using
+        :func:`~qrisp.fixed_point_amplitude_amplification`.
+
+        Parameters
+        ----------
+        operand_prep : Callable
+            A unitary function ``operand_prep(*args)``
+            that prepares and returns the operand QuantumVariable.
+        p_min : float
+            Lower bound on the initial success probability $p = \|A\ket{\psi}\|^2 / \alpha^2$,
+            in ``(0, 1]``.
+        delta : float, optional
+            Upper bound on the failure probability after amplification, in ``(0, 1)``.
+            The probability of measuring all ancillas in $\ket{0}$ is at least ``1 - delta``.
+            Default is ``1e-2``.
+
+        Returns
+        -------
+        Callable
+            A function ``aa_function(*args)`` with the same signature as ``operand_prep``
+            returning ``(operand, ancillas)``, where ``ancillas`` is the list of ancilla
+            QuantumVariables with $P(\text{ancillas} = 0) \ge 1 - \delta$.
+
+        Raises
+        ------
+        TypeError
+            If ``operand_prep`` is not a callable object.
+        ValueError
+            If ``self.num_ops != 1``, ``p_min`` is not in ``(0, 1]``, ``delta`` is not
+            in ``(0, 1)``, or ``operand_prep`` does not return a single operand.
+
+        Examples
+        --------
+        >>> import numpy as np
+        >>> from qrisp import QuantumFloat, ry, terminal_sampling
+        >>> from qrisp.block_encodings import BlockEncoding
+        >>> from qrisp.operators import X, Z
+        >>> H = X(0) * X(1) + 0.5 * Z(0) * Z(1)
+        >>> BE = BlockEncoding.from_operator(H)
+        >>> def operand_prep(phi):
+        ...     qv = QuantumFloat(2)
+        ...     ry(phi, qv[0])
+        ...     return qv
+        >>> @terminal_sampling
+        ... def main():
+        ...     operand, ancillas = BE.apply_aa(operand_prep, p_min=0.2, delta=0.01)(np.pi / 4)
+        ...     return operand, *ancillas
+        >>> res = main()
+        >>> sum(prob for key, prob in res.items() if all(a == 0 for a in key[1:])) >= 0.99
+        True
+
+        """
+        if not callable(operand_prep):
+            raise TypeError(f"Expected 'operand_prep' to be a callable, but got {type(operand_prep).__name__}.")
+        if self.num_ops != 1:
+            raise ValueError(f"apply_aa only supports single-operand BlockEncodings, got num_ops={self.num_ops}.")
+        if not (0.0 < p_min <= 1.0):
+            raise ValueError(f"Expected p_min in (0, 1], got {p_min}.")
+        if not (0.0 < delta < 1.0):
+            raise ValueError(f"Expected delta in (0, 1), got {delta}.")
+
+        num_ancs = self.num_ancs
+
+        def aa_function(*args):
+            operand = operand_prep(*args)
+            if isinstance(operand, tuple):
+                raise ValueError(f"Operation expected 1 operands, but got {len(operand)}.")
+
+            ancillas = self.create_ancillas()
+            self.unitary(*ancillas, operand)
+
+            if num_ancs == 0:
+                return operand, ancillas
+
+            def state_function(*qargs):
+                ancs = qargs[:num_ancs]
+                op = qargs[num_ancs]
+                (op << operand_prep)(*args)
+                self.unitary(*ancs, op)
+
+            def oracle_function(*qargs, phase):
+                reflection(qargs[:num_ancs], phase=phase)
+
+            fixed_point_amplitude_amplification(
+                [*ancillas, operand],
+                state_function,
+                oracle_function,
+                p_min=p_min,
+                delta=delta,
+            )
+            return operand, ancillas
+
+        return aa_function
 
     def expectation_value(
         self,
