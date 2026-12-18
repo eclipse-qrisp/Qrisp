@@ -25,6 +25,14 @@ New Features
   clock-unrolled dyadic unitary transducer backend with optional one-step
   oblivious amplitude amplification (``coherent=True``).
 
+- **Fixed-point amplitude amplification**
+  Added :func:`~qrisp.fixed_point_amplitude_amplification` implementing the
+  Yoder–Low–Chuang fixed-point amplitude amplification algorithm.
+  Given a lower bound ``p_min`` on the initial success
+  probability and a failure tolerance ``delta``, it boosts the success
+  probability to at least ``1 - delta`` without overshooting
+  (`PR #1097 <https://github.com/eclipse-qrisp/Qrisp/pull/1097>`_).
+
 - **Pytree-aware return signatures for** ``sample()`` **and**
   ``expectation_value()``
   The return structure now mirrors the structure of the sampling kernel's
@@ -219,6 +227,13 @@ Improvements
   ``count_ops`` takes 1.6 s instead of 2.2 s with ``qm *= X``, and 0.04 s with
   ``qm.inpl_mult(X, inverse)``
   (`PR #918 <https://github.com/eclipse-qrisp/Qrisp/pull/918>`_).
+
+- Refactored the remaining methods of :ref:`QuantumVariable <QuantumVariable>`, adding type
+  hints and removing the process-wide registry of live variables (``QuantumVariable.live_qvs``),
+  along with ``QuantumVariable.__del__``. The ``auto_uncompute`` decorator now recognizes the
+  variables a function created by their creation time, and generated fallback names come from a
+  counter alone. Name collisions are still resolved per QuantumSession and when sessions are merged
+  (`PR #989 <https://github.com/eclipse-qrisp/Qrisp/pull/989>`_).
 
 - Fewer qubits for :func:`reflection <qrisp.reflection>`:
   :func:`reflection <qrisp.reflection>` no longer bundles its operations into a
@@ -1052,6 +1067,11 @@ API Changes
   ``QuantumVariable.creation_counter`` instead
   (`PR #882 <https://github.com/eclipse-qrisp/Qrisp/pull/882>`_).
 
+* ``QuantumVariable.live_qvs`` has been removed, and ``QuantumVariable.name_tracker`` is
+  now a ``collections.Counter``. Code that looked up QuantumVariables through ``live_qvs``
+  must keep its own references, or use the ``qv_list`` of the relevant QuantumSession
+  (`PR #989 <https://github.com/eclipse-qrisp/Qrisp/pull/989>`_).
+
 .. Add API changes above this line
 
 Development
@@ -1067,6 +1087,12 @@ Development
   scripts were not part of the installed package and duplicated examples that
   are maintained in the documentation
   (`PR #1033 <https://github.com/eclipse-qrisp/Qrisp/pull/1033>`_).
+* Removed the ``None`` check from ``QuantumVariable.__setitem__``. It was written as
+  ``isinstance(type(value), type(None))``, which is never true, so the early return for
+  ``qv[:] = None`` was never executed. It was removed deliberately instead of fixed, because
+  ``None`` can be a valid label, e.g. for ``QuantumVariable.custom([None, ...])``, so
+  ``qv[:] = None`` keeps being passed on to the encoder
+  (`PR #989 <https://github.com/eclipse-qrisp/Qrisp/pull/989>`_).
 
 * Added ``jaspr_to_static_register_jaspr``, which rewrites a Jaspr so that all
   qubits come from a single register of fixed size allocated at program start.
