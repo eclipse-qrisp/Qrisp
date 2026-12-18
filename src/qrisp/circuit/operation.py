@@ -294,7 +294,12 @@ class Operation:
 
         return res
 
-    def control(self, num_ctrl_qubits=1, ctrl_state=-1, method=None):
+    def control(
+        self,
+        num_ctrl_qubits: int = 1,
+        ctrl_state: int | str = -1,
+        method: str | None = None,
+    ) -> "PTControlledOperation":
         """Returns the controlled version of this Operation (if applicable).
 
         Parameters
