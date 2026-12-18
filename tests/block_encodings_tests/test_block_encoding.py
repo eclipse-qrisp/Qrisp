@@ -539,3 +539,66 @@ def test_block_encoding_dagger():
     amps = np.sqrt([res_dict.get(i, 0) for i in range(len(b))])
     expected = A.conj().T @ b / np.linalg.norm(A.conj().T @ b)
     assert np.allclose(amps, expected, atol=1e-6)
+
+
+def test_block_encoding_qpe():
+    """ Verify that the QPE function of a block-encoding correctly estimates the eigenvalue of a given Hamiltonian."""
+    # X Hamiltonian
+    H = 1/3 * sum(X(i) for i in range(3))
+
+    # Diagonalization to get the classical energy
+    energies, states = np.linalg.eigh(H.to_array()) 
+    init_index = 1
+    prep_state = states[:, init_index]
+    prep_energy = energies[init_index]
+
+    @jaspify
+    def main():
+        # Get QPE function
+        BE = BlockEncoding.from_operator(H)
+        qpe_func = BE.qpe()
+
+        # Prepare quantum variable
+        qv = QuantumVariable(3)
+        prepare(qv, prep_state, method="qswitch", reversed=True)
+
+        # Run QPE function
+        E = qpe_func(qv, precision=11)
+        return E
+    
+    E = main()
+
+    assert np.isclose(E, prep_energy, atol=1e-3)
+
+def test_block_encoding_qpe_num_ops_value_error():
+    """QPE requires exactly 1 operand; a block-encoding with num_ops != 1 must raise ValueError."""
+    BE = BlockEncoding(1.0, [], lambda *args: None, num_ops=2)
+    with pytest.raises(ValueError) as excinfo:
+        BE.qpe()
+
+    assert "QPE requires exactly 1 operand, but this block-encoding expects 2" in str(excinfo.value)
+
+
+def test_block_encoding_qpe_qv_type_error():
+    """Passing a non-QuantumVariable as the operand must raise TypeError."""
+    H = X(0) * X(1)
+    BE = BlockEncoding.from_operator(H)
+    qpe_func = BE.qpe()
+
+    with pytest.raises(TypeError) as excinfo:
+        qpe_func("not_a_qv", precision=5)
+
+    assert "Expected 'qv' to be a QuantumVariable, but got str" in str(excinfo.value)
+
+
+def test_block_encoding_qpe_precision_value_error():
+    """Passing a non-positive or non-integer precision must raise ValueError."""
+    H = X(0) * X(1)
+    BE = BlockEncoding.from_operator(H)
+    qpe_func = BE.qpe()
+    qv = QuantumVariable(2)
+
+    with pytest.raises(ValueError) as excinfo:
+        qpe_func(qv, precision=0)
+
+    assert "Expected 'precision' to be a positive integer, but got 0" in str(excinfo.value)
