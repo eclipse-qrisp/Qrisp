@@ -1081,6 +1081,8 @@ class BlockEncoding:
         Exact energy: -0.6363636363636364
         >>> print(f"Estimated energy from QPE: {qpe_energy}")  # doctest: +SKIP
         Estimated energy from QPE: -0.6343932841636454
+        >>> bool(np.isclose(qpe_energy, prep_energy, atol=1e-2))
+        True
 
         """
 
