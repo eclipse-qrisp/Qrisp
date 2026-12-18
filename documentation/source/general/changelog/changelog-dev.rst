@@ -17,6 +17,14 @@ changelog enforcement.
 New Features
 ------------
 
+- **Fixed-point amplitude amplification**
+  Added :func:`~qrisp.fixed_point_amplitude_amplification` implementing the
+  Yoder–Low–Chuang fixed-point amplitude amplification algorithm.
+  Given a lower bound ``p_min`` on the initial success
+  probability and a failure tolerance ``delta``, it boosts the success
+  probability to at least ``1 - delta`` without overshooting
+  (`PR #1097 <https://github.com/eclipse-qrisp/Qrisp/pull/1097>`_).
+
 - **Pytree-aware return signatures for** ``sample()`` **and**
   ``expectation_value()``
   The return structure now mirrors the structure of the sampling kernel's
