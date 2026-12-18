@@ -18,8 +18,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import numpy as np
-import numpy.typing as npt
 
 from qrisp.alg_primitives.state_preparation import prepare
 from qrisp.block_encodings._backends._state_space import build_state_space_transducer
@@ -43,8 +44,8 @@ def _strip_trailing_zeros(coeffs: np.ndarray, tol: float = _ZERO_TOL) -> np.ndar
 
 
 def _companion_realization(
-    p: npt.ArrayLike,
-    q: npt.ArrayLike,
+    p: Sequence[complex] | np.ndarray,
+    q: Sequence[complex] | np.ndarray,
     alpha: float,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, complex, np.ndarray, complex, float]:
     """Convert ``p(x) / q(x)`` into a balanced controllable companion realization.
@@ -277,8 +278,8 @@ def _estimate_hermitian_kappa_bound(
 
 def apply_rational(  # noqa: D417
     self: BlockEncoding,
-    p: npt.ArrayLike,
-    q: npt.ArrayLike,
+    p: Sequence[complex] | np.ndarray,
+    q: Sequence[complex] | np.ndarray,
     *,
     eps: float = 1e-3,
     kappa: float | None = None,
@@ -292,11 +293,12 @@ def apply_rational(  # noqa: D417
 
     Parameters
     ----------
-    p : ArrayLike
-        1-D sequence of numerator polynomial coefficients, ordered from lowest to highest degree.
-    q : ArrayLike
-        1-D sequence of denominator polynomial coefficients, ordered from lowest to highest degree.
-        Must have a nonzero constant term ``q[0]``.
+    p : Sequence[complex] | np.ndarray
+        Static 1-D sequence or NumPy array of numerator polynomial coefficients, ordered from lowest
+        to highest degree.
+    q : Sequence[complex] | np.ndarray
+        Static 1-D sequence or NumPy array of denominator polynomial coefficients, ordered from
+        lowest to highest degree. Must have a nonzero constant term ``q[0]``.
     eps : float, optional
         Target precision for the underlying inversion. Default is ``1e-3``.
     kappa : float, optional
