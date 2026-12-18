@@ -28,11 +28,16 @@ from qrisp import (
     control,
     cuccaro_adder,
     gidney_adder,
+    h,
+    invert,
     mcx,
     measure,
+    s,
+    s_dg,
     x,
 )
 from qrisp.alg_primitives.arithmetic.adders.gidney_adder import _extract_bit
+from qrisp.jasp import terminal_sampling
 
 EXTRACT_BIT_CASES = [
     (0, 0, 0),
@@ -1203,3 +1208,121 @@ def test_gidney_adder_dynamic_mode_with_control():
                     A, B = main(N, L, j, k)
                     assert A == j
                     assert B == (k + j) % (2**L)
+
+
+# ---------------------------------------------------------------------------
+# Phase correctness of the controlled addition with a quantum summand.
+# ---------------------------------------------------------------------------
+
+
+def _reference_controlled_add(a_qubits, b_qubits, ctrl):
+    """Exact ``b += a`` (mod ``2**len(b)``) controlled on ``ctrl``, built only from ``gray`` multi-controlled X gates.
+
+    Adding bit ``a_i`` means incrementing ``b[i:]`` under ``ctrl`` and ``a_i``; the increment flips each bit of
+    ``b[i:]``, from the top down, when all bits below it in ``b[i:]`` are one.
+    """
+    for i in range(min(len(a_qubits), len(b_qubits))):
+        suffix = b_qubits[i:]
+        for j in reversed(range(len(suffix))):
+            mcx([ctrl, a_qubits[i], *suffix[:j]], suffix[j], method="gray")
+
+
+def _prepare_phases(qubits):
+    """Put every qubit into (|0> + i|1>)/sqrt(2), so that a wrong relative phase on any basis state is visible."""
+    for qb in qubits:
+        h(qb)
+        s(qb)
+
+
+def _unprepare_phases(qubits):
+    """Invert :func:`_prepare_phases`."""
+    for qb in qubits:
+        s_dg(qb)
+        h(qb)
+
+
+def _probability_all_zero(qs, qubits, compile_mcm):
+    """Probability of measuring every qubit in ``qubits`` as 0, marginalised over mid-circuit measurement results."""
+    qc = qs.compile(compile_mcm=compile_mcm)
+    n_mid_circuit = len(qc.clbits)
+    for qb in qubits:
+        qc.measure(qb)
+    # Result keys put clbit 0 rightmost; keep only the clbits measured here.
+    return sum(prob for key, prob in qc.run(shots=None).items() if set(key[::-1][n_mid_circuit:]) == {"0"})
+
+
+@pytest.mark.parametrize("compile_mcm", [False, True])
+@pytest.mark.parametrize("use_control_env", [False, True])
+@pytest.mark.parametrize(("n_a", "n_b"), [(1, 1), (1, 3), (2, 2), (2, 3), (3, 2)])
+def test_gidney_adder_controlled_quantum_a_preserves_phases(n_a, n_b, use_control_env, compile_mcm):
+    """Controlled ``b += a`` with quantum ``a`` is exact including all relative phases, for both ways of controlling."""
+    a, b, ctrl = QuantumFloat(n_a), QuantumFloat(n_b), QuantumBool()
+    qubits = [*a, *b, ctrl[0]]
+    _prepare_phases(qubits)
+
+    if use_control_env:
+        with control(ctrl):
+            gidney_adder(a, b)
+    else:
+        gidney_adder(a, b, ctrl=ctrl[0])
+
+    with invert():
+        _reference_controlled_add(list(a), list(b), ctrl[0])
+    _unprepare_phases(qubits)
+
+    assert _probability_all_zero(a.qs, qubits, compile_mcm) == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("compile_mcm", [False, True])
+@pytest.mark.parametrize(("use_c_in", "use_c_out"), [(True, False), (False, True), (True, True)])
+@pytest.mark.parametrize("n", [1, 2, 3])
+def test_gidney_adder_controlled_quantum_a_with_carries_preserves_phases(n, use_c_in, use_c_out, compile_mcm):
+    """Controlled ``b += a + c_in`` with carry-out is exact including all relative phases."""
+    a, b, ctrl = QuantumFloat(n), QuantumFloat(n), QuantumBool()
+    c_in = QuantumBool() if use_c_in else None
+    c_out = QuantumBool() if use_c_out else None
+
+    # The carry-out starts in |0>; every input qubit is put into superposition.
+    inputs = [*a, *b, ctrl[0]] + ([c_in[0]] if use_c_in else [])
+    _prepare_phases(inputs)
+
+    gidney_adder(a, b, c_in=c_in, c_out=c_out, ctrl=ctrl[0])
+
+    # With a carry-out, b and c_out together hold the (n + 1)-bit sum.
+    sum_qubits = list(b) + ([c_out[0]] if use_c_out else [])
+    with invert():
+        _reference_controlled_add(list(a), sum_qubits, ctrl[0])
+        if use_c_in:
+            _reference_controlled_add([c_in[0]], sum_qubits, ctrl[0])
+    _unprepare_phases(inputs)
+
+    measured = inputs + ([c_out[0]] if use_c_out else [])
+    assert _probability_all_zero(a.qs, measured, compile_mcm) == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("use_iadd", [False, True])
+@pytest.mark.parametrize(("n_a", "n_b"), [(1, 1), (2, 2), (2, 3), (3, 3)])
+def test_gidney_adder_controlled_quantum_a_preserves_phases_jasp(n_a, n_b, use_iadd):
+    """In Jasp, ``with control(c): b += a`` (gidney_adder is the default in-place adder there) is exact in phase."""
+
+    @terminal_sampling
+    def main():
+        a, b, ctrl = QuantumFloat(n_a), QuantumFloat(n_b), QuantumBool()
+        # Traced variables are indexed, not iterated.
+        a_qubits = [a[i] for i in range(n_a)]
+        b_qubits = [b[i] for i in range(n_b)]
+        qubits = [*a_qubits, *b_qubits, ctrl[0]]
+        _prepare_phases(qubits)
+
+        with control(ctrl[0]):
+            if use_iadd:
+                b += a
+            else:
+                gidney_adder(a, b)
+
+        with invert():
+            _reference_controlled_add(a_qubits, b_qubits, ctrl[0])
+        _unprepare_phases(qubits)
+        return a, b, ctrl
+
+    assert main().get((0, 0, False), 0.0) == pytest.approx(1.0)
