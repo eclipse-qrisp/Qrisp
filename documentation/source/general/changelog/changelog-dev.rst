@@ -139,6 +139,17 @@ Improvements
   rather than a guarantee
   (`PR #806 <https://github.com/eclipse-qrisp/Qrisp/pull/806>`_).
 
+- :class:`~qrisp.interface.QiskitRuntimeBackend` now accepts an ``IBMBackend``
+  instance as ``backend``. The instance is used as-is, without building a
+  runtime service, so no ``api_token`` is needed: it is already bound to the
+  runtime service that authenticated it. Passing ``api_token`` or ``instance``
+  alongside an instance raises a ``TypeError``, as does a ``backend`` that is
+  neither a name, ``None`` nor an ``IBMBackend``. Other Qiskit backends, such
+  as ``FakeFez``, ``AerSimulator`` or those of other providers, run through
+  :class:`~qrisp.interface.QiskitBackend`.
+  ``api_token`` is now optional: looking a backend up by name or picking the
+  least busy one without it uses the saved account or environment credentials.
+
 - Updated docstrings for ``sample()``, ``expectation_value()``, and
   ``terminal_sampling()`` to use "sampling kernel" terminology and document
   the new arbitrary-return-value capability.
@@ -322,6 +333,14 @@ Other New Features
 
 Bug Fixes
 ---------
+
+* Fixed ``result()`` of jobs from :class:`~qrisp.interface.QiskitBackend` and
+  :class:`~qrisp.interface.QiskitRuntimeBackend` returning ``None``. This
+  happened after ``status()`` had reported the job as done, and after a
+  ``result(timeout=...)`` call on a job whose own ``result()`` takes no
+  timeout, such as local runtime jobs. Such jobs raised a
+  ``JobFailureError``; ``result(timeout=...)`` now polls their status until
+  the deadline and raises a ``TimeoutError`` once it passes.
 
 * Fixed :meth:`QubitOperator.expectation_value <qrisp.operators.qubit.QubitOperator.expectation_value>`
   in Jasp mode for quantum types whose decoder does not return the measured

@@ -18,10 +18,11 @@
 
 from __future__ import annotations
 
+import inspect
 import re
+import time
 import warnings
 from collections.abc import Mapping
-from typing import cast
 
 from qiskit import QuantumCircuit, transpile
 from qiskit.providers import Backend as QiskitBackendBase
@@ -63,6 +64,15 @@ def _map_qiskit_status(qiskit_job) -> JobStatus:
         "ERROR": JobStatus.ERROR,
     }
     return mapping.get(name, JobStatus.RUNNING)
+
+
+_STATUS_POLL_INTERVAL = 0.1
+
+
+def _accepts_timeout(result_method) -> bool:
+    """Whether a Qiskit job's ``result()`` takes a ``timeout`` argument (a local ``PrimitiveJob`` does not)."""
+    parameters = inspect.signature(result_method).parameters.values()
+    return any(p.name == "timeout" or p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters)
 
 
 def _is_ibm_runtime_backend(backend) -> bool:
@@ -154,15 +164,19 @@ class QiskitJob(Job):
         """Block until the Qiskit job finishes and return the :class:`~qrisp.interface.JobResult`.
 
         Waiting is delegated to Qiskit's own blocking ``job.result()`` call.
-        If the job is already in a terminal state, this method returns (or
-        raises) immediately without making a second call to Qiskit.
+        Once a result has been fetched, or the job has failed or been
+        cancelled, this method returns (or raises) immediately without making
+        a second call to Qiskit.
 
         Parameters
         ----------
         timeout : float or None, optional
             Maximum number of seconds to wait. Forwarded to the underlying
-            Qiskit job's ``result()`` call. ``None`` (the default) waits
-            indefinitely. Raises :exc:`TimeoutError` if the deadline expires.
+            Qiskit job's ``result()`` call; for jobs whose ``result()`` takes
+            no timeout, such as local ``PrimitiveJob`` objects, the job's
+            status is polled until the deadline instead. ``None`` (the
+            default) waits indefinitely. Raises :exc:`TimeoutError` if the
+            deadline expires.
 
         Returns
         -------
@@ -180,30 +194,45 @@ class QiskitJob(Job):
             If *timeout* expires before the job completes.
 
         """
-        if self._last_known_status in JOB_FINAL_STATES:
-            self._raise_for_status(self._last_known_status)
-            return cast(JobResult, self._cached_result)
+        if self._cached_result is not None:
+            return self._cached_result
+        self._raise_for_status(self._last_known_status)
 
         try:
-            # Only pass timeout when explicitly requested: local backends such
-            # as AerSimulator's PrimitiveJob do not accept a timeout argument.
-            if timeout is not None:
-                qiskit_result = self._qiskit_job.result(timeout=timeout)
-            else:
-                qiskit_result = self._qiskit_job.result()
+            qiskit_result = self._fetch_qiskit_result(timeout)
         except TimeoutError:
             self._last_known_status = _map_qiskit_status(self._qiskit_job)
             raise
         except Exception as exc:
-            terminal_status = _map_qiskit_status(self._qiskit_job)
-            self._last_known_status = terminal_status
-            if terminal_status == JobStatus.CANCELLED:
+            status = _map_qiskit_status(self._qiskit_job)
+            # DONE is recorded only together with a result, so a later call fetches it again.
+            if status != JobStatus.DONE:
+                self._last_known_status = status
+            if status == JobStatus.CANCELLED:
                 raise JobCancelledError(f"Qiskit job {self._job_id!r} was cancelled.") from exc
             raise JobFailureError(f"Qiskit job {self._job_id!r} failed: {exc}") from exc
 
-        self._last_known_status = JobStatus.DONE
         self._cached_result = JobResult(self._extract_counts(qiskit_result))
+        self._last_known_status = JobStatus.DONE
         return self._cached_result
+
+    def _fetch_qiskit_result(self, timeout: float | None):
+        """Call the Qiskit job's blocking ``result()``, enforcing *timeout* whether or not it accepts one."""
+        if timeout is None:
+            return self._qiskit_job.result()
+        if _accepts_timeout(self._qiskit_job.result):
+            return self._qiskit_job.result(timeout=timeout)
+        self._wait_until_final(timeout)
+        return self._qiskit_job.result()
+
+    def _wait_until_final(self, timeout: float) -> None:
+        """Poll the Qiskit job's status until it is final, raising :exc:`TimeoutError` after *timeout* seconds."""
+        deadline = time.monotonic() + timeout
+        while _map_qiskit_status(self._qiskit_job) not in JOB_FINAL_STATES:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError(f"Qiskit job {self._job_id!r} did not finish within {timeout} seconds.")
+            time.sleep(min(_STATUS_POLL_INTERVAL, remaining))
 
     def cancel(self) -> bool:
         """Attempt to cancel the underlying Qiskit job.
@@ -514,14 +543,21 @@ class QiskitRuntimeBackend(QiskitBackend):
 
     Parameters
     ----------
-    api_token : str
+    api_token : str or None, optional
         IBM Cloud API token used to authenticate with the Qiskit Runtime service.
-    backend : str or None, optional
-        Name of the IBM Quantum backend. If ``None``, the least-busy available
-        backend is selected automatically.
+        If ``None``, the saved account or environment credentials are used.
+    backend : str, IBMBackend or None, optional
+        Name of the IBM Quantum backend, or an ``IBMBackend`` instance. An
+        instance is used as-is: it is already bound to the runtime service that
+        authenticated it, so *api_token* and *instance* must not be passed
+        alongside it. If ``None``, the least-busy available backend is selected
+        automatically. Other Qiskit backends, such as fake backends like
+        ``FakeFez`` or simulators like ``AerSimulator``, run through
+        :class:`QiskitBackend` instead.
     channel : str, optional
         Channel type for the Runtime service. Available: ``"ibm_cloud"`` or
-        ``"ibm_quantum_platform"``. Defaults to ``"ibm_cloud"``.
+        ``"ibm_quantum_platform"``. Defaults to ``"ibm_cloud"``. Ignored when
+        *backend* is an ``IBMBackend`` instance.
     mode : str, optional
         Execution mode. ``"job"`` submits each circuit batch as an independent
         job; ``"session"`` opens a persistent session for lower latency across
@@ -529,6 +565,13 @@ class QiskitRuntimeBackend(QiskitBackend):
     instance : str or None, optional
         The Cloud Resource Name (CRN) for IBM Cloud. Passed to
         ``QiskitRuntimeService``. Defaults to ``None``.
+
+    Raises
+    ------
+    TypeError
+        If *backend* is neither a string, ``None`` nor an ``IBMBackend``
+        instance, or if *api_token* or *instance* is passed alongside an
+        ``IBMBackend`` instance.
 
     Attributes
     ----------
@@ -564,12 +607,19 @@ class QiskitRuntimeBackend(QiskitBackend):
     11: 0.0035,
     15: 0.0014}
 
+    A backend retrieved from an already authenticated runtime service can be
+    passed directly, without a token:
+
+    >>> from qiskit_ibm_runtime import QiskitRuntimeService
+    >>> service = QiskitRuntimeService(token="YOUR_IBM_CLOUD_TOKEN", instance="YOUR_INSTANCE_CRN")
+    >>> example_backend = QiskitRuntimeBackend(backend=service.backend("ibm_fez"))
+
     """
 
     _job_class = QiskitRuntimeJob
     _supports_ibm_runtime = True
 
-    def __init__(self, api_token, backend=None, channel="ibm_cloud", mode="job", instance=None):
+    def __init__(self, api_token=None, backend=None, channel="ibm_cloud", mode="job", instance=None):
         try:
             from qiskit_ibm_runtime import QiskitRuntimeService, SamplerV2, Session
         except ImportError as exc:
@@ -577,24 +627,37 @@ class QiskitRuntimeBackend(QiskitBackend):
                 "Please install qiskit-ibm-runtime to use QiskitRuntimeBackend: pip install qiskit-ibm-runtime"
             ) from exc
 
-        service = QiskitRuntimeService(channel=channel, token=api_token, instance=instance)
-        ibm_backend = service.least_busy() if backend is None else service.backend(backend)
+        if _is_ibm_runtime_backend(backend):
+            if api_token is not None or instance is not None:
+                raise TypeError(
+                    "Pass either an IBMBackend instance or api_token/instance to look one up, not both. "
+                    "An IBMBackend instance is already bound to its authenticated service."
+                )
+            qiskit_backend = backend
+        elif backend is None or isinstance(backend, str):
+            service = QiskitRuntimeService(channel=channel, token=api_token, instance=instance)
+            qiskit_backend = service.least_busy() if backend is None else service.backend(backend)
+        else:
+            raise TypeError(
+                "backend must be a backend name, None or an IBMBackend. "
+                f"For other Qiskit backends, use QiskitBackend. Got {type(backend).__name__}."
+            )
 
         # Delegate common setup (self.backend, name, options) to QiskitBackend.
         # Pass _default_options() explicitly so the IBM hardware backend's internal
         # options (device config, noise model settings, etc.) do not bleed through
         # into the runtime options seen by Qrisp callers.
-        super().__init__(backend=ibm_backend, options=self._default_options())
+        super().__init__(backend=qiskit_backend, options=self._default_options())
 
         # Unlike the parent class, this backend submits through the SamplerV2
         # primitive: IBMBackend.run() still exists but raises IBMBackendError
         # ("Support for backend.run() has been removed"), so primitives are the
         # only route to IBM hardware.
         if mode == "session":
-            self.session = Session(ibm_backend)
+            self.session = Session(qiskit_backend)
             self.sampler = SamplerV2(self.session)
         elif mode == "job":
-            self.sampler = SamplerV2(ibm_backend)
+            self.sampler = SamplerV2(qiskit_backend)
         else:
             raise ValueError(f"Execution mode {mode!r} not available. Choose 'job' or 'session'.")
 

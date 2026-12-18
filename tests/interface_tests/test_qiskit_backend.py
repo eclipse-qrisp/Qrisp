@@ -24,6 +24,7 @@
 # submission takes place.
 
 import sys
+import time
 from collections.abc import Mapping
 from unittest.mock import MagicMock
 
@@ -32,6 +33,7 @@ from qiskit_aer import AerSimulator
 
 try:
     import qiskit_ibm_runtime
+    from qiskit_ibm_runtime.fake_provider import FakeFez
 
     _qiskit_ibm_runtime_available = True
 except ImportError:
@@ -144,6 +146,24 @@ def _make_qiskit_job(
         make_result = _make_primitive_result if from_sampler else _make_backend_result
         mock_job.result.return_value = make_result(counts)
     return mock_job
+
+
+class _JobWithoutTimeoutParameter:
+    """A Qiskit job whose ``result()`` takes no ``timeout``, like a local ``PrimitiveJob`` or a Braket task."""
+
+    def __init__(self, status_name: str = "DONE"):
+        self.status_name = status_name
+        self.result_calls = 0
+
+    def job_id(self) -> str:
+        return "job-without-timeout"
+
+    def status(self):
+        return self.status_name
+
+    def result(self):
+        self.result_calls += 1
+        return _make_backend_result([{"1": 10}])
 
 
 def _simple_circuit() -> QrispQuantumCircuit:
@@ -282,6 +302,18 @@ class TestQiskitJob:
             job.result()
         assert job.last_known_status == JobStatus.ERROR
 
+    def test_result_fetches_again_after_failure_on_job_reported_done(self):
+        """A failed fetch from a DONE job is not cached as DONE without a result."""
+        qiskit_job = _make_qiskit_job(fail=RuntimeError("connection reset"))
+        qiskit_job.status.return_value = MagicMock()
+        qiskit_job.status.return_value.name = "DONE"
+        job = QiskitJob(backend=MagicMock(), qiskit_job=qiskit_job, num_circuits=1)
+        with pytest.raises(JobFailureError):
+            job.result()
+        qiskit_job.result.side_effect = None
+        qiskit_job.result.return_value = _make_backend_result([{"1": 10}])
+        assert job.result().get_counts() == {"1": 10}
+
     # --- result (cancellation path) ---
 
     def test_result_raises_job_cancelled_error_when_cancelled(self):
@@ -388,6 +420,30 @@ class TestQiskitJob:
         with pytest.raises(JobFailureError):
             job.result()
         qiskit_job.result.assert_not_called()
+
+    # --- result (job whose result() takes no timeout) ---
+
+    def test_result_with_timeout_returns_result_of_job_without_timeout_parameter(self):
+        """result(timeout=...) waits for the job itself instead of forwarding timeout to it."""
+        job = QiskitJob(backend=MagicMock(), qiskit_job=_JobWithoutTimeoutParameter(), num_circuits=1)
+        assert job.result(timeout=5).get_counts() == {"1": 10}
+
+    def test_result_with_timeout_raises_timeout_error_when_job_without_timeout_parameter_runs_on(self):
+        """The deadline still holds when the job's own result() cannot enforce it."""
+        qiskit_job = _JobWithoutTimeoutParameter(status_name="RUNNING")
+        job = QiskitJob(backend=MagicMock(), qiskit_job=qiskit_job, num_circuits=1)
+        with pytest.raises(TimeoutError):
+            job.result(timeout=0.05)
+        assert qiskit_job.result_calls == 0
+
+    def test_result_returns_result_after_earlier_timeout(self):
+        """A timed-out result() leaves the job able to return its result once it finishes."""
+        qiskit_job = _JobWithoutTimeoutParameter(status_name="RUNNING")
+        job = QiskitJob(backend=MagicMock(), qiskit_job=qiskit_job, num_circuits=1)
+        with pytest.raises(TimeoutError):
+            job.result(timeout=0.05)
+        qiskit_job.status_name = "DONE"
+        assert job.result().get_counts() == {"1": 10}
 
 
 class TestMapQiskitStatus:
@@ -641,6 +697,15 @@ class TestQiskitBackendIntegration:
         result = job.result(timeout=None)
         assert isinstance(result, JobResult)
 
+    def test_result_after_status_reports_done_returns_result(self, real_backend):
+        """Asking for status() before result() does not lose the result of a finished job."""
+        job = real_backend.run_async(_simple_circuit(), shots=10)
+        deadline = time.monotonic() + 30
+        while job.status() != JobStatus.DONE:
+            assert time.monotonic() < deadline, "Aer job did not finish"
+            time.sleep(0.01)
+        assert sum(job.result().get_counts().values()) == 10
+
     def test_result_called_twice_returns_same_cached_object(self, real_backend):
         """Calling result() twice returns the identical cached JobResult instance."""
         job = real_backend.run_async(_simple_circuit(), shots=10)
@@ -829,6 +894,7 @@ def runtime_mocks(monkeypatch):
     mock_service_cls = MagicMock(return_value=mock_service)
 
     mock_module = MagicMock()
+    mock_module.IBMBackend = qiskit_ibm_runtime.IBMBackend
     mock_module.QiskitRuntimeService = mock_service_cls
     mock_module.SamplerV2 = mock_sampler_cls
     mock_module.Session = mock_session_cls
@@ -865,6 +931,53 @@ class TestQiskitRuntimeBackendConstruction:
         QiskitRuntimeBackend(api_token="token", backend="ibm_brisbane")
         runtime_mocks["service"].backend.assert_called_once_with("ibm_brisbane")
         runtime_mocks["service"].least_busy.assert_not_called()
+
+    def test_ibm_backend_instance_used_without_token(self, runtime_mocks):
+        """An IBMBackend instance is used as-is, without building a QiskitRuntimeService."""
+        ibm_backend = MagicMock(spec=qiskit_ibm_runtime.IBMBackend)
+        ibm_backend.name = "ibm_fez"
+        ibm_backend.options = None
+        backend = QiskitRuntimeBackend(backend=ibm_backend)
+        assert backend.backend is ibm_backend
+        runtime_mocks["service_cls"].assert_not_called()
+        runtime_mocks["sampler_cls"].assert_called_once_with(ibm_backend)
+
+    @pytest.mark.parametrize(
+        "make_backend",
+        [
+            pytest.param(lambda: FakeFez(), id="FakeFez"),
+            pytest.param(AerSimulator, id="AerSimulator"),
+            pytest.param(
+                lambda: TestQiskitBackendNonHexMemory._iqm_style_backend(["11"]),
+                id="IQM-style",
+            ),
+        ],
+    )
+    def test_non_ibm_backend_instance_raises_type_error(self, runtime_mocks, make_backend):
+        """A Qiskit backend that is not an IBMBackend is rejected with a pointer to QiskitBackend."""
+        with pytest.raises(TypeError, match="For other Qiskit backends, use QiskitBackend"):
+            QiskitRuntimeBackend(backend=make_backend())
+        runtime_mocks["service_cls"].assert_not_called()
+
+    @pytest.mark.parametrize("backend_name", [None, "ibm_brisbane"])
+    def test_service_uses_saved_credentials_without_token(self, runtime_mocks, backend_name):
+        """Without api_token, the service is built with token=None and falls back to saved credentials."""
+        QiskitRuntimeBackend(backend=backend_name)
+        runtime_mocks["service_cls"].assert_called_once_with(channel="ibm_cloud", token=None, instance=None)
+
+    @pytest.mark.parametrize("credentials", [{"api_token": "token"}, {"instance": "crn:v1:example"}])
+    def test_ibm_backend_instance_with_credentials_raises_type_error(self, runtime_mocks, credentials):
+        """Credentials alongside an IBMBackend instance would be ignored, so they are rejected."""
+        ibm_backend = MagicMock(spec=qiskit_ibm_runtime.IBMBackend)
+        with pytest.raises(TypeError, match="IBMBackend instance"):
+            QiskitRuntimeBackend(backend=ibm_backend, **credentials)
+
+    @pytest.mark.parametrize("invalid_backend", [42, object()])
+    def test_invalid_backend_type_raises_type_error(self, runtime_mocks, invalid_backend):
+        """A backend that is neither a name, None nor an IBMBackend instance is rejected."""
+        with pytest.raises(TypeError, match="backend must be a backend name, None or an IBMBackend"):
+            QiskitRuntimeBackend(backend=invalid_backend)
+        runtime_mocks["service_cls"].assert_not_called()
 
     def test_is_instance_of_qiskit_backend(self, runtime_mocks):
         """QiskitRuntimeBackend is a subclass of QiskitBackend."""
@@ -954,6 +1067,17 @@ class TestQiskitRuntimeBackendSession:
 
 
 @_skip_if_no_runtime
+class TestQiskitRuntimeBackendLocalChannel:
+    """Runs on the runtime service's local channel, which simulates fake backends without network access."""
+
+    def test_result_with_timeout_returns_result(self):
+        """A local runtime job, whose result() takes no timeout, still honours result(timeout=...)."""
+        backend = QiskitRuntimeBackend(backend="fake_manila", channel="local")
+        job = backend.run_async(_simple_circuit(), shots=20)
+        assert sum(job.result(timeout=60).get_counts().values()) == 20
+
+
+@_skip_if_no_runtime
 class TestQiskitRuntimeBackendIntegration:
     """End-to-end tests using a real AerSimulator and real SamplerV2."""
 
@@ -964,13 +1088,14 @@ class TestQiskitRuntimeBackendIntegration:
     @pytest.fixture()
     def backend(self, monkeypatch):
         """QiskitRuntimeBackend backed by a real AerSimulator and real SamplerV2."""
-        from qiskit_ibm_runtime import SamplerV2
+        from qiskit_ibm_runtime import IBMBackend, SamplerV2
 
         aer = AerSimulator()
         mock_service = MagicMock()
         mock_service.least_busy.return_value = aer
 
         mock_module = MagicMock()
+        mock_module.IBMBackend = IBMBackend
         mock_module.QiskitRuntimeService = MagicMock(return_value=mock_service)
         mock_module.SamplerV2 = SamplerV2
         mock_module.Session = MagicMock()
