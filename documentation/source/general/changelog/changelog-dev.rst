@@ -111,6 +111,15 @@ New Features
 Improvements
 ------------
 
+- **Native state preparation**
+  :func:`~qrisp.prepare` now uses a native ``method="iten"`` implementation by
+  default (``method="auto"``), removing the Qiskit dependency and fixing
+  `Issue #1116 <https://github.com/eclipse-qrisp/Qrisp/issues/1116>`_. It
+  requires no ancilla qubits, produces smaller circuits—especially for sparse,
+  product, and controlled state preparations—and supports both static arrays
+  and dynamic JAX arrays in Jasp mode. The previous ``"qiskit"`` and
+  ``"qswitch"`` backends remain available as explicit options.
+
 - **Fewer qubits for block-encoding arithmetic**
   Adding and multiplying multiple :class:`~qrisp.block_encodings.BlockEncoding`
   objects now requires significantly fewer ancilla qubits: instead of
