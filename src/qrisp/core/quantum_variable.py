@@ -22,7 +22,6 @@ import copy
 from collections import Counter
 from typing import TYPE_CHECKING, Any, ClassVar
 
-import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
 from jax import tree_util

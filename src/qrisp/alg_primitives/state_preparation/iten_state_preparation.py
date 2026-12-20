@@ -16,13 +16,15 @@
 
 """Native quantum state preparation via Möttönen (real/traced) and Iten et al. (concrete complex).
 
-- Concrete inputs (NumPy arrays or concrete ``jax.Array``s, even inside Jasp) are
-  converted immediately to NumPy so all classical preprocessing runs AOT with
-  zero runtime math ops in the Jaspr, plus uniform-phase factoring, phase
-  canonicalization, don't-care propagation, and redundant control elimination:
-  real states use Möttönen ``UCR_y`` (at most ``2**n - 2`` CNOTs, 0 controlled
-  T-gates) and complex states use Iten et al. ``UCGate`` up-to-diagonal (at most
-  ``2**n - n - 1`` CNOTs, ``O(n)`` controlled T-gates).
+Called via :func:`qrisp.prepare` (which validates, normalizes, and coerces
+concrete inputs — including concrete ``jax.Array``s — to ``np.ndarray``):
+
+- Concrete ``np.ndarray`` inputs run AOT in NumPy with zero runtime math ops in
+  the Jaspr, plus uniform-phase factoring, phase canonicalization, don't-care
+  propagation, and redundant control elimination: real states use Möttönen
+  ``UCR_y`` (at most ``2**n - 2`` CNOTs, 0 controlled T-gates) and complex
+  states use Iten et al. ``UCGate`` up-to-diagonal (at most ``2**n - n - 1``
+  CNOTs, ``O(n)`` controlled T-gates).
 - Traced ``jax.Array`` inputs run branchless flat Möttönen synthesis in JAX
   using ``jrange`` and dynamic qubit indexing ``qv[ctrl_idx[t]]`` (``UCR_y``
   for real, ``UCR_y`` + ``UCR_z`` for complex), keeping Jaspr size ``O(n^2)``
@@ -53,14 +55,11 @@ if TYPE_CHECKING:
     from qrisp.typing import NDArrayLike
 
 
-def _emit_gphase(phase: Any, qubit: Qubit, is_concrete: bool) -> None:
-    """Emit ``gphase`` onto ``qubit``, wrapping and skipping negligible phases for concrete inputs."""
-    if is_concrete:
-        gp_w = float(((float(phase) + np.pi) % (2.0 * np.pi)) - np.pi)
-        if abs(gp_w) > EPS:
-            gphase(gp_w, qubit)
-    else:
-        gphase(phase, qubit)
+def _emit_gphase(phase: float, qubit: Qubit) -> None:
+    """Wrap a concrete global phase to ``(-pi, pi]`` and emit ``gphase`` if non-negligible."""
+    gp_w = float(((phase + np.pi) % (2.0 * np.pi)) - np.pi)
+    if abs(gp_w) > EPS:
+        gphase(gp_w, qubit)
 
 
 def _extract_uniform_phase_real(
@@ -83,7 +82,6 @@ def _prepare_real(
     qv: QuantumVariable,
     vec: Any,
     qmap: list[int],
-    xp: Any,
 ) -> None:
     r"""Mode-agnostic Möttönen ``UCR_y`` synthesis (at most ``2**n - 2`` CNOTs).
 
@@ -96,8 +94,10 @@ def _prepare_real(
        non-negative norms.
     2. **Top-down emission (MSB -> LSB):** Emit each qubit conditioned on all
        higher qubits via ``apply_ucr(..., ry)`` (with concrete redundant-control
-       elimination when ``xp is np``).
+       elimination when ``vec`` is a NumPy array).
     """
+    is_np = isinstance(vec, np.ndarray)
+    xp = np if is_np else jnp
     n = len(qmap)
     curr = xp.asarray(vec, dtype=xp.float64)
 
@@ -108,10 +108,7 @@ def _prepare_real(
         pairs = curr.reshape(-1, 2)
         norms = xp.hypot(pairs[:, 0], pairs[:, 1])
         active = norms > EPS
-        # Mask zero-norm pairs so JAX reverse-mode AD stays NaN-free.
-        safe_a = xp.where(active, pairs[:, 0], 1.0)
-        safe_b = xp.where(active, pairs[:, 1], 0.0)
-        layer_angles[layer_idx] = xp.where(active, 2.0 * xp.arctan2(safe_b, safe_a), 0.0)
+        layer_angles[layer_idx] = xp.where(active, 2.0 * xp.arctan2(pairs[:, 1], pairs[:, 0]), 0.0)
         layer_active[layer_idx] = active
         curr = norms
 
@@ -120,9 +117,9 @@ def _prepare_real(
         target_bit = n - 1 - layer_idx
         ctrls = qmap[target_bit + 1 :]
         angles = layer_angles[layer_idx]
-        if xp is np:
+        if is_np:
             angles, ctrls = reduce_controls_np(angles, layer_active[layer_idx], ctrls)
-        apply_ucr(qv, angles, ctrls, qmap[target_bit], xp, ry)
+        apply_ucr(qv, angles, ctrls, qmap[target_bit], ry)
 
 
 # https://arxiv.org/abs/quant-ph/0407010
@@ -142,9 +139,9 @@ def _prepare_complex_mottonen(
     1. **Magnitude pass:** Prepare :math:`\sum_x |c_x|\ket{x}` via
        :func:`_prepare_real` (``UCR_y`` tree).
     2. **Phase tree (bottom-up, LSB -> MSB):** Extract ``phases = angle(vec)``
-       (masked at zero-amplitude entries for NaN-free AD). Repeatedly pair
-       adjacent phases ``(p0, p1)``, storing ``delta = p1 - p0`` for ``UCR_z``
-       and propagating ``0.5 * (p0 + p1)`` upward.
+       (zeroed at negligible amplitudes). Repeatedly pair adjacent phases
+       ``(p0, p1)``, storing ``delta = p1 - p0`` for ``UCR_z`` and propagating
+       ``0.5 * (p0 + p1)`` upward.
     3. **Phase emission (MSB -> LSB):** Emit each qubit's ``UCR_z`` via
        ``apply_ucr(..., rz)``, and apply the final scalar mean phase as ``gphase``.
     """
@@ -153,11 +150,10 @@ def _prepare_complex_mottonen(
 
     # 1. Prepare non-negative magnitudes via Möttönen UCR_y tree.
     amps = jnp.abs(state)
-    _prepare_real(qv, amps, qmap, jnp)
+    _prepare_real(qv, amps, qmap)
 
     # 2. Bottom-up phase tree (LSB -> MSB): pair differences for UCR_z, means upward.
-    safe_state = jnp.where(amps > EPS, state, 1.0 + 0.0j)
-    curr = jnp.where(amps > EPS, jnp.angle(safe_state), 0.0)
+    curr = jnp.where(amps > EPS, jnp.angle(state), 0.0)
     layer_deltas: list[Any] = [None] * n
     for layer_idx in range(n - 1, -1, -1):
         pairs = curr.reshape(-1, 2)
@@ -167,9 +163,9 @@ def _prepare_complex_mottonen(
     # 3. Top-down phase emission (MSB -> LSB) plus exact global phase.
     for layer_idx in range(n):
         target_bit = n - 1 - layer_idx
-        apply_ucr(qv, layer_deltas[layer_idx], qmap[target_bit + 1 :], qmap[target_bit], jnp, rz)
+        apply_ucr(qv, layer_deltas[layer_idx], qmap[target_bit + 1 :], qmap[target_bit], rz)
 
-    _emit_gphase(curr[0], qv[qmap[0]], is_concrete=False)
+    gphase(curr[0], qv[qmap[0]])
 
 
 def _build_pair_unitaries(
@@ -258,7 +254,7 @@ def _prepare_complex(
     for target_idx, ctrl_indices, u3_params in reversed(layers):
         apply_ucg(qv, u3_params, ctrl_indices, target_idx)
 
-    _emit_gphase(total_gphase, qv[qmap[0]], is_concrete=True)
+    _emit_gphase(total_gphase, qv[qmap[0]])
 
 
 def prepare_iten(
@@ -266,11 +262,11 @@ def prepare_iten(
     target_array: NDArrayLike,
     reversed: bool = False,
 ) -> None:
-    r"""Prepare an arbitrary quantum state on ``qv`` using native Iten/Möttönen synthesis.
+    r"""Prepare a validated, normalized state on ``qv`` using native Iten/Möttönen synthesis.
 
-    Concrete inputs (NumPy arrays or concrete ``jax.Array``s) are converted to
-    NumPy immediately so all classical synthesis runs ahead-of-time (AOT) with
-    zero runtime math ops in Jaspr. Traced ``jax.Array`` inputs run flat
+    Intended to be called through :func:`qrisp.prepare` (which handles coercion,
+    validation, and normalization). ``np.ndarray`` inputs run AOT in NumPy with
+    zero runtime math ops in Jaspr; traced ``jax.Array`` inputs run flat
     Möttönen synthesis in branchless JAX.
 
     Parameters
@@ -279,29 +275,26 @@ def prepare_iten(
         Quantum variable to prepare (assumed to start in :math:`\ket{0}^{\otimes n}`).
     target_array : NDArrayLike
         Validated, normalized 1-D target amplitude vector of length :math:`2^n`
-        (NumPy array for concrete AOT synthesis, or traced ``jax.Array``).
+        (``np.ndarray`` for concrete AOT synthesis, or traced ``jax.Array``).
     reversed : bool, optional
         If ``True``, uses big-endian ordering (bit-reversed relative to Qrisp's
         default little-endian convention). Default is ``False``.
 
     """
-    if not isinstance(target_array, np.ndarray):
-        arr_jax = jnp.asarray(target_array)
-        n = int(arr_jax.shape[0]).bit_length() - 1
-        qmap = [n - 1 - b for b in range(n)] if reversed else list(range(n))
-        if jnp.isrealobj(arr_jax):
-            _prepare_real(qv, arr_jax, qmap, jnp)
-        else:
-            _prepare_complex_mottonen(qv, arr_jax, qmap)
-        return
-
     n = int(target_array.shape[0]).bit_length() - 1
     qmap = [n - 1 - b for b in range(n)] if reversed else list(range(n))
+
+    if not isinstance(target_array, np.ndarray):
+        if jnp.isrealobj(target_array):
+            _prepare_real(qv, target_array, qmap)
+        else:
+            _prepare_complex_mottonen(qv, target_array, qmap)
+        return
 
     # Route real or uniform-phase states (e.g. i * real_vec) to the simpler pure-RY path.
     real_vec, global_phase = _extract_uniform_phase_real(target_array)
     if real_vec is not None:
-        _prepare_real(qv, real_vec, qmap, np)
-        _emit_gphase(global_phase, qv[qmap[0]], is_concrete=True)
+        _prepare_real(qv, real_vec, qmap)
+        _emit_gphase(global_phase, qv[qmap[0]])
     else:
-        _prepare_complex(qv, target_array.astype(np.complex128, copy=False), qmap)
+        _prepare_complex(qv, target_array, qmap)

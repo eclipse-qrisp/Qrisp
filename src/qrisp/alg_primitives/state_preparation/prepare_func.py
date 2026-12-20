@@ -41,6 +41,12 @@ if TYPE_CHECKING:
     from qrisp.typing import NDArrayLike
 
 
+def _check_power_of_two(length: int) -> None:
+    """Raise ``ValueError`` if ``length`` is not a positive power of two."""
+    if length == 0 or (length & (length - 1)) != 0:
+        raise ValueError(f"Statevector length must be a power of two, got {length}.")
+
+
 def _coerce_and_validate_state(
     qv: QuantumVariable,
     target_array: NDArrayLike,
@@ -50,9 +56,7 @@ def _coerce_and_validate_state(
         arr = np.asarray(target_array).reshape(-1)
     except TracerArrayConversionError:
         arr_jax = jnp.asarray(target_array).reshape(-1)
-        length = int(arr_jax.shape[0])
-        if length == 0 or (length & (length - 1)) != 0:
-            raise ValueError(f"Statevector length must be a power of two, got {length}.") from None
+        _check_power_of_two(int(arr_jax.shape[0]))
         norm = jnp.linalg.norm(arr_jax)
         return arr_jax / jnp.where(norm > EPS, norm, 1.0)
 
@@ -61,8 +65,8 @@ def _coerce_and_validate_state(
         expected = 1 << qv.size
         if length != expected:
             raise ValueError(f"Statevector length must be {expected} for {qv.size} qubits, got {length}.")
-    elif length == 0 or (length & (length - 1)) != 0:
-        raise ValueError(f"Statevector length must be a power of two, got {length}.")
+    else:
+        _check_power_of_two(length)
     if not np.all(np.isfinite(arr)):
         raise ValueError("The provided statevector contains non-finite entries.")
     norm = float(np.linalg.norm(arr))
@@ -125,7 +129,7 @@ def prepare(
           Supports both concrete and traced arrays with zero Qiskit dependency.
         - ``'qiskit'``: requires concrete arrays (e.g. NumPy) and Qiskit.
         - ``'qswitch'``: supports traced arrays via ``q_switch`` in Jasp mode.
-          Note that shape validation is not performed in Jasp mode.
+          Note that only power-of-two length validation is performed in Jasp mode.
 
         Default is ``'auto'``.
 
