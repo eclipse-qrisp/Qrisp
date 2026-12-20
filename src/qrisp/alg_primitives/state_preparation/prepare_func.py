@@ -14,15 +14,17 @@
 # * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
 # ********************************************************************************
 
-"""Implements prepare(), dispatching quantum state preparation to the qiskit or qswitch backend."""
+"""Implements prepare(), dispatching quantum state preparation across available backends."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
 import numpy as np
-from jax.errors import TracerArrayConversionError
 
+from qrisp.alg_primitives.state_preparation.iten_state_preparation import (
+    prepare_iten,
+)
 from qrisp.alg_primitives.state_preparation.qiskit_state_preparation import (
     prepare_qiskit,
 )
@@ -80,13 +82,17 @@ def prepare(
         If ``True``, applies a bit-reversal permutation (big-endian ordering).
         Default is ``False``.
 
-    method : {'qiskit', 'qswitch', 'auto'}, optional
+    method : {'auto', 'iten', 'qiskit', 'qswitch'}, optional
         Compilation method for state preparation. Possible values are:
 
-        - ``'qiskit'``: requires concrete arrays (e.g. NumPy).
-        - ``'qswitch'``: supports traced arrays (e.g. JAX tracers in Jasp mode).
+        - ``'auto'``: uses the native ``'iten'`` backend (ahead-of-time NumPy
+          synthesis with pruning for concrete arrays, branchless JAX synthesis
+          for traced arrays in Jasp mode).
+        - ``'iten'``: native Möttönen (real) / Iten et al. (complex) synthesis.
+          Supports both concrete and traced arrays with zero Qiskit dependency.
+        - ``'qiskit'``: requires concrete arrays (e.g. NumPy) and Qiskit.
+        - ``'qswitch'``: supports traced arrays via ``q_switch`` in Jasp mode.
           Note that shape validation is not performed in Jasp mode.
-        - ``'auto'``: automatically selects between the above.
 
         Default is ``'auto'``.
 
@@ -141,29 +147,24 @@ def prepare(
         a state with 64 or more qubits using the ``qswitch`` method.
 
     """
-    if method not in {"auto", "qiskit", "qswitch"}:
-        raise ValueError("method must be 'auto', 'qiskit', or 'qswitch'")
+    if method not in {"auto", "iten", "qiskit", "qswitch"}:
+        raise ValueError("method must be 'auto', 'iten', 'qiskit', or 'qswitch'")
 
     is_tracing = check_for_tracing_mode()
 
     if not is_tracing:
+        target_array = np.asarray(target_array)
         expected = 1 << qv.size
         if target_array.size != expected:
             raise ValueError(f"Statevector length must be {expected} for {qv.size} qubits, got {target_array.size}.")
-        target_array = np.asarray(target_array)
         norm = np.linalg.norm(target_array)
         if np.isclose(norm, 0.0):
             raise ValueError("The provided statevector has zero norm.")
         target_array = target_array / norm
 
-    if method == "auto":
-        try:
-            target_array = np.asarray(target_array)
-            method = "qiskit"
-        except TracerArrayConversionError:
-            method = "qswitch"
-
-    if method == "qiskit":
+    if method in {"auto", "iten"}:
+        prepare_iten(qv, target_array, reversed)
+    elif method == "qiskit":
         prepare_qiskit(qv, target_array, reversed)
     else:
         prepare_qswitch(qv, target_array, reversed)

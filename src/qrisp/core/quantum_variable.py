@@ -690,13 +690,19 @@ class QuantumVariable:
             Either a dictionary ``{value: amplitude}`` or a length
             :math:`2^{n}` complex statevector.
 
-        method : {"auto", "qiskit", "qswitch"}, optional
+        method : {"auto", "iten", "qiskit", "qswitch"}, optional
             Select the state-preparation backend.
             The possible options are:
 
             - ``"auto"`` (default):
-                Use the Qiskit-based initializer outside Jasp mode and fall back
-                to the internal ``qswitch`` initializer in Jasp mode.
+                Use the native ``"iten"`` initializer (ahead-of-time NumPy
+                synthesis for concrete arrays and branchless JAX synthesis
+                for traced arrays in Jasp mode).
+
+            - ``"iten"``:
+                Native Möttönen (real) / Iten et al. (complex) synthesis.
+                Works for both concrete and traced arrays with zero Qiskit
+                dependency.
 
             - ``"qiskit"``:
                 Force the Qiskit state-preparation circuit. Not available in
@@ -766,18 +772,26 @@ class QuantumVariable:
 
         """
         # Imports here to avoid circular dependencies
+        from jax.errors import TracerArrayConversionError
+
         from qrisp.alg_primitives.state_preparation import (
             prepare,
         )
 
         if isinstance(params, dict):
-            target_array = np.zeros(1 << self.size, dtype=np.complex128)
+            is_real = all(np.isreal(amp) for amp in params.values())
+            dtype = np.float64 if is_real else np.complex128
+            target_array = np.zeros(1 << self.size, dtype=dtype)
             for key, amp in params.items():
-                target_array[self.encoder(key)] = amp
+                target_array[self.encoder(key)] = np.real(amp) if is_real else amp
 
         else:
-            # Use JAX array to allow tracing; convert later if needed
-            target_array = jnp.asarray(params, dtype=jnp.complex128)
+            # Preserve concrete NumPy arrays (and real vs complex dtypes) for AOT synthesis,
+            # falling back to JAX arrays when tracing.
+            try:
+                target_array = np.asarray(params)
+            except TracerArrayConversionError:
+                target_array = jnp.asarray(params)
 
         prepare(self, target_array, False, method=method)
 

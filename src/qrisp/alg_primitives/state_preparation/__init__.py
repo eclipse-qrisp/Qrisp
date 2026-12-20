@@ -15,4 +15,7 @@
 # ********************************************************************************
 
 
+from qrisp.alg_primitives.state_preparation.iten_state_preparation import (
+    prepare_iten,
+)
 from qrisp.alg_primitives.state_preparation.prepare_func import *

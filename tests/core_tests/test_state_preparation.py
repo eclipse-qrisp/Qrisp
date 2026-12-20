@@ -119,7 +119,7 @@ class TestStatePreparationQSwitch:
 
         with pytest.raises(
             ValueError,
-            match="method must be 'auto', 'qiskit', or 'qswitch'",
+            match="method must be 'auto', 'iten', 'qiskit', or 'qswitch'",
         ):
             qv.init_state(array, method="unknown_method")
 
@@ -146,7 +146,7 @@ class TestStatePreparationQSwitch:
         "statevector_fn",
         [_gen_real_vector, _gen_sparse_vector, _gen_complex_vector],
     )
-    @pytest.mark.parametrize("method", ["qswitch", "qiskit"])
+    @pytest.mark.parametrize("method", ["iten", "qswitch", "qiskit"])
     def test_state_prep_parametric(self, n, statevector_fn, method):
         """Test state preparation for various number of qubits, statevectors, and methods."""
         qv = QuantumVariable(n)
