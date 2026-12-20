@@ -293,11 +293,6 @@ def _make_ucr_kernel(gate_fn: Any) -> Any:
 _UCR_KERNELS: dict[Any, Any] = {ry: _make_ucr_kernel(ry), rz: _make_ucr_kernel(rz)}
 
 
-def _apply_u3_row(u3_params: Any, idx: Any, target: Qubit) -> None:
-    """Apply ``u3`` from row ``idx`` of ``u3_params`` to ``target``."""
-    u3(u3_params[idx, 0], u3_params[idx, 1], u3_params[idx, 2], target)
-
-
 # https://arxiv.org/pdf/quant-ph/0410066
 @custom_control
 def _ucg_kernel(
@@ -313,9 +308,9 @@ def _ucg_kernel(
 
     if ctrl is None:
         for t in jrange(m - 1):
-            _apply_u3_row(u3_params, t, target)
+            u3(u3_params[t, 0], u3_params[t, 1], u3_params[t, 2], target)
             cx(qv[ctrl_indices[t]], target)
-        _apply_u3_row(u3_params, m - 1, target)
+        u3(u3_params[m - 1, 0], u3_params[m - 1, 1], u3_params[m - 1, 2], target)
         return
 
     # Controlled path: leave all even-parity CNOTs uncontrolled (they cancel to I when ctrl=0)
@@ -323,22 +318,22 @@ def _ucg_kernel(
     mid_pos = m // 2 - 1
     for t in jrange(mid_pos):
         with control(ctrl):
-            _apply_u3_row(u3_params, t, target)
+            u3(u3_params[t, 0], u3_params[t, 1], u3_params[t, 2], target)
         cx(qv[ctrl_indices[t]], target)
 
     with control(ctrl):
-        _apply_u3_row(u3_params, mid_pos, target)
+        u3(u3_params[mid_pos, 0], u3_params[mid_pos, 1], u3_params[mid_pos, 2], target)
     mcx([ctrl, qv[ctrl_indices[mid_pos]]], target)
 
     rem = (m - 2) - mid_pos
     for offset in jrange(rem):
         t = mid_pos + 1 + offset  # pyright: ignore[reportOperatorIssue]
         with control(ctrl):
-            _apply_u3_row(u3_params, t, target)
+            u3(u3_params[t, 0], u3_params[t, 1], u3_params[t, 2], target)
         cx(qv[ctrl_indices[t]], target)
 
     with control(ctrl):
-        _apply_u3_row(u3_params, m - 1, target)
+        u3(u3_params[m - 1, 0], u3_params[m - 1, 1], u3_params[m - 1, 2], target)
 
 
 def apply_ucr(
