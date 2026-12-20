@@ -201,6 +201,21 @@ def test_matrices_default_to_num_qubits():
     assert op.to_array(1).shape == (2, 2)
 
 
+@pytest.mark.parametrize("coeff", [0, 2, 2 + 3j])
+def test_zero_qubit_matrices(coeff):
+    """An identity-only operator has a 1x1 matrix, also when the size 0 is given explicitly."""
+    op = QubitOperator({QubitTerm(): coeff}) if coeff else QubitOperator()
+    assert np.allclose(op.to_array(), [[coeff]])
+    assert np.allclose(op.to_array(factor_amount=0), [[coeff]])
+
+
+def test_minimal_qubit_amount_keeps_the_old_matrix_size():
+    """factor_amount=find_minimal_qubit_amount() is the documented way to keep the old size."""
+    for op in [X(1) * X(1), Z(0) * I(2)]:
+        old_size = 2 ** op.find_minimal_qubit_amount()
+        assert op.to_array(factor_amount=op.find_minimal_qubit_amount()).shape == (old_size, old_size)
+
+
 def test_matrix_constructors_count_the_identity_qubits():
     """A matrix that is the identity on its last qubit still round-trips."""
     matrix = np.kron(np.array([[0, 1], [1, 0]]), np.eye(2))

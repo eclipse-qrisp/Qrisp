@@ -836,18 +836,13 @@ class QubitOperator(Hamiltonian):
 
         if factor_amount is None:
             factor_amount = self.num_qubits
-            if not factor_amount:
-                res = 1
-                M = sp_sparse.csr_matrix((1, 1))
-                for coeff in coeffs:
-                    res *= coeff
-                if coeffs:
-                    M[0, 0] = res
-                return M
         elif participating_indices and factor_amount < max(participating_indices) + 1:
             raise ValueError("Tried to construct matrix with insufficient factor_amount")
 
-        assert factor_amount is not None  # every branch above either sets it or returns
+        if factor_amount == 0:
+            # Without qubits, the only possible term is the identity.
+            return sp_sparse.csr_matrix([[sum(coeffs)]], dtype=complex)
+
         keys = list(range(factor_amount))
 
         M = sp_sparse.csr_matrix((2**factor_amount, 2**factor_amount))
