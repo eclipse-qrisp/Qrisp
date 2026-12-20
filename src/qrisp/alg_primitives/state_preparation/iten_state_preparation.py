@@ -83,18 +83,19 @@ def _prepare_real(
     vec: Any,
     qmap: list[int],
 ) -> None:
-    r"""Mode-agnostic Möttönen ``UCR_y`` synthesis (at most ``2**n - 2`` CNOTs).
+    r"""Synthesize a real statevector using Möttönen uniformly controlled ``ry`` rotations.
 
-    Algorithm
-    ---------
-    1. **Bottom-up pass (LSB -> MSB):** Repeatedly pair adjacent entries
-       ``(a, b)``, recording ``theta = 2 * atan2(b, a)`` and replacing the vector
-       with pair norms ``hypot(a, b)``. The leaf layer preserves all signs of
-       ``vec`` directly (no ``rz`` or ``gphase`` needed); upper layers only see
-       non-negative norms.
-    2. **Top-down emission (MSB -> LSB):** Emit each qubit conditioned on all
-       higher qubits via ``apply_ucr(..., ry)`` (with concrete redundant-control
-       elimination when ``vec`` is a NumPy array).
+    Works in two passes (at most ``2**n - 2`` CNOTs):
+
+    1. **Compute angles bottom-up:** Repeatedly pair adjacent amplitudes
+       ``(a, b)``. Each pair defines an ``ry`` rotation angle
+       ``2 * atan2(b, a)`` that splits their combined weight ``hypot(a, b)``
+       into ``a`` and ``b``. Replace the vector with the pair norms and repeat
+       until one scalar remains. Signs are captured at the bottom layer, so
+       higher layers only see non-negative norms.
+    2. **Emit gates top-down:** Starting from the most-significant qubit, apply
+       each layer's angles conditioned on all previously prepared qubits. For
+       concrete NumPy inputs, unused or constant controls are dropped first.
     """
     is_np = isinstance(vec, np.ndarray)
     xp = np if is_np else jnp
@@ -128,22 +129,21 @@ def _prepare_complex_mottonen(
     vec: Any,
     qmap: list[int],
 ) -> None:
-    r"""Flat Möttönen ``UCR_y`` + ``UCR_z`` synthesis for traced complex JAX inputs.
+    r"""Synthesize a traced complex statevector via flat Möttönen (``ry`` then ``rz``).
 
-    Avoids the ``O(2^n)`` Jaspr unrolling of recursive ``UCGate`` demultiplexing:
-    Jaspr size is ``O(n^2)``, uncontrolled CNOTs are ``2 * (2**n - 2)``, and
-    controlled execution uses 0 T-gates.
+    Used for traced JAX inputs so the Jaspr size stays ``O(n^2)`` (avoiding the
+    ``O(2^n)`` unrolling of recursive ``UCGate`` decomposition) and controlled
+    execution uses 0 T-gates.
 
-    Algorithm
-    ---------
-    1. **Magnitude pass:** Prepare :math:`\sum_x |c_x|\ket{x}` via
-       :func:`_prepare_real` (``UCR_y`` tree).
-    2. **Phase tree (bottom-up, LSB -> MSB):** Extract ``phases = angle(vec)``
-       (zeroed at negligible amplitudes). Repeatedly pair adjacent phases
-       ``(p0, p1)``, storing ``delta = p1 - p0`` for ``UCR_z`` and propagating
-       ``0.5 * (p0 + p1)`` upward.
-    3. **Phase emission (MSB -> LSB):** Emit each qubit's ``UCR_z`` via
-       ``apply_ucr(..., rz)``, and apply the final scalar mean phase as ``gphase``.
+    Works in two stages (``2 * (2**n - 2)`` CNOTs):
+
+    1. **Magnitudes:** Prepare the non-negative amplitudes ``|vec|`` using
+       :func:`_prepare_real`.
+    2. **Phases:** Extract each entry's phase (zeroed where ``|vec| <= EPS``)
+       and build a bottom-up binary tree: each adjacent pair ``(p0, p1)`` gives
+       an ``rz`` angle ``p1 - p0`` and passes its average ``(p0 + p1) / 2`` up
+       the tree. Emit the ``rz`` layers top-down, then apply the final scalar
+       average as the global phase.
     """
     n = len(qmap)
     state = jnp.asarray(vec, dtype=jnp.complex128)
@@ -217,20 +217,21 @@ def _prepare_complex(
     vec: NDArray[np.complex128],
     qmap: list[int],
 ) -> None:
-    r"""Concrete AOT Iten et al. (2016) ``UCGate`` up-to-diagonal synthesis (``<= 2**n - n - 1`` CNOTs).
+    r"""Synthesize a concrete complex statevector via Iten et al. (2016) (``<= 2**n - n - 1`` CNOTs).
 
-    Algorithm
-    ---------
-    1. **Bottom-up decomposition (LSB -> MSB):** For each qubit ``j = 0 .. n - 1``,
-       pair adjacent amplitudes ``(a, b)`` into phase-canonicalized 2x2 unitaries
-       ``U`` (pulling each pair's common phase into ``parent_amp``), drop
-       redundant controls, and decompose ``U = C_j @ diag`` via ``decompose_ucg``
-       using ``2**k - 1`` CNOTs. Because ``C_j @ diag`` acts on
-       ``parent_amp (x) |0>_j``, ``diag`` folds into ``parent_amp`` for the next
-       layer (0 extra gates). After ``j = n - 1``, ``state`` is a single
-       unit-modulus scalar whose angle gives the remaining global phase.
-    2. **Top-down emission (MSB -> LSB):** Replay the saved ``C_j`` layers in
-       reverse order via ``apply_ucg``, then emit the accumulated global phase.
+    Instead of preparing magnitudes and phases in two separate passes, each
+    layer prepares both at once using a single uniformly controlled 2x2 gate:
+
+    1. **Decompose bottom-up:** For each qubit from LSB to MSB, group adjacent
+       amplitude pairs ``(a, b)`` into 2x2 unitaries that map ``|0>`` to the
+       normalized pair, moving each pair's common phase into the parent vector.
+       Drop any redundant controls, then decompose the layer into a CNOT ladder
+       *up to a trailing diagonal*. Because the target qubit starts in ``|0>``,
+       that diagonal simply multiplies the parent amplitudes for the next layer
+       at zero gate cost. After the last qubit, the remaining scalar's angle
+       gives the leftover global phase.
+    2. **Emit gates top-down:** Apply the saved layers in reverse order (MSB to
+       LSB), followed by the accumulated global phase.
     """
     n = len(qmap)
     state = np.asarray(vec, dtype=np.complex128)
