@@ -1040,7 +1040,11 @@ class QubitOperator(Hamiltonian):
         if len(hamiltonian.terms_dict) == 0:
             return 0
 
-        M = self.hermitize().to_sparse_matrix()
+        # Qubits the terms don't act on only repeat each eigenvalue, so they are
+        # left out. eigsh treats the complex matrix like eigs, which needs at
+        # least 4x4, so pad to two qubits.
+        hermitian = self.hermitize()
+        M = hermitian.to_sparse_matrix(factor_amount=max(2, hermitian.find_minimal_qubit_amount()))
         # Compute the smallest eigenvalue
         eigenvalues, _ = eigsh(M, k=1, which="SA")  # 'SA' stands for smallest algebraic
         E = eigenvalues[0]

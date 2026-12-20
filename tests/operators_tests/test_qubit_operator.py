@@ -18,7 +18,9 @@
 
 import numpy as np
 import pytest
+from scipy.sparse.linalg import eigsh
 
+import qrisp.operators.qubit.qubit_operator as qubit_operator_module
 from qrisp import QuantumVariable
 from qrisp.operators.qubit import P0, P1, A, C, I, QubitOperator, X, Y, Z
 from qrisp.operators.qubit.qubit_term import QubitTerm
@@ -225,3 +227,28 @@ def test_matrix_constructors_count_the_identity_qubits():
     assert np.allclose(op.to_array(), matrix)
 
     assert QubitOperator.from_matrix(np.zeros((4, 4))).num_qubits == 2
+
+
+def test_ground_state_energy_leaves_out_spectator_qubits(monkeypatch):
+    """Qubits the terms don't act on don't change the spectrum, so the eigensolver never sees them."""
+    shapes = []
+
+    def recording_eigsh(M, *args, **kwargs):
+        shapes.append(M.shape)
+        return eigsh(M, *args, **kwargs)
+
+    monkeypatch.setattr(qubit_operator_module, "eigsh", recording_eigsh)
+    H = Z(0) + 0.5 * X(1)
+    for op in [H, H * I(9), H + Z(9) - Z(9)]:
+        assert np.isclose(op.ground_state_energy(), -1.5)
+    assert shapes == [(4, 4)] * 3
+
+
+@pytest.mark.parametrize(
+    ("op", "energy"),
+    [(Z(0), -1), (X(0) * X(0), 1), (2 * I(3), 2)],
+    ids=["one qubit", "cancelled", "identity"],
+)
+def test_ground_state_energy_below_two_qubits(op, energy):
+    """eigsh needs a 4x4 matrix, so smaller operators are padded to two qubits."""
+    assert np.isclose(op.ground_state_energy(), energy)
