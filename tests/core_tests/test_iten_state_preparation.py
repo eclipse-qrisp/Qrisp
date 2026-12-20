@@ -125,8 +125,8 @@ def test_fwht_matches_hadamard(k: int) -> None:
     """Verify NumPy and JAX 1-D FWHT match explicit Hadamard multiplication."""
     x = np.random.default_rng(k).normal(size=1 << k)
     expected = hadamard(1 << k, dtype=float) @ x
-    np.testing.assert_allclose(fwht(x, np), expected, atol=1e-12)
-    np.testing.assert_allclose(np.asarray(fwht(jnp.asarray(x), jnp)), expected, atol=1e-12)
+    np.testing.assert_allclose(fwht(x), expected, atol=1e-12)
+    np.testing.assert_allclose(np.asarray(fwht(jnp.asarray(x))), expected, atol=1e-12)
 
 
 def test_u2_to_u3_roundtrip() -> None:

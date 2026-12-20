@@ -71,8 +71,9 @@ _H_MAT: NDArray[np.complex128] = np.array([[1.0, 1.0], [1.0, -1.0]], dtype=np.co
 # ---------------------------------------------------------------------------
 
 
-def fwht(values: Any, xp: Any) -> Any:
-    """Compute the unnormalized 1-D Fast Walsh-Hadamard Transform using ``xp``."""
+def fwht(values: Any) -> Any:
+    """Compute the unnormalized 1-D Fast Walsh-Hadamard Transform (NumPy or JAX)."""
+    xp = np if isinstance(values, np.ndarray) else jnp
     x = xp.asarray(values, dtype=xp.float64)
     n = int(x.shape[0])
     h = 1
@@ -358,7 +359,7 @@ def apply_ucr(
         return
 
     m = 1 << k
-    walsh = fwht(angles, np if is_np else jnp) / float(m)
+    walsh = fwht(angles) / float(m)
 
     gray = np.arange(m, dtype=np.int64)
     gray ^= gray >> 1
@@ -379,13 +380,14 @@ def apply_ucg(
     """Apply a concrete decomposed ``UCGate`` up-to-diagonal onto ``qv[target_idx]``."""
     k = len(ctrl_qubit_indices)
     if k == 0:
-        th, ph, lm = float(u3_params[0, 0]), float(u3_params[0, 1]), float(u3_params[0, 2])
-        if abs(th) <= EPS and abs(((ph + lm + np.pi) % (2.0 * np.pi)) - np.pi) <= EPS:
+        # Target is still in |0> when a 0-control layer runs, so lambda has no effect.
+        th, ph = float(u3_params[0, 0]), float(u3_params[0, 1])
+        if abs(th) <= EPS:
             return
-        if abs(ph) <= EPS and abs(lm) <= EPS:
+        if abs(ph) <= EPS:
             ry(th, qv[target_idx])
         else:
-            u3(th, ph, lm, qv[target_idx])
+            u3(th, ph, 0.0, qv[target_idx])
         return
 
     ctrl_map = np.asarray(ctrl_qubit_indices, dtype=np.int32)
