@@ -771,27 +771,17 @@ class QuantumVariable:
         using ``qf.qs.statevector("function")`` as above.
 
         """
-        # Imports here to avoid circular dependencies
-        from jax.errors import TracerArrayConversionError
-
+        # Import here to avoid circular dependencies
         from qrisp.alg_primitives.state_preparation import (
             prepare,
         )
 
         if isinstance(params, dict):
-            is_real = all(np.isreal(amp) for amp in params.values())
-            dtype = np.float64 if is_real else np.complex128
-            target_array = np.zeros(1 << self.size, dtype=dtype)
+            target_array = np.zeros(1 << self.size, dtype=np.complex128)
             for key, amp in params.items():
-                target_array[self.encoder(key)] = np.real(amp) if is_real else amp
-
+                target_array[self.encoder(key)] = amp
         else:
-            # Preserve concrete NumPy arrays (and real vs complex dtypes) for AOT synthesis,
-            # falling back to JAX arrays when tracing.
-            try:
-                target_array = np.asarray(params)
-            except TracerArrayConversionError:
-                target_array = jnp.asarray(params)
+            target_array = params
 
         prepare(self, target_array, False, method=method)
 

@@ -18,9 +18,11 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+import jax.numpy as jnp
 import numpy as np
+from jax.errors import TracerArrayConversionError
 
 from qrisp.alg_primitives.state_preparation.iten_state_preparation import (
     prepare_iten,
@@ -31,11 +33,42 @@ from qrisp.alg_primitives.state_preparation.qiskit_state_preparation import (
 from qrisp.alg_primitives.state_preparation.qswitch_state_preparation import (
     prepare_qswitch,
 )
-from qrisp.jasp.tracing_logic import check_for_tracing_mode
+from qrisp.alg_primitives.state_preparation.ucg_synthesis import EPS
+from qrisp.jasp import check_for_tracing_mode
 
 if TYPE_CHECKING:
     from qrisp.core import QuantumVariable
     from qrisp.typing import NDArrayLike
+
+
+def _coerce_and_validate_state(
+    qv: QuantumVariable,
+    target_array: NDArrayLike,
+) -> Any:
+    """Coerce ``target_array`` to a normalized 1-D NumPy (concrete) or JAX (traced) vector."""
+    try:
+        arr = np.asarray(target_array).reshape(-1)
+    except TracerArrayConversionError:
+        arr_jax = jnp.asarray(target_array).reshape(-1)
+        length = int(arr_jax.shape[0])
+        if length == 0 or (length & (length - 1)) != 0:
+            raise ValueError(f"Statevector length must be a power of two, got {length}.") from None
+        norm = jnp.linalg.norm(arr_jax)
+        return arr_jax / jnp.where(norm > EPS, norm, 1.0)
+
+    length = int(arr.size)
+    if not check_for_tracing_mode():
+        expected = 1 << qv.size
+        if length != expected:
+            raise ValueError(f"Statevector length must be {expected} for {qv.size} qubits, got {length}.")
+    elif length == 0 or (length & (length - 1)) != 0:
+        raise ValueError(f"Statevector length must be a power of two, got {length}.")
+    if not np.all(np.isfinite(arr)):
+        raise ValueError("The provided statevector contains non-finite entries.")
+    norm = float(np.linalg.norm(arr))
+    if np.isclose(norm, 0.0):
+        raise ValueError("The provided statevector has zero norm.")
+    return arr / norm
 
 
 def prepare(
@@ -150,17 +183,7 @@ def prepare(
     if method not in {"auto", "iten", "qiskit", "qswitch"}:
         raise ValueError("method must be 'auto', 'iten', 'qiskit', or 'qswitch'")
 
-    is_tracing = check_for_tracing_mode()
-
-    if not is_tracing:
-        target_array = np.asarray(target_array)
-        expected = 1 << qv.size
-        if target_array.size != expected:
-            raise ValueError(f"Statevector length must be {expected} for {qv.size} qubits, got {target_array.size}.")
-        norm = np.linalg.norm(target_array)
-        if np.isclose(norm, 0.0):
-            raise ValueError("The provided statevector has zero norm.")
-        target_array = target_array / norm
+    target_array = _coerce_and_validate_state(qv, target_array)
 
     if method in {"auto", "iten"}:
         prepare_iten(qv, target_array, reversed)

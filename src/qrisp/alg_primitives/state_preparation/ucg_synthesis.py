@@ -14,38 +14,36 @@
 # * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
 # ********************************************************************************
 
-r"""Mode-agnostic multiplexed single-qubit gate synthesis (``UCR_y`` and ``UCGate``).
+r"""Multiplexed single-qubit gate synthesis (``UCR`` and ``UCGate``).
 
 Definitions
 -----------
 - **UCR (Uniformly Controlled Rotation)** — applies a single-qubit rotation around
-  a fixed axis (here $R_y$) to a target qubit with a distinct angle $\theta_j$ for
-  each basis state $\ket{j}$ of $k$ control qubits:
+  a fixed axis (``ry`` or ``rz``) to a target qubit with a distinct angle
+  :math:`\theta_j` for each basis state :math:`\ket{j}` of :math:`k` control
+  qubits:
 
   .. math::
 
-      \mathrm{UCR}_y(\theta_0, \dots, \theta_{2^k - 1})
-      = \sum_{j=0}^{2^k - 1} \ket{j}\bra{j} \otimes R_y(\theta_j).
+      \mathrm{UCR}_a(\theta_0, \dots, \theta_{2^k - 1})
+      = \sum_{j=0}^{2^k - 1} \ket{j}\bra{j} \otimes R_a(\theta_j).
 
-  Decomposed via a Walsh-Hadamard transform and Gray-code CNOT ladder ($2^k$ CNOTs).
+  Decomposed via a Walsh-Hadamard transform and Gray-code CNOT ladder
+  (:math:`2^k` CNOTs). Supports both concrete NumPy (``xp = np``) and traced
+  JAX (``xp = jnp``) inputs.
 
 - **UCG (Uniformly Controlled Gate / quantum multiplexor)** — generalizes UCR so
-  each control state $\ket{j}$ applies an arbitrary single-qubit unitary
-  $U_j \in U(2)$:
+  each control state :math:`\ket{j}` applies an arbitrary single-qubit unitary
+  :math:`U_j \in U(2)`:
 
   .. math::
 
       \mathrm{UCG}(U_0, \dots, U_{2^k - 1})
       = \sum_{j=0}^{2^k - 1} \ket{j}\bra{j} \otimes U_j.
 
-  Decomposed up to a trailing diagonal gate using $2^k - 1$ CNOTs and $2^k$
-  single-qubit gates (Bergholm et al., 2005; Iten et al., 2016).
-
-Implementation
---------------
-Uses a single array-API implementation (``xp = np`` for concrete AOT inputs,
-``xp = jnp`` for traced JAX inputs) and two mode-agnostic ``@custom_control``
-kernels that work identically in static and Jasp modes via ``jrange``.
+  Decomposed ahead-of-time in NumPy up to a trailing diagonal gate using
+  :math:`2^k - 1` CNOTs and :math:`2^k` single-qubit gates (Bergholm et al.,
+  2005; Iten et al., 2016).
 """
 
 from __future__ import annotations
@@ -64,13 +62,12 @@ if TYPE_CHECKING:
     from qrisp.circuit import Qubit
     from qrisp.core import QuantumVariable
 
-_EPS: float = 1e-12
-_SINGLE_PAIR_GATES: int = 2
+EPS: float = 1e-12
 _H_MAT: NDArray[np.complex128] = np.array([[1.0, 1.0], [1.0, -1.0]], dtype=np.complex128) / np.sqrt(2.0)
 
 
 # ---------------------------------------------------------------------------
-# Array-API-agnostic classical helpers (xp = np or jnp)
+# Classical helpers
 # ---------------------------------------------------------------------------
 
 
@@ -95,33 +92,25 @@ def ruler_control_bits(k: int) -> NDArray[np.int32]:
     return np.array([int(v).bit_length() - 1 for v in lsb], dtype=np.int32)
 
 
-def u2_to_u3(U: Any, xp: Any) -> tuple[Any, Any, Any]:
-    r"""Convert a batch of 2x2 unitaries to ``(u3_params, total_gphase, gphases)``.
+def u2_to_u3(U: NDArray[np.complex128]) -> tuple[NDArray[np.float64], float]:
+    r"""Convert a batch of 2x2 unitaries to ``(u3_params, total_gphase)``.
 
-    Satisfies ``U == exp(i * gphases) * U3(theta, phi, lam)`` elementwise, with
-    ``u3_params`` of shape ``(..., 3)`` containing ``(theta, phi, lam)``.
+    Satisfies ``U[j] == exp(i * gphase[j]) * U3(theta, phi, lam)`` elementwise,
+    with ``u3_params`` of shape ``(..., 3)`` containing ``(theta, phi, lam)``.
     """
     u00, u01, u10, u11 = U[..., 0, 0], U[..., 0, 1], U[..., 1, 0], U[..., 1, 1]
-    c = xp.abs(u00)
-    s = xp.abs(u10)
-    theta = 2.0 * xp.arctan2(s, c)
+    c = np.abs(u00)
+    s = np.abs(u10)
+    theta = 2.0 * np.arctan2(s, c)
 
-    has_c = c > _EPS
-    has_s = s > _EPS
+    has_c = c > EPS
+    has_s = s > EPS
 
-    safe_u00 = xp.where(has_c, u00, 1.0 + 0.0j)
-    safe_u11 = xp.where(has_c, u11, 1.0 + 0.0j)
-    safe_u10 = xp.where(has_s, u10, 1.0 + 0.0j)
-    safe_neg_u01 = xp.where(has_s, -u01, 1.0 + 0.0j)
-
-    gphases = xp.where(has_c, xp.angle(safe_u00), 0.0)
-    phi_plus_lam = xp.where(has_c, xp.angle(safe_u11) - gphases, 0.0)
-    phi_from_u10 = xp.angle(safe_u10) - gphases
-    lam_from_u01 = xp.angle(safe_neg_u01) - gphases
-
-    phi = xp.where(has_s, phi_from_u10, phi_plus_lam)
-    lam = xp.where(has_s, lam_from_u01, 0.0)
-    return xp.stack([theta, phi, lam], axis=-1), xp.sum(gphases), gphases
+    gphases = np.where(has_c, np.angle(u00), 0.0)
+    phi_plus_lam = np.where(has_c, np.angle(u11) - gphases, 0.0)
+    phi = np.where(has_s, np.angle(u10) - gphases, phi_plus_lam)
+    lam = np.where(has_s, np.angle(-u01) - gphases, 0.0)
+    return np.stack([theta, phi, lam], axis=-1), float(np.sum(gphases))
 
 
 # ---------------------------------------------------------------------------
@@ -158,19 +147,20 @@ def reduce_controls_np(
     trailing = table.shape[1:]
 
     # 1. Fill don't-care (zero-amplitude) slots from valid binary-tree siblings.
-    if np.any(valid) and not np.all(valid):
+    if not np.all(valid):
         m = table.shape[0]
         step = 1
         while step < m and not np.all(valid):
             table_view = table.reshape(-1, 2, step, *trailing)
             valid_view = valid.reshape(-1, 2, step)
-            fill_0 = (~valid_view[:, 0, :]) & valid_view[:, 1, :]
-            fill_1 = (~valid_view[:, 1, :]) & valid_view[:, 0, :]
-            mask_shape = (slice(None), slice(None)) + (None,) * len(trailing)
-            table_view[:, 0, ...] = np.where(fill_0[mask_shape], table_view[:, 1, ...], table_view[:, 0, ...])
-            table_view[:, 1, ...] = np.where(fill_1[mask_shape], table_view[:, 0, ...], table_view[:, 1, ...])
-            valid_view[:, 0, :] |= fill_0
-            valid_view[:, 1, :] |= fill_1
+            t0, t1 = table_view[:, 0, ...], table_view[:, 1, ...]
+            v0, v1 = valid_view[:, 0, :], valid_view[:, 1, :]
+            fill_0 = (~v0) & v1
+            fill_1 = (~v1) & v0
+            t0[fill_0] = t1[fill_0]
+            t1[fill_1] = t0[fill_1]
+            v0 |= fill_0
+            v1 |= fill_1
             step *= 2
 
     # 2. Drop any control bit along which the two halves are identical.
@@ -178,7 +168,7 @@ def reduce_controls_np(
     for b in range(len(kept_ctrls) - 1, -1, -1):
         stride = 1 << b
         view = table.reshape(-1, 2, stride, *trailing)
-        if np.allclose(view[:, 0, ...], view[:, 1, ...], atol=_EPS, rtol=0.0):
+        if np.allclose(view[:, 0, ...], view[:, 1, ...], atol=EPS, rtol=0.0):
             table = view[:, 0, ...].reshape(-1, *trailing)
             kept_ctrls.pop(b)
 
@@ -190,78 +180,69 @@ def reduce_controls_np(
 # ---------------------------------------------------------------------------
 
 
-def _demux_pair_cz(U0: Any, U1: Any, xp: Any) -> tuple[Any, Any, Any]:
-    r"""Decompose ``diag(U0, U1) = (I x A) @ CZ @ (I x B) @ diag(I, D1)`` using ``xp``."""
-    M = xp.conj(xp.swapaxes(U0, -1, -2)) @ U1
+def _demux_pair_cz(
+    U0: NDArray[np.complex128],
+    U1: NDArray[np.complex128],
+) -> tuple[NDArray[np.complex128], NDArray[np.complex128], NDArray[np.complex128]]:
+    r"""Decompose ``diag(U0, U1) = (I x A) @ CZ @ (I x B) @ diag(I, D1)`` in NumPy."""
+    M = np.conj(np.swapaxes(U0, -1, -2)) @ U1
     m00, m01, m10, m11 = M[..., 0, 0], M[..., 0, 1], M[..., 1, 0], M[..., 1, 1]
 
     detM = m00 * m11 - m01 * m10
-    r = xp.abs(m00)
-    has_r = r > _EPS
-    safe_m00 = xp.where(has_r, m00, 1.0 + 0.0j)
-    alpha = xp.where(has_r, xp.angle(safe_m00), 0.0)
-    beta = xp.angle(detM) - alpha
+    r = np.abs(m00)
+    alpha = np.where(r > EPS, np.angle(m00), 0.0)
+    beta = np.angle(detM) - alpha
 
-    d10 = xp.exp(1j * alpha)
-    d11 = -xp.exp(1j * beta)
+    d10 = np.exp(1j * alpha)
+    d11 = -np.exp(1j * beta)
 
-    mp10 = m10 * xp.conj(d10)
-    s = xp.abs(mp10)
-    has_s = s > _EPS
-    safe_mp10 = xp.where(has_s, mp10, 1.0 + 0.0j)
-    theta = xp.arctan2(s, r)
-    chi = xp.where(has_s, xp.angle(safe_mp10), 0.0)
+    mp10 = m10 * np.conj(d10)
+    s = np.abs(mp10)
+    theta = np.arctan2(s, r)
+    chi = np.where(s > EPS, np.angle(mp10), 0.0)
 
-    c, sn = xp.cos(0.5 * theta), xp.sin(0.5 * theta)
-    ep, em = xp.exp(0.5j * chi), xp.exp(-0.5j * chi)
+    c, sn = np.cos(0.5 * theta), np.sin(0.5 * theta)
+    ep, em = np.exp(0.5j * chi), np.exp(-0.5j * chi)
 
-    row0 = xp.stack([c * ep, sn * em], axis=-1)
-    row1 = xp.stack([-sn * ep, c * em], axis=-1)
-    B = xp.stack([row0, row1], axis=-2)
+    row0 = np.stack([c * ep, sn * em], axis=-1)
+    row1 = np.stack([-sn * ep, c * em], axis=-1)
+    B = np.stack([row0, row1], axis=-2)
 
-    A = U0 @ xp.conj(xp.swapaxes(B, -1, -2))
-    D1 = xp.stack([d10, d11], axis=-1)
+    A = U0 @ np.conj(np.swapaxes(B, -1, -2))
+    D1 = np.stack([d10, d11], axis=-1)
     return A, B, D1
 
 
-def _dec_ucg_cz_rec(U: Any, xp: Any) -> tuple[Any, Any]:
+def _dec_ucg_cz_rec(U: NDArray[np.complex128]) -> tuple[NDArray[np.complex128], NDArray[np.complex128]]:
     """Recursively decompose ``U`` (shape ``(2**k, 2, 2)``) into CZ-interleaved gates + diagonal."""
     m = int(U.shape[0])
     if m == 1:
-        return U, xp.ones((1, 2), dtype=xp.complex128)
+        return U, np.ones((1, 2), dtype=np.complex128)
 
     # Decompose the top control bit into A, CZ, B, and a trailing diagonal D_k.
     half = m // 2
-    A, B, D1 = _demux_pair_cz(U[:half], U[half:], xp)
-    D_k = xp.concatenate([xp.ones((half, 2), dtype=xp.complex128), D1], axis=0)
+    A, B, D1 = _demux_pair_cz(U[:half], U[half:])
+    D_k = np.concatenate([np.ones((half, 2), dtype=np.complex128), D1], axis=0)
 
     # Recurse on A first; its diagonal D_A commutes past CZ and folds into B before recursing on B.
-    gates_A, D_A = _dec_ucg_cz_rec(A, xp)
+    gates_A, D_A = _dec_ucg_cz_rec(A)
     Bp = D_A[..., :, None] * B
-    gates_B, D_B = _dec_ucg_cz_rec(Bp, xp)
+    gates_B, D_B = _dec_ucg_cz_rec(Bp)
 
-    D_total = xp.concatenate([D_B, D_B], axis=0) * D_k
-    return xp.concatenate([gates_B, gates_A], axis=0), D_total
+    D_total = np.concatenate([D_B, D_B], axis=0) * D_k
+    return np.concatenate([gates_B, gates_A], axis=0), D_total
 
 
-def decompose_ucg(U: Any, xp: Any) -> tuple[Any, Any, Any]:
+def decompose_ucg(U: NDArray[np.complex128]) -> tuple[NDArray[np.float64], float, NDArray[np.complex128]]:
     """Decompose ``U`` (shape ``(2**k, 2, 2)``) into ``(u3_params, total_gphase, diag)``."""
-    gates_cz, diag = _dec_ucg_cz_rec(U, xp)
-    m = int(gates_cz.shape[0])
-    if m == 1:
-        gates_cx = gates_cz
-    else:
+    gates_cz, diag = _dec_ucg_cz_rec(U)
+    gates_cx = gates_cz.copy()
+    if gates_cx.shape[0] > 1:
         # Convert CZ entanglers to CNOTs by folding Hadamards into the adjacent 1-qubit gates.
-        H = xp.asarray(_H_MAT, dtype=xp.complex128)
-        first = H @ gates_cz[0:1]
-        last = gates_cz[m - 1 : m] @ H
-        if m == _SINGLE_PAIR_GATES:
-            gates_cx = xp.concatenate([first, last], axis=0)
-        else:
-            middle = H @ gates_cz[1 : m - 1] @ H
-            gates_cx = xp.concatenate([first, middle, last], axis=0)
+        gates_cx[:-1] = _H_MAT @ gates_cx[:-1]
+        gates_cx[1:] = gates_cx[1:] @ _H_MAT
 
-    u3_params, total_gphase, _ = u2_to_u3(gates_cx, xp)
+    u3_params, total_gphase = u2_to_u3(gates_cx)
     return u3_params, total_gphase, diag
 
 
@@ -310,17 +291,20 @@ def _make_ucr_kernel(gate_fn: Any) -> Any:
     return _ucr_kernel
 
 
-_ucry_kernel = _make_ucr_kernel(ry)
-_ucrz_kernel = _make_ucr_kernel(rz)
+_UCR_KERNELS: dict[Any, Any] = {ry: _make_ucr_kernel(ry), rz: _make_ucr_kernel(rz)}
+
+
+def _apply_u3_row(u3_params: Any, idx: Any, target: Qubit) -> None:
+    """Apply ``u3`` from row ``idx`` of ``u3_params`` to ``target``."""
+    u3(u3_params[idx, 0], u3_params[idx, 1], u3_params[idx, 2], target)
 
 
 # https://arxiv.org/pdf/quant-ph/0410066
 @custom_control
-def _ucg_kernel(  # noqa: PLR0913
+def _ucg_kernel(
     qv: QuantumVariable,
     u3_params: Any,
     ctrl_indices: Any,
-    mid_pos: int,
     target_idx: int,
     ctrl: Qubit | None = None,
 ) -> None:
@@ -330,47 +314,47 @@ def _ucg_kernel(  # noqa: PLR0913
 
     if ctrl is None:
         for t in jrange(m - 1):
-            u3(u3_params[t, 0], u3_params[t, 1], u3_params[t, 2], target)
+            _apply_u3_row(u3_params, t, target)
             cx(qv[ctrl_indices[t]], target)
-        u3(u3_params[m - 1, 0], u3_params[m - 1, 1], u3_params[m - 1, 2], target)
+        _apply_u3_row(u3_params, m - 1, target)
         return
 
     # Controlled path: leave all even-parity CNOTs uncontrolled (they cancel to I when ctrl=0)
     # and only control the 1-qubit gates plus the single odd-parity midpoint CNOT.
+    mid_pos = m // 2 - 1
     for t in jrange(mid_pos):
         with control(ctrl):
-            u3(u3_params[t, 0], u3_params[t, 1], u3_params[t, 2], target)
+            _apply_u3_row(u3_params, t, target)
         cx(qv[ctrl_indices[t]], target)
 
     with control(ctrl):
-        u3(u3_params[mid_pos, 0], u3_params[mid_pos, 1], u3_params[mid_pos, 2], target)
+        _apply_u3_row(u3_params, mid_pos, target)
     mcx([ctrl, qv[ctrl_indices[mid_pos]]], target)
 
     rem = (m - 2) - mid_pos
     for offset in jrange(rem):
         t = mid_pos + 1 + offset  # pyright: ignore[reportOperatorIssue]
         with control(ctrl):
-            u3(u3_params[t, 0], u3_params[t, 1], u3_params[t, 2], target)
+            _apply_u3_row(u3_params, t, target)
         cx(qv[ctrl_indices[t]], target)
 
     with control(ctrl):
-        u3(u3_params[m - 1, 0], u3_params[m - 1, 1], u3_params[m - 1, 2], target)
+        _apply_u3_row(u3_params, m - 1, target)
 
 
-def _apply_ucr(  # noqa: PLR0913
+def apply_ucr(  # noqa: PLR0913
     qv: QuantumVariable,
     angles: Any,
     ctrl_qubit_indices: list[int],
     target_idx: int,
     xp: Any,
-    gate_fn: Any,
-    kernel: Any,
+    gate_fn: Any = ry,
 ) -> None:
     """Apply a general uniformly controlled ``ry`` or ``rz`` rotation (``2**k`` CNOTs)."""
     k = len(ctrl_qubit_indices)
     if k == 0:
         angle = angles[0]
-        if xp is np and abs(float(angle)) <= _EPS:
+        if xp is np and abs(float(angle)) <= EPS:
             return
         gate_fn(float(angle) if xp is np else angle, qv[target_idx])
         return
@@ -385,51 +369,24 @@ def _apply_ucr(  # noqa: PLR0913
     bit_schedule = np.append(ruler_control_bits(k), np.int32(k - 1))
     ctrl_map = np.asarray(ctrl_qubit_indices, dtype=np.int32)
     ctrl_indices = jnp.asarray(ctrl_map[bit_schedule], dtype=jnp.int32)
-    kernel(qv, gray_angles, ctrl_indices, target_idx)
-
-
-def apply_ucry(
-    qv: QuantumVariable,
-    angles: Any,
-    ctrl_qubit_indices: list[int],
-    target_idx: int,
-    xp: Any,
-) -> None:
-    """Apply a general uniformly controlled ``ry`` rotation (``2**k`` CNOTs)."""
-    _apply_ucr(qv, angles, ctrl_qubit_indices, target_idx, xp, ry, _ucry_kernel)
-
-
-def apply_ucrz(
-    qv: QuantumVariable,
-    angles: Any,
-    ctrl_qubit_indices: list[int],
-    target_idx: int,
-    xp: Any,
-) -> None:
-    """Apply a general uniformly controlled ``rz`` rotation (``2**k`` CNOTs)."""
-    _apply_ucr(qv, angles, ctrl_qubit_indices, target_idx, xp, rz, _ucrz_kernel)
+    _UCR_KERNELS[gate_fn](qv, gray_angles, ctrl_indices, target_idx)
 
 
 def apply_ucg(
     qv: QuantumVariable,
-    u3_params: Any,
+    u3_params: NDArray[np.float64],
     ctrl_qubit_indices: list[int],
     target_idx: int,
-    xp: Any,
 ) -> None:
-    """Apply a decomposed ``UCGate`` up-to-diagonal onto ``qv[target_idx]``."""
+    """Apply a concrete decomposed ``UCGate`` up-to-diagonal onto ``qv[target_idx]``."""
     k = len(ctrl_qubit_indices)
     if k == 0:
-        th, ph, lm = u3_params[0, 0], u3_params[0, 1], u3_params[0, 2]
-        if xp is np:
-            if abs(float(th)) <= _EPS and abs(((float(ph) + float(lm) + np.pi) % (2.0 * np.pi)) - np.pi) <= _EPS:
-                return
-            u3(float(th), float(ph), float(lm), qv[target_idx])
-        else:
-            u3(th, ph, lm, qv[target_idx])
+        th, ph, lm = float(u3_params[0, 0]), float(u3_params[0, 1]), float(u3_params[0, 2])
+        if abs(th) <= EPS and abs(((ph + lm + np.pi) % (2.0 * np.pi)) - np.pi) <= EPS:
+            return
+        u3(th, ph, lm, qv[target_idx])
         return
 
     ctrl_map = np.asarray(ctrl_qubit_indices, dtype=np.int32)
     ctrl_indices = jnp.asarray(ctrl_map[ruler_control_bits(k)], dtype=jnp.int32)
-    mid_pos = (1 << (k - 1)) - 1
-    _ucg_kernel(qv, u3_params, ctrl_indices, mid_pos, target_idx)
+    _ucg_kernel(qv, u3_params, ctrl_indices, target_idx)

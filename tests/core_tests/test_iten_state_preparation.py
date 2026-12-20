@@ -25,8 +25,8 @@ import pytest
 from scipy.linalg import hadamard
 
 from qrisp import QuantumBool, QuantumFloat, QuantumVariable, control, h, invert, prepare
-from qrisp.alg_primitives.state_preparation import prepare_func, prepare_iten
-from qrisp.alg_primitives.state_preparation.ucg_synthesis import decompose_ucg, fwht, u2_to_u3
+from qrisp.alg_primitives.state_preparation import prepare_func
+from qrisp.alg_primitives.state_preparation.ucg_synthesis import fwht, u2_to_u3
 from qrisp.jasp import count_ops, make_jaspr, num_qubits, terminal_sampling
 from qrisp.misc.utility import EPSILON
 from qrisp.simulator.unitary_management import u3matrix
@@ -146,12 +146,10 @@ def test_u2_to_u3_roundtrip() -> None:
         q, _ = np.linalg.qr(rng.normal(size=(2, 2)) + 1j * rng.normal(size=(2, 2)))
         mats.append(q)
 
-    batch = np.stack(mats, axis=0)
-    for xp, inp in ((np, batch), (jnp, jnp.asarray(batch))):
-        u3_params, _, gphases = u2_to_u3(inp, xp)
-        for i, mat in enumerate(mats):
-            rec = u3matrix(float(u3_params[i, 0]), float(u3_params[i, 1]), float(u3_params[i, 2]), float(gphases[i]))
-            np.testing.assert_allclose(rec, mat, atol=1e-12)
+    for mat in mats:
+        u3_params, gp = u2_to_u3(mat[None, ...])
+        rec = u3matrix(float(u3_params[0, 0]), float(u3_params[0, 1]), float(u3_params[0, 2]), gp)
+        np.testing.assert_allclose(rec, mat, atol=1e-12)
 
 
 # ---------------------------------------------------------------------------
@@ -271,7 +269,7 @@ def test_static_control_and_invert() -> None:
 def test_validation_errors(bad_vec: np.ndarray, match: str) -> None:
     """Verify descriptive ValueErrors are raised on malformed inputs."""
     with pytest.raises(ValueError, match=match):
-        prepare_iten(QuantumVariable(2), bad_vec)
+        prepare(QuantumVariable(2), bad_vec, method="iten")
 
 
 def test_auto_does_not_call_qiskit(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -397,15 +395,3 @@ def test_jasp_traced_basis_states_zero_norm_branches(n: int, dtype) -> None:
 
     for idx in range(1 << n):
         assert list(main(idx).keys()) == [float(idx)]
-
-
-def test_decompose_ucg_is_differentiable() -> None:
-    """Verify jax.grad through decompose_ucg produces finite gradients."""
-
-    def loss_fn(params: jax.Array) -> jax.Array:
-        c, s = jnp.cos(params), jnp.sin(params)
-        U = jnp.stack([jnp.stack([c, -s], axis=-1), jnp.stack([s, c], axis=-1)], axis=-2).astype(jnp.complex128)
-        u3_params, gp, _ = decompose_ucg(U, jnp)
-        return jnp.sum(jnp.sin(u3_params[:, 0]) + jnp.cos(u3_params[:, 1]) + jnp.cos(u3_params[:, 2])) + jnp.cos(gp)
-
-    assert jnp.all(jnp.isfinite(jax.grad(loss_fn)(jnp.array([0.2, 0.7, 1.1, 0.4]))))
