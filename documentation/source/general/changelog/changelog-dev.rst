@@ -117,7 +117,9 @@ Improvements
   `Issue #1116 <https://github.com/eclipse-qrisp/Qrisp/issues/1116>`_. It
   requires no ancilla qubits, produces smaller circuits—especially for sparse,
   product, and controlled state preparations—and supports both static arrays
-  and dynamic JAX arrays in Jasp mode. The previous ``"qiskit"`` and
+  and dynamic JAX arrays in Jasp mode. An optional ``threshold`` parameter also
+  enables approximate compression for smooth distributions (trading a small
+  infidelity for substantially fewer CNOTs). The previous ``"qiskit"`` and
   ``"qswitch"`` backends remain available as explicit options.
 
 - **Fewer qubits for block-encoding arithmetic**
