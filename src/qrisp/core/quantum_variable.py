@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import copy
+import warnings
 from collections import Counter
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -31,6 +32,7 @@ from qrisp.circuit import Qubit
 from qrisp.circuit.pass_management.passes.combine_single_qubit_gates import combine_single_qubit_gates
 from qrisp.core.compilation import qompiler
 from qrisp.misc import app_phase_function, bin_rep, check_if_fresh, custom_qv, get_measurement_from_qc, int_encoder
+from qrisp.misc.exceptions import QrispDeprecationWarning
 from qrisp.misc.utility import redirect_qfunction
 from qrisp.permeability import uncompute
 
@@ -42,6 +44,41 @@ if TYPE_CHECKING:
     from qrisp.interface import BackendLike
     from qrisp.interface.measurement_result import DecodedMeasurementResult
     from qrisp.jasp import DynamicQubitArray, TracingQuantumSession
+
+
+def _warn_in_place_reg_change(method_name):
+    """Warn that an in-place change to ``QuantumVariable.reg`` is deprecated.
+
+    Used by ``_StaticQubitList.append``, ``insert`` and ``pop``.
+    """
+    warnings.warn(
+        f"DeprecationWarning: Changing QuantumVariable.reg in place with '{method_name}' is "
+        "deprecated and will be removed in v0.12 release of Qrisp. Use slicing and/or + to "
+        "build a new register instead, e.g. qv.reg = qv.reg[1:] + qv.reg[:1].",
+        QrispDeprecationWarning,
+        stacklevel=3,
+    )
+
+
+class _StaticQubitList(list):
+    """The list type of ``QuantumVariable.reg`` in static mode.
+
+    It behaves like a ``list``, but ``append``, ``insert`` and ``pop`` warn because dynamic
+    registers (``DynamicQubitArray``) don't support them. Slicing and ``+`` return a plain
+    ``list``, which the ``QuantumVariable.reg`` setter wraps again.
+    """
+
+    def append(self, value):
+        _warn_in_place_reg_change("append")
+        super().append(value)
+
+    def insert(self, index, value):
+        _warn_in_place_reg_change("insert")
+        super().insert(index, value)
+
+    def pop(self, index=-1):
+        _warn_in_place_reg_change("pop")
+        return super().pop(index)
 
 
 class QuantumVariable:
@@ -1082,6 +1119,26 @@ class QuantumVariable:
         from qrisp.jasp import check_for_tracing_mode
 
         return repr(self) if check_for_tracing_mode() else str(self.get_measurement())
+
+    @property
+    def reg(self) -> list[Qubit] | DynamicQubitArray:
+        """The qubits of this QuantumVariable.
+
+        A list of qubits in static mode and a ``DynamicQubitArray`` in dynamic mode. To change
+        it, assign a new register built with slicing and ``+``. Changing a static register with
+        ``append``, ``insert`` or ``pop`` is deprecated.
+        """
+        try:
+            return self.__dict__["reg"]
+        except KeyError:
+            raise AttributeError("'QuantumVariable' object has no attribute 'reg'") from None
+
+    @reg.setter
+    def reg(self, value):
+        # Stored under the same name in __dict__ so that copies and vars() keep working.
+        if type(value) is list:
+            value = _StaticQubitList(value)
+        self.__dict__["reg"] = value
 
     @property
     def size(self):
