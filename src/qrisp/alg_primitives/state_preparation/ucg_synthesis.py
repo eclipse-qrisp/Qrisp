@@ -257,6 +257,7 @@ def decompose_ucg(U: NDArray[np.complex128]) -> tuple[NDArray[np.float64], float
 # ---------------------------------------------------------------------------
 
 
+# FABLE-style UCR angle thresholding & CNOT parity cancellation: https://arxiv.org/abs/2205.00081
 def _compress_ucr_np(
     gray_angles: NDArray[np.float64],
     ctrl_indices: NDArray[np.int32],
@@ -272,15 +273,17 @@ def _compress_ucr_np(
     kept_angles: list[float] = []
     kept_ctrls: list[int] = []
     cx_offsets: list[int] = [0]
-    pending: set[int] = set()
+    pending: set[int] = set()  # Control bits with odd CNOT parity since the last kept rotation.
 
     for angle, ctrl in zip(gray_angles, ctrl_indices):
         a = float(angle)
         if abs(a) > threshold:
+            # Flush remaining odd-parity CNOTs before emitting this rotation.
             kept_ctrls.extend(sorted(pending))
             pending.clear()
             cx_offsets.append(len(kept_ctrls))
             kept_angles.append(a)
+        # Adjacent CNOTs on the same target commute and cancel in pairs (XOR parity).
         pending.symmetric_difference_update((int(ctrl),))
 
     if not kept_angles:
@@ -299,7 +302,7 @@ def _make_ucr_kernel(gate_fn: Callable[[Any, Qubit], Any]) -> Any:
     """Create a mode-agnostic ``@custom_control`` closed-parity UCR kernel (exact or FABLE-compressed)."""
 
     @custom_control
-    def _ucr_kernel(  # noqa: PLR0913
+    def _ucr_kernel(  # noqa: PLR0913, PLR0917
         qv: QuantumVariable,
         angles: _FloatArray,
         ctrls: _IntArray,
@@ -389,7 +392,7 @@ def _ucg_kernel(
         u3(u3_params[m - 1, 0], u3_params[m - 1, 1], u3_params[m - 1, 2], target)
 
 
-def apply_ucr(  # noqa: PLR0913
+def apply_ucr(  # noqa: PLR0913, PLR0917
     qv: QuantumVariable,
     angles: _FloatArray,
     ctrl_qubit_indices: list[int],
