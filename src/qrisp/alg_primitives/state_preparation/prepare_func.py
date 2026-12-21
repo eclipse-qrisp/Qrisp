@@ -80,6 +80,7 @@ def prepare(
     target_array: NDArrayLike,
     reversed: bool = False,
     method: str = "auto",
+    threshold: float = 0.0,
 ):
     r"""Prepare a quantum state on ``qv`` from a target amplitude vector.
 
@@ -132,6 +133,13 @@ def prepare(
           Note that only power-of-two length validation is performed in Jasp mode.
 
         Default is ``'auto'``.
+
+    threshold : float, optional
+        FABLE-style Walsh-Hadamard compression threshold for approximate state
+        preparation (supported for concrete inputs with ``method='auto'`` or
+        ``'iten'``). Gray-code rotation angles with ``|angle| <= threshold`` are
+        omitted and adjacent CNOTs are cancelled by parity. Default is ``0.0``
+        (exact synthesis).
 
     Examples
     --------
@@ -186,12 +194,17 @@ def prepare(
     """
     if method not in {"auto", "iten", "qiskit", "qswitch"}:
         raise ValueError("method must be 'auto', 'iten', 'qiskit', or 'qswitch'")
+    if threshold < 0.0:
+        raise ValueError("threshold must be non-negative.")
 
     target_array = _coerce_and_validate_state(qv, target_array)
 
     if method in {"auto", "iten"}:
-        prepare_iten(qv, target_array, reversed)
-    elif method == "qiskit":
-        prepare_qiskit(qv, target_array, reversed)
+        prepare_iten(qv, target_array, reversed, threshold=threshold)
     else:
-        prepare_qswitch(qv, target_array, reversed)
+        if threshold > 0.0:
+            raise ValueError("threshold > 0 is only supported for method='auto' or 'iten'.")
+        if method == "qiskit":
+            prepare_qiskit(qv, target_array, reversed)
+        else:
+            prepare_qswitch(qv, target_array, reversed)

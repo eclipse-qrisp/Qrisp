@@ -293,6 +293,98 @@ def _make_ucr_kernel(gate_fn: Any) -> Any:
 _UCR_KERNELS: dict[Any, Any] = {ry: _make_ucr_kernel(ry), rz: _make_ucr_kernel(rz)}
 
 
+def _compress_ucr_np(
+    gray_angles: NDArray[np.float64],
+    ctrl_indices: NDArray[np.int32],
+    threshold: float,
+) -> tuple[NDArray[np.float64], NDArray[np.int32], NDArray[np.int32]]:
+    """Drop ``|gray_angles| <= threshold`` and cancel adjacent CNOTs by XOR parity.
+
+    Returns ``(kept_angles, kept_ctrls, cx_offsets)`` where
+    ``kept_ctrls[cx_offsets[i]:cx_offsets[i + 1]]`` are the CNOT control qubit
+    indices applied *before* ``kept_angles[i]`` for ``i < len(kept_angles)``,
+    and the final slice ``cx_offsets[-2]:cx_offsets[-1]`` holds the closing CNOTs.
+    """
+    kept_angles: list[float] = []
+    kept_ctrls: list[int] = []
+    cx_offsets: list[int] = [0]
+    pending: set[int] = set()
+
+    for angle, ctrl in zip(gray_angles, ctrl_indices):
+        a = float(angle)
+        if abs(a) > threshold:
+            kept_ctrls.extend(sorted(pending))
+            pending.clear()
+            cx_offsets.append(len(kept_ctrls))
+            kept_angles.append(a)
+        pending.symmetric_difference_update((int(ctrl),))
+
+    if not kept_angles:
+        return np.empty(0, dtype=np.float64), np.empty(0, dtype=np.int32), np.zeros(1, dtype=np.int32)
+
+    kept_ctrls.extend(sorted(pending))
+    cx_offsets.append(len(kept_ctrls))
+    return (
+        np.asarray(kept_angles, dtype=np.float64),
+        np.asarray(kept_ctrls, dtype=np.int32),
+        np.asarray(cx_offsets, dtype=np.int32),
+    )
+
+
+def _make_compressed_ucr_kernel(gate_fn: Any) -> Any:
+    """Create a mode-agnostic ``@custom_control`` kernel for FABLE-compressed closed-parity UCR."""
+
+    @custom_control
+    def _compressed_ucr_kernel(  # noqa: PLR0913
+        qv: QuantumVariable,
+        angles: Any,
+        ctrls: Any,
+        cx_offsets: Any,
+        target_idx: int,
+        ctrl: Qubit | None = None,
+    ) -> None:
+        r = int(angles.shape[0])
+        target = qv[target_idx]
+
+        if ctrl is None:
+            for i in jrange(r):
+                start = cx_offsets[i]
+                for j in jrange(cx_offsets[i + 1] - start):  # pyright: ignore[reportOptionalOperand]
+                    cx(qv[ctrls[start + j]], target)
+                gate_fn(angles[i], target)
+            start = cx_offsets[r]
+            for j in jrange(cx_offsets[r + 1] - start):
+                cx(qv[ctrls[start + j]], target)
+            return
+
+        # Controlled path: F -> cx(ctrl, target) -> F† -> cx(ctrl, target) (0 T-gates).
+        for i in jrange(r):
+            start = cx_offsets[i]
+            for j in jrange(cx_offsets[i + 1] - start):  # pyright: ignore[reportOptionalOperand]
+                cx(qv[ctrls[start + j]], target)
+            gate_fn(0.5 * angles[i], target)
+
+        cx(ctrl, target)
+
+        for k in jrange(r):
+            i = (r - 1) - k  # pyright: ignore[reportOperatorIssue]
+            gate_fn(-0.5 * angles[i], target)
+            start = cx_offsets[i]
+            length = cx_offsets[i + 1] - start
+            for j in jrange(length):
+                cx(qv[ctrls[start + (length - 1 - j)]], target)
+
+        cx(ctrl, target)
+
+    return _compressed_ucr_kernel
+
+
+_COMPRESSED_UCR_KERNELS: dict[Any, Any] = {
+    ry: _make_compressed_ucr_kernel(ry),
+    rz: _make_compressed_ucr_kernel(rz),
+}
+
+
 # https://arxiv.org/pdf/quant-ph/0410066
 @custom_control
 def _ucg_kernel(
@@ -336,19 +428,20 @@ def _ucg_kernel(
         u3(u3_params[m - 1, 0], u3_params[m - 1, 1], u3_params[m - 1, 2], target)
 
 
-def apply_ucr(
+def apply_ucr(  # noqa: PLR0913
     qv: QuantumVariable,
     angles: Any,
     ctrl_qubit_indices: list[int],
     target_idx: int,
     gate_fn: Any,
+    threshold: float = 0.0,
 ) -> None:
-    """Apply a general uniformly controlled ``ry`` or ``rz`` rotation (``2**k`` CNOTs)."""
+    """Apply a uniformly controlled ``ry`` or ``rz`` rotation (with optional FABLE compression)."""
     is_np = isinstance(angles, np.ndarray)
     k = len(ctrl_qubit_indices)
     if k == 0:
         angle = angles[0]
-        if is_np and abs(float(angle)) <= EPS:
+        if is_np and abs(float(angle)) <= max(EPS, threshold):
             return
         gate_fn(float(angle) if is_np else angle, qv[target_idx])
         return
@@ -362,7 +455,28 @@ def apply_ucr(
 
     bit_schedule = np.append(ruler_control_bits(k), np.int32(k - 1))
     ctrl_map = np.asarray(ctrl_qubit_indices, dtype=np.int32)
-    ctrl_indices = jnp.asarray(ctrl_map[bit_schedule], dtype=jnp.int32)
+    ctrl_indices_np = ctrl_map[bit_schedule]
+
+    if is_np and threshold > 0.0:
+        kept_angles, kept_ctrls, cx_offsets = _compress_ucr_np(gray_angles, ctrl_indices_np, threshold)
+        if kept_angles.size == 0:
+            return
+        if kept_ctrls.size == 0:
+            total = float(np.sum(kept_angles))
+            if abs(total) > EPS:
+                gate_fn(total, qv[target_idx])
+            return
+        if kept_angles.size < m:
+            _COMPRESSED_UCR_KERNELS[gate_fn](
+                qv,
+                jnp.asarray(kept_angles, dtype=jnp.float64),
+                jnp.asarray(kept_ctrls, dtype=jnp.int32),
+                jnp.asarray(cx_offsets, dtype=jnp.int32),
+                target_idx,
+            )
+            return
+
+    ctrl_indices = jnp.asarray(ctrl_indices_np, dtype=jnp.int32)
     _UCR_KERNELS[gate_fn](qv, gray_angles, ctrl_indices, target_idx)
 
 

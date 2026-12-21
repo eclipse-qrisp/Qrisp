@@ -660,7 +660,12 @@ class QuantumVariable:
 
         int_encoder(self, self.encoder(value))
 
-    def init_state(self, params: dict[Any, complex] | np.typing.ArrayLike, method="auto"):
+    def init_state(
+        self,
+        params: dict[Any, complex] | np.typing.ArrayLike,
+        method: str = "auto",
+        threshold: float = 0.0,
+    ):
         r"""Initialize an arbitrary quantum state on this quantum variable.
 
         This method supports two input formats:
@@ -712,6 +717,11 @@ class QuantumVariable:
                 is compatible with Jasp mode.
 
             Defaults to ``"auto"``.
+
+        threshold : float, optional
+            FABLE-style Walsh-Hadamard compression threshold for approximate
+            state preparation (concrete inputs with ``method="auto"`` or
+            ``"iten"``). Defaults to ``0.0`` (exact synthesis).
 
 
 
@@ -782,7 +792,7 @@ class QuantumVariable:
         else:
             target_array = params
 
-        prepare(self, target_array, False, method=method)
+        prepare(self, target_array, False, method=method, threshold=threshold)
 
     def append(self, operation):
         self.qs.append(operation, self)

@@ -82,6 +82,7 @@ def _prepare_real(
     qv: QuantumVariable,
     vec: Any,
     qmap: list[int],
+    threshold: float = 0.0,
 ) -> None:
     r"""Synthesize a real statevector using Möttönen uniformly controlled ``ry`` rotations.
 
@@ -95,7 +96,9 @@ def _prepare_real(
        higher layers only see non-negative norms.
     2. **Emit gates top-down:** Starting from the most-significant qubit, apply
        each layer's angles conditioned on all previously prepared qubits. For
-       concrete NumPy inputs, unused or constant controls are dropped first.
+       concrete NumPy inputs, unused or constant controls are dropped first,
+       and when ``threshold > 0`` small Walsh-Hadamard angles are dropped with
+       FABLE-style adjacent CNOT parity cancellation.
     """
     is_np = isinstance(vec, np.ndarray)
     xp = np if is_np else jnp
@@ -120,7 +123,7 @@ def _prepare_real(
         angles = layer_angles[layer_idx]
         if is_np:
             angles, ctrls = reduce_controls_np(angles, layer_active[layer_idx], ctrls)
-        apply_ucr(qv, angles, ctrls, qmap[target_bit], ry)
+        apply_ucr(qv, angles, ctrls, qmap[target_bit], ry, threshold=threshold)
 
 
 # https://arxiv.org/abs/quant-ph/0407010
@@ -128,14 +131,15 @@ def _prepare_complex_mottonen(
     qv: QuantumVariable,
     vec: Any,
     qmap: list[int],
+    threshold: float = 0.0,
 ) -> None:
-    r"""Synthesize a traced complex statevector via flat Möttönen (``ry`` then ``rz``).
+    r"""Synthesize a complex statevector via flat Möttönen (``ry`` then ``rz``).
 
-    Used for traced JAX inputs so the Jaspr size stays ``O(n^2)`` (avoiding the
-    ``O(2^n)`` unrolling of recursive ``UCGate`` decomposition) and controlled
-    execution uses 0 T-gates.
+    Used for traced JAX inputs (keeping Jaspr size ``O(n^2)`` and controlled
+    T-gates at 0) and for concrete complex inputs with FABLE-style Walsh
+    compression (``threshold > 0``).
 
-    Works in two stages (``2 * (2**n - 2)`` CNOTs):
+    Works in two stages (at most ``2 * (2**n - 2)`` CNOTs):
 
     1. **Magnitudes:** Prepare the non-negative amplitudes ``|vec|`` using
        :func:`_prepare_real`.
@@ -145,27 +149,44 @@ def _prepare_complex_mottonen(
        the tree. Emit the ``rz`` layers top-down, then apply the final scalar
        average as the global phase.
     """
+    is_np = isinstance(vec, np.ndarray)
+    xp = np if is_np else jnp
     n = len(qmap)
-    state = jnp.asarray(vec, dtype=jnp.complex128)
+    state = xp.asarray(vec, dtype=xp.complex128)
 
     # 1. Prepare non-negative magnitudes via Möttönen UCR_y tree.
-    amps = jnp.abs(state)
-    _prepare_real(qv, amps, qmap)
+    amps = xp.abs(state)
+    _prepare_real(qv, amps, qmap, threshold=threshold)
 
     # 2. Bottom-up phase tree (LSB -> MSB): pair differences for UCR_z, means upward.
-    curr = jnp.where(amps > EPS, jnp.angle(state), 0.0)
+    curr = xp.where(amps > EPS, xp.angle(state), 0.0)
+    if is_np and threshold > 0.0:
+        # Unwrap 2*pi branch-cut jumps so smooth phases stay smooth in the Walsh basis.
+        curr = np.unwrap(curr)
+    curr_active = amps > EPS
     layer_deltas: list[Any] = [None] * n
+    layer_active: list[Any] = [None] * n
     for layer_idx in range(n - 1, -1, -1):
         pairs = curr.reshape(-1, 2)
         layer_deltas[layer_idx] = pairs[:, 1] - pairs[:, 0]
         curr = 0.5 * (pairs[:, 0] + pairs[:, 1])
+        act_pairs = curr_active.reshape(-1, 2)
+        layer_active[layer_idx] = act_pairs[:, 0] | act_pairs[:, 1]
+        curr_active = layer_active[layer_idx]
 
     # 3. Top-down phase emission (MSB -> LSB) plus exact global phase.
     for layer_idx in range(n):
         target_bit = n - 1 - layer_idx
-        apply_ucr(qv, layer_deltas[layer_idx], qmap[target_bit + 1 :], qmap[target_bit], rz)
+        ctrls = qmap[target_bit + 1 :]
+        deltas = layer_deltas[layer_idx]
+        if is_np:
+            deltas, ctrls = reduce_controls_np(deltas, layer_active[layer_idx], ctrls)
+        apply_ucr(qv, deltas, ctrls, qmap[target_bit], rz, threshold=threshold)
 
-    gphase(curr[0], qv[qmap[0]])
+    if is_np:
+        _emit_gphase(float(curr[0]), qv[qmap[0]])
+    else:
+        gphase(curr[0], qv[qmap[0]])
 
 
 def _build_pair_unitaries(
@@ -262,6 +283,7 @@ def prepare_iten(
     qv: QuantumVariable,
     target_array: NDArrayLike,
     reversed: bool = False,
+    threshold: float = 0.0,
 ) -> None:
     r"""Prepare a validated, normalized state on ``qv`` using native Iten/Möttönen synthesis.
 
@@ -280,12 +302,20 @@ def prepare_iten(
     reversed : bool, optional
         If ``True``, uses big-endian ordering (bit-reversed relative to Qrisp's
         default little-endian convention). Default is ``False``.
+    threshold : float, optional
+        FABLE-style Walsh-Hadamard compression threshold for concrete inputs.
+        When ``> 0``, Gray-code rotation angles with ``|angle| <= threshold``
+        are dropped and adjacent CNOTs are cancelled by parity (routing complex
+        states through Möttönen ``UCR_y`` + ``UCR_z``). Default is ``0.0``
+        (exact synthesis).
 
     """
     n = int(target_array.shape[0]).bit_length() - 1
     qmap = [n - 1 - b for b in range(n)] if reversed else list(range(n))
 
     if not isinstance(target_array, np.ndarray):
+        if threshold > 0.0:
+            raise ValueError("threshold > 0 is only supported for concrete statevectors.")
         if jnp.isrealobj(target_array):
             _prepare_real(qv, target_array, qmap)
         else:
@@ -295,7 +325,9 @@ def prepare_iten(
     # Route real or uniform-phase states (e.g. i * real_vec) to the simpler pure-RY path.
     real_vec, global_phase = _extract_uniform_phase_real(target_array)
     if real_vec is not None:
-        _prepare_real(qv, real_vec, qmap)
+        _prepare_real(qv, real_vec, qmap, threshold=threshold)
         _emit_gphase(global_phase, qv[qmap[0]])
+    elif threshold > 0.0:
+        _prepare_complex_mottonen(qv, target_array, qmap, threshold=threshold)
     else:
         _prepare_complex(qv, target_array, qmap)
