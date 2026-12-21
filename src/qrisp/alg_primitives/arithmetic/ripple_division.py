@@ -154,10 +154,12 @@ def q_int_div(numerator, divisor, adder="thapliyal", n=None, log_output=True):
         # We do this in a very "hacky" fashion
 
         # Remove from remainder
-        remainder_sign_bit = remainder.reg.pop(-1)
+        remainder_size = remainder.size
+        remainder_sign_bit = remainder.reg[remainder_size - 1]
+        remainder.reg = remainder.reg[: remainder_size - 1]
 
         # Add to quotient at position 0
-        quotient.reg.insert(0, remainder_sign_bit)
+        quotient.reg = [remainder_sign_bit] + quotient.reg
 
         # This next instruction is a bit involved to understand
 

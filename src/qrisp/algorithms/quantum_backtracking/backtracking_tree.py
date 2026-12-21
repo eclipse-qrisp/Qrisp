@@ -734,7 +734,8 @@ class QuantumBacktrackingTree:
 
         # The second step is to increment h. Due to the one-hot encoding of h,
         # we can do this for free with a compiler swap.
-        self.h.reg.insert(0, self.h.reg.pop(-1))
+        reg, n = self.h.reg, self.h.size
+        self.h.reg = reg[n - 1 :] + reg[: n - 1]
 
         # Determine reject value
         reject_value = self.reject_function(self)
@@ -758,7 +759,8 @@ class QuantumBacktrackingTree:
         mcz(mcz_list, ctrl_state=ctrl_state)
 
         # Reverse compiler swap
-        self.h.reg.append(self.h.reg.pop(0))
+        reg = self.h.reg
+        self.h.reg = reg[1:] + reg[:1]
 
         # Reintroduce branching information
         for i in range(self.max_depth):

@@ -1068,6 +1068,11 @@ API Changes
   must keep its own references, or use the ``qv_list`` of the relevant QuantumSession
   (`PR #989 <https://github.com/eclipse-qrisp/Qrisp/pull/989>`_).
 
+* Changing ``QuantumVariable.reg`` in place (e.g. with ``pop``, ``insert`` or
+  ``append``) is deprecated and emits a ``QrispDeprecationWarning``. Use slicing
+  and ``+`` instead, e.g. ``qv.reg = qv.reg[1:] + qv.reg[:1]``
+  (`PR #XXXX <https://github.com/eclipse-qrisp/Qrisp/pull/XXXX>`_).
+
 .. Add API changes above this line
 
 Development
