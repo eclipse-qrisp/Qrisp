@@ -56,11 +56,18 @@ from numpy.typing import NDArray
 
 from qrisp.core.gate_application_functions import cx, mcx, ry, rz, u3
 from qrisp.environments import control, custom_control
-from qrisp.jasp import jrange
+from qrisp.jasp import check_for_tracing_mode, jrange
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    import jax
+
     from qrisp.circuit import Qubit
     from qrisp.core import QuantumVariable
+
+    _FloatArray = NDArray[np.float64] | jax.Array
+    _IntArray = NDArray[np.int32] | jax.Array
 
 EPS: float = 1e-12
 _H_MAT: NDArray[np.complex128] = np.array([[1.0, 1.0], [1.0, -1.0]], dtype=np.complex128) / np.sqrt(2.0)
@@ -288,15 +295,15 @@ def _compress_ucr_np(
     )
 
 
-def _make_ucr_kernel(gate_fn: Any) -> Any:
+def _make_ucr_kernel(gate_fn: Callable[[Any, Qubit], Any]) -> Any:
     """Create a mode-agnostic ``@custom_control`` closed-parity UCR kernel (exact or FABLE-compressed)."""
 
     @custom_control
     def _ucr_kernel(  # noqa: PLR0913
         qv: QuantumVariable,
-        angles: Any,
-        ctrls: Any,
-        cx_offsets: Any,
+        angles: _FloatArray,
+        ctrls: _IntArray,
+        cx_offsets: _IntArray,
         target_idx: int,
         ctrl: Qubit | None = None,
     ) -> None:
@@ -307,7 +314,7 @@ def _make_ucr_kernel(gate_fn: Any) -> Any:
             for i in jrange(r):
                 start = cx_offsets[i]
                 for j in jrange(cx_offsets[i + 1] - start):  # pyright: ignore[reportOptionalOperand]
-                    cx(qv[ctrls[start + j]], target)
+                    cx(qv[ctrls[start + j]], target)  # pyright: ignore[reportOperatorIssue]
                 gate_fn(angles[i], target)
             start = cx_offsets[r]
             for j in jrange(cx_offsets[r + 1] - start):
@@ -318,7 +325,7 @@ def _make_ucr_kernel(gate_fn: Any) -> Any:
         for i in jrange(r):
             start = cx_offsets[i]
             for j in jrange(cx_offsets[i + 1] - start):  # pyright: ignore[reportOptionalOperand]
-                cx(qv[ctrls[start + j]], target)
+                cx(qv[ctrls[start + j]], target)  # pyright: ignore[reportOperatorIssue]
             gate_fn(0.5 * angles[i], target)
 
         cx(ctrl, target)
@@ -343,8 +350,8 @@ _UCR_KERNELS: dict[Any, Any] = {ry: _make_ucr_kernel(ry), rz: _make_ucr_kernel(r
 @custom_control
 def _ucg_kernel(
     qv: QuantumVariable,
-    u3_params: Any,
-    ctrl_indices: Any,
+    u3_params: _FloatArray,
+    ctrl_indices: _IntArray,
     target_idx: int,
     ctrl: Qubit | None = None,
 ) -> None:
@@ -384,10 +391,10 @@ def _ucg_kernel(
 
 def apply_ucr(  # noqa: PLR0913
     qv: QuantumVariable,
-    angles: Any,
+    angles: _FloatArray,
     ctrl_qubit_indices: list[int],
     target_idx: int,
-    gate_fn: Any,
+    gate_fn: Callable[[Any, Qubit], Any],
     threshold: float = 0.0,
 ) -> None:
     """Apply a uniformly controlled ``ry`` or ``rz`` rotation (with optional FABLE compression)."""
@@ -411,6 +418,8 @@ def apply_ucr(  # noqa: PLR0913
     ctrl_map = np.asarray(ctrl_qubit_indices, dtype=np.int32)
     ctrl_indices_np = ctrl_map[bit_schedule]
 
+    # Keep index tables as NumPy arrays outside tracing to avoid per-iteration JAX dispatch overhead.
+    xp: Any = jnp if check_for_tracing_mode() else np
     if is_np and threshold > 0.0:
         kept_angles, kept_ctrls, cx_offsets_np = _compress_ucr_np(gray_angles, ctrl_indices_np, threshold)
         if kept_angles.size == 0:
@@ -420,13 +429,13 @@ def apply_ucr(  # noqa: PLR0913
             if abs(total) > EPS:
                 gate_fn(total, qv[target_idx])
             return
-        ucr_angles: Any = jnp.asarray(kept_angles, dtype=jnp.float64)
-        ucr_ctrls = jnp.asarray(kept_ctrls, dtype=jnp.int32)
-        ucr_offsets = jnp.asarray(cx_offsets_np, dtype=jnp.int32)
+        ucr_angles = xp.asarray(kept_angles, dtype=xp.float64)
+        ucr_ctrls = xp.asarray(kept_ctrls, dtype=xp.int32)
+        ucr_offsets = xp.asarray(cx_offsets_np, dtype=xp.int32)
     else:
         ucr_angles = gray_angles
-        ucr_ctrls = jnp.asarray(ctrl_indices_np, dtype=jnp.int32)
-        ucr_offsets = jnp.asarray(np.concatenate(([0], np.arange(m + 1, dtype=np.int32))), dtype=jnp.int32)
+        ucr_ctrls = xp.asarray(ctrl_indices_np, dtype=xp.int32)
+        ucr_offsets = xp.asarray(np.concatenate(([0], np.arange(m + 1, dtype=np.int32))), dtype=xp.int32)
 
     _UCR_KERNELS[gate_fn](qv, ucr_angles, ucr_ctrls, ucr_offsets, target_idx)
 
@@ -450,6 +459,8 @@ def apply_ucg(
             u3(th, ph, 0.0, qv[target_idx])
         return
 
+    # Keep index tables as NumPy arrays outside tracing to avoid per-iteration JAX dispatch overhead.
+    xp: Any = jnp if check_for_tracing_mode() else np
     ctrl_map = np.asarray(ctrl_qubit_indices, dtype=np.int32)
-    ctrl_indices = jnp.asarray(ctrl_map[ruler_control_bits(k)], dtype=jnp.int32)
+    ctrl_indices = xp.asarray(ctrl_map[ruler_control_bits(k)], dtype=xp.int32)
     _ucg_kernel(qv, u3_params, ctrl_indices, target_idx)
