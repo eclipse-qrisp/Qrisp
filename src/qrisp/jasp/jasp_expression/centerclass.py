@@ -287,7 +287,7 @@ class Jaspr(ClosedJaxpr):
         """
         return invert_jaspr(self)
 
-    def control(self, num_ctrl: int, ctrl_state: int | str = -1) -> "Jaspr":
+    def control(self, num_ctrl: int, ctrl_state: int | str = -1, invert: bool = False) -> "Jaspr":
         """Returns the controlled version of the Jaspr.
 
         The control qubits are added
@@ -299,6 +299,11 @@ class Jaspr(ClosedJaxpr):
             The amount of controls to be added.
         ctrl_state : int or str, optional
             The control state on which to activate. The default is -1.
+        invert : bool, optional
+            If True, activate when the controls are not in ``ctrl_state``. With
+            several controls, this condition is computed into a helper qubit when
+            the controlled Jaspr is synthesized, together with any controls added
+            later. The default is False.
 
         Returns
         -------
@@ -342,20 +347,15 @@ class Jaspr(ClosedJaxpr):
         (``a`` and ``b``).
 
         """
-        if self.ctrl_jaspr is not None and num_ctrl == 1 and ctrl_state == -1:
+        if self.ctrl_jaspr is not None and num_ctrl == 1 and ctrl_state == -1 and not invert:
             return self.ctrl_jaspr
 
         from qrisp.jasp import ControlledJaspr
 
-        if isinstance(ctrl_state, int):
-            ctrl_int: int = ctrl_state
-            if ctrl_int < 0:
-                ctrl_int += 2**num_ctrl
-            ctrl_state = bin(ctrl_int)[2:].zfill(num_ctrl)
-        else:
-            ctrl_state = str(ctrl_state)
+        ctrl_state, invert = _control_condition(num_ctrl, ctrl_state, invert)
+        inverted_ranges = ((0, num_ctrl),) if invert else ()
 
-        return ControlledJaspr.from_cache(self, ctrl_state)
+        return ControlledJaspr.from_cache(self, ctrl_state, inverted_ranges)
 
     def to_qc(self, *args):
         """Converts the Jaspr into a :ref:`QuantumCircuit` if applicable.
@@ -1640,3 +1640,37 @@ def remove_redundant_allocations(closed_jaxpr: ClosedJaxpr) -> None:
 
     jaxpr.eqns[:] = new_eqns
     jaxpr.outvars[:] = [resolve(var) for var in jaxpr.outvars]
+
+
+def _control_condition(num_ctrl: int, ctrl_state: int | str, invert: bool) -> tuple[str, bool]:
+    """Return the state of the controls as a bitstring, and whether it is negated.
+
+    Negating the state of a single control is the same as controlling on its other
+    state, so only the state of several controls stays negated.
+
+    Parameters
+    ----------
+    num_ctrl : int
+        The number of controls.
+    ctrl_state : int or str
+        The state of the controls. A negative integer counts from ``2**num_ctrl``.
+    invert : bool
+        Whether the condition is that the controls are not in ``ctrl_state``.
+
+    Returns
+    -------
+    ctrl_state : str
+        The state of the controls, one character per control.
+    invert : bool
+        Whether the condition is still negated.
+
+    """
+    if isinstance(ctrl_state, int):
+        ctrl_int = ctrl_state + 2**num_ctrl if ctrl_state < 0 else ctrl_state
+        ctrl_state = bin(ctrl_int)[2:].zfill(num_ctrl)
+    else:
+        ctrl_state = str(ctrl_state)
+
+    if invert and num_ctrl == 1:
+        return ("0" if ctrl_state == "1" else "1"), False
+    return ctrl_state, invert
