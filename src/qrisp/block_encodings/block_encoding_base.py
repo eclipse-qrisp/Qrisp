@@ -1011,9 +1011,10 @@ class BlockEncoding:
         return BlockEncoding(new_alpha, self._anc_templates, new_unitary, num_ops=self.num_ops)
 
     def qpe(self) -> Callable:
-        r"""
-        Apply QPE to a walk operator derived from a block encoding. The walk
-        operator is constructed using the qubitization method of the block encoding.
+        r"""Apply QPE to a walk operator derived from a block encoding.
+
+        The walk operator is constructed using the qubitization method of the block
+        encoding.
 
         Rather than running QPE directly on the block-encoding unitary $U$ or
         constructing $e^{-iHt}$, this method converts $U$ into a qubitized
@@ -1075,15 +1076,12 @@ class BlockEncoding:
         Estimated energy from QPE: -0.6343932841636454
         >>> bool(np.isclose(qpe_energy, prep_energy, atol=1e-2))
         True
-
         """
-
         if self.num_ops != 1:
             raise ValueError(f"QPE requires exactly 1 operand, but this block-encoding expects {self.num_ops}.")
 
         unitary = self.unitary
         walk_operator = self.qubitization()
-        ancillas = [temp.construct() for temp in walk_operator._anc_templates]
 
         def walk_func(args_list):
             walk_operator.unitary(*args_list)
@@ -1091,8 +1089,22 @@ class BlockEncoding:
         def qpe_function(qv, precision=9):
             if not isinstance(qv, QuantumVariable):
                 raise TypeError(f"Expected 'qv' to be a QuantumVariable, but got {type(qv).__name__}.")
-            if not isinstance(precision, (int, np.integer)) or precision < 1:
-                raise ValueError(f"Expected 'precision' to be a positive integer, but got {precision}.")
+
+            is_tracer = isinstance(precision, jax.core.Tracer)
+            if is_tracer:
+                if not jnp.issubdtype(precision.dtype, jnp.integer):
+                    raise TypeError(
+                        f"Expected 'precision' tracer to have an integer dtype, but got {precision.dtype}."
+                    )
+            else:
+                if isinstance(precision, bool) or not isinstance(precision, (int, np.integer)):
+                    raise TypeError(
+                        f"Expected 'precision' to be a positive integer, but got {type(precision).__name__}."
+                    )
+                if precision < 1:
+                    raise ValueError(f"Expected 'precision' to be a positive integer, but got {precision}.")
+
+            ancillas = [temp.construct() for temp in walk_operator._anc_templates]
 
             args = ancillas + [qv]
             phi = IQPE(args, walk_func, precision=precision)
@@ -1100,24 +1112,24 @@ class BlockEncoding:
             bools = jnp.array([measure(anc) == 0 for anc in ancillas])
             success = jnp.all(bools)
 
+            num_orig_ancillas = len(self._anc_templates)
+
             # Jasp compatible check if QPE succeeded
             def false_fun(args):
-                # In not, apply Hamiltonian BE unitary onto operand
-                ancillas, qv = args[:-1], args[-1]
-                unitary(*ancillas, qv)
-                return ancillas + [qv]
-
+                # If not, apply Hamiltonian BE unitary onto operand
+                fallback_ancillas, qv = args[:-1], args[-1]
+                orig_ancillas = fallback_ancillas[-num_orig_ancillas:] if num_orig_ancillas else []
+                unitary(*orig_ancillas, qv)
+                return fallback_ancillas + [qv]
             def true_fun(args):
                 return args
 
             args = ancillas + [qv]
             args = q_cond(success, true_fun, false_fun, args)
 
-            # Measure and calculate energy of the unitary from the energy
-            # of the walk operator
-            phi = jnp.where(phi > 0.5, phi - 1.0, phi)
-            lam_walk = 2 * np.pi * (phi)
-            lam = jnp.cos(lam_walk)
+            # Compute energy from the walk phase; cos is 2*pi-periodic.
+            lam_walk = 2 * np.pi * phi
+            lam = self.alpha * jnp.cos(lam_walk)
 
             # Reset ancillas
             for anc in ancillas:
@@ -1127,6 +1139,7 @@ class BlockEncoding:
             return lam
 
         return qpe_function
+
 
     #
     # Arithmetic
