@@ -318,6 +318,20 @@ Other New Features
   without simulating it
   (`PR #932 <https://github.com/eclipse-qrisp/Qrisp/pull/932>`_).
 
+- **QubitOperators know how many qubits they act on**
+  :class:`~qrisp.operators.QubitOperator` has a new ``num_qubits`` attribute:
+  one plus the largest qubit index of any factor the operator was built from.
+  The new identity factor ``I(k)`` contributes to it without changing the
+  operator, so ``X(3)*X(4)*I(9)`` is a Pauli string on ten qubits. Arithmetic
+  and the methods that return operators carry it along, the constructor
+  accepts it as ``num_qubits=``, and
+  :meth:`~qrisp.operators.QubitOperator.to_array` and
+  :meth:`~qrisp.operators.QubitOperator.to_sparse_matrix` use it as their
+  default size, so an operator keeps the qubits it is the identity on.
+  ``find_minimal_qubit_amount`` returns the same values as before, in linear
+  instead of quadratic time
+  (`PR #1036 <https://github.com/eclipse-qrisp/Qrisp/pull/1036>`_).
+
 .. Add other new features above this line
 
 Bug Fixes
@@ -770,6 +784,17 @@ Bug Fixes
   gate that lost its angle.
   (`PR #1059 <https://github.com/eclipse-qrisp/Qrisp/pull/1059>`_).
 
+* Fixed crashes for :class:`~qrisp.operators.QubitOperator`\ s on few qubits:
+  :meth:`~qrisp.operators.QubitOperator.ground_state_energy` failed for
+  operators on fewer than two qubits, such as ``Z(0)``, and
+  :meth:`~qrisp.operators.QubitOperator.to_array` and
+  :meth:`~qrisp.operators.QubitOperator.to_sparse_matrix` failed for multiples
+  of the identity when the coefficient is complex or ``factor_amount=0`` is
+  given. :meth:`~qrisp.operators.QubitOperator.to_pauli` of a multiple of the
+  identity with a complex coefficient now returns a ``QubitOperator`` instead
+  of a complex number
+  (`PR #1036 <https://github.com/eclipse-qrisp/Qrisp/pull/1036>`_).
+
 Compatibility
 -------------
 
@@ -1067,6 +1092,17 @@ API Changes
   now a ``collections.Counter``. Code that looked up QuantumVariables through ``live_qvs``
   must keep its own references, or use the ``qv_list`` of the relevant QuantumSession
   (`PR #989 <https://github.com/eclipse-qrisp/Qrisp/pull/989>`_).
+
+* :meth:`~qrisp.operators.QubitOperator.to_array` and
+  :meth:`~qrisp.operators.QubitOperator.to_sparse_matrix` now use the
+  operator's ``num_qubits`` as their default size, instead of one plus the
+  largest qubit index in its current terms. The size differs only for
+  operators that are the identity on their highest qubits: for example,
+  ``(X(1)*X(1)).to_array()`` was a 1x1 matrix and is now the 4x4 identity, and
+  ``QubitOperator.from_numpy_array`` of a matrix that is the identity on its
+  last qubit now round-trips instead of dropping that qubit. To keep the
+  previous size, pass ``factor_amount=op.find_minimal_qubit_amount()``
+  (`PR #1036 <https://github.com/eclipse-qrisp/Qrisp/pull/1036>`_).
 
 .. Add API changes above this line
 
