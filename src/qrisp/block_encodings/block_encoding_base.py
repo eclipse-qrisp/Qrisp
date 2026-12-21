@@ -34,15 +34,7 @@ from qrisp.block_encodings.predicates import _is_static_scalar, _validate_scalar
 from qrisp.core import QuantumVariable
 from qrisp.core.gate_application_functions import h, measure, reset, x
 from qrisp.environments import conjugate, control, invert
-from qrisp.jasp import (
-    RUS,
-    count_ops,
-    depth,
-    expectation_value,
-    jrange,
-    num_qubits,
-    q_cond
-)
+from qrisp.jasp import RUS, count_ops, depth, expectation_value, jrange, num_qubits, q_cond
 from qrisp.jasp import (
     check_for_tracing_mode as is_tracing,
 )
@@ -1020,8 +1012,8 @@ class BlockEncoding:
 
     def qpe(self) -> Callable:
         r"""
-        Apply QPE to a walk operator derived from a block encoding. The walk 
-        operator is constructed using the qubitization method of the block encoding. 
+        Apply QPE to a walk operator derived from a block encoding. The walk
+        operator is constructed using the qubitization method of the block encoding.
 
         Rather than running QPE directly on the block-encoding unitary $U$ or
         constructing $e^{-iHt}$, this method converts $U$ into a qubitized
@@ -1032,18 +1024,18 @@ class BlockEncoding:
         Returns
         -------
         Callable
-            A function ``qpe_function(qv, precision)`` that takes a quantum variable 
+            A function ``qpe_function(qv, precision)`` that takes a quantum variable
             and applies QPE to the walk operator derived from the block encoding.
 
         Raises
         ------
         ValueError
-            If the block encoding does not have exactly one operand, since QPE requires 
+            If the block encoding does not have exactly one operand, since QPE requires
             a single operand.
         TypeError
             If ``qv`` is not a ``QuantumVariable`` when calling the returned
             function.
-        
+
         Examples
         --------
         >>> import numpy as np
@@ -1092,7 +1084,7 @@ class BlockEncoding:
         unitary = self.unitary
         walk_operator = self.qubitization()
         ancillas = [temp.construct() for temp in walk_operator._anc_templates]
-    
+
         def walk_func(args_list):
             walk_operator.unitary(*args_list)
 
@@ -1107,29 +1099,31 @@ class BlockEncoding:
             # Measure ancillas for success
             bools = jnp.array([measure(anc) == 0 for anc in ancillas])
             success = jnp.all(bools)
-        
+
             # Jasp compatible check if QPE succeeded
             def false_fun(args):
                 # In not, apply Hamiltonian BE unitary onto operand
                 ancillas, qv = args[:-1], args[-1]
                 unitary(*ancillas, qv)
                 return ancillas + [qv]
+
             def true_fun(args):
                 return args
+
             args = ancillas + [qv]
             args = q_cond(success, true_fun, false_fun, args)
-        
-            # Measure and calculate energy of the unitary from the energy 
+
+            # Measure and calculate energy of the unitary from the energy
             # of the walk operator
             phi = jnp.where(phi > 0.5, phi - 1.0, phi)
-            lam_walk = 2*np.pi*(phi)
+            lam_walk = 2 * np.pi * (phi)
             lam = jnp.cos(lam_walk)
-        
+
             # Reset ancillas
             for anc in ancillas:
                 reset(anc)
                 anc.delete()
-        
+
             return lam
 
         return qpe_function

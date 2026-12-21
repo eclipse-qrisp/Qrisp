@@ -542,12 +542,12 @@ def test_block_encoding_dagger():
 
 
 def test_block_encoding_qpe():
-    """ Verify that the QPE function of a block-encoding correctly estimates the eigenvalue of a given Hamiltonian."""
+    """Verify that the QPE function of a block-encoding correctly estimates the eigenvalue of a given Hamiltonian."""
     # X Hamiltonian
-    H = 1/3 * sum(X(i) for i in range(3))
+    H = 1 / 3 * sum(X(i) for i in range(3))
 
     # Diagonalization to get the classical energy
-    energies, states = np.linalg.eigh(H.to_array()) 
+    energies, states = np.linalg.eigh(H.to_array())
     init_index = 1
     prep_state = states[:, init_index]
     prep_energy = energies[init_index]
@@ -565,10 +565,11 @@ def test_block_encoding_qpe():
         # Run QPE function
         E = qpe_func(qv, precision=11)
         return E
-    
+
     E = main()
 
     assert np.isclose(E, prep_energy, atol=1e-3)
+
 
 def test_block_encoding_qpe_num_ops_value_error():
     """QPE requires exactly 1 operand; a block-encoding with num_ops != 1 must raise ValueError."""
