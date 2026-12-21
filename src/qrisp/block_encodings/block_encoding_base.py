@@ -1076,6 +1076,7 @@ class BlockEncoding:
         Estimated energy from QPE: -0.6343932841636454
         >>> bool(np.isclose(qpe_energy, prep_energy, atol=1e-2))
         True
+
         """
         if self.num_ops != 1:
             raise ValueError(f"QPE requires exactly 1 operand, but this block-encoding expects {self.num_ops}.")
@@ -1093,9 +1094,7 @@ class BlockEncoding:
             is_tracer = isinstance(precision, jax.core.Tracer)
             if is_tracer:
                 if not jnp.issubdtype(precision.dtype, jnp.integer):
-                    raise TypeError(
-                        f"Expected 'precision' tracer to have an integer dtype, but got {precision.dtype}."
-                    )
+                    raise TypeError(f"Expected 'precision' tracer to have an integer dtype, but got {precision.dtype}.")
             else:
                 if isinstance(precision, bool) or not isinstance(precision, (int, np.integer)):
                     raise TypeError(
@@ -1121,6 +1120,7 @@ class BlockEncoding:
                 orig_ancillas = fallback_ancillas[-num_orig_ancillas:] if num_orig_ancillas else []
                 unitary(*orig_ancillas, qv)
                 return fallback_ancillas + [qv]
+
             def true_fun(args):
                 return args
 
@@ -1139,7 +1139,6 @@ class BlockEncoding:
             return lam
 
         return qpe_function
-
 
     #
     # Arithmetic

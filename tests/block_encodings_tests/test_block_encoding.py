@@ -566,9 +566,10 @@ def test_block_encoding_qpe():
     n_samples = 16
     samples = np.array([float(run_once()) for _ in range(n_samples)])
 
-    # Check mean estimate and ensure most samples stay within a coarse phase-bin tolerance.
-    assert np.isclose(np.mean(samples), prep_energy, atol=5e-3)
-    assert np.mean(np.isclose(samples, prep_energy, atol=5e-3)) >= 0.75
+    # Phase-bin quantization tolerance (2*pi/2048 projected through d(cos)/d(theta) <= 1).
+    bin_tol = 2 * np.pi / (2**11)
+    assert np.isclose(np.median(samples), prep_energy, atol=bin_tol)
+    assert np.mean(np.isclose(samples, prep_energy, atol=bin_tol)) >= 0.75
 
 
 def test_block_encoding_qpe_scaled_alpha():
