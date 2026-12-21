@@ -260,39 +260,41 @@ def decompose_ucg(U: NDArray[np.complex128]) -> tuple[NDArray[np.float64], float
 # FABLE-style UCR angle thresholding & CNOT parity cancellation: https://arxiv.org/abs/2205.00081
 def _compress_ucr_np(
     gray_angles: NDArray[np.float64],
-    ctrl_indices: NDArray[np.int32],
+    ctrl_map: NDArray[np.int32],
     threshold: float,
 ) -> tuple[NDArray[np.float64], NDArray[np.int32], NDArray[np.int32]]:
-    """Drop ``|gray_angles| <= threshold`` and cancel adjacent CNOTs by XOR parity.
+    """Drop ``|gray_angles| <= threshold`` and cancel adjacent CNOTs in O(kept) via Gray-code XOR.
+
+    The prefix XOR of Gray-code ruler CNOT bitmasks up to step ``t`` is the Gray
+    code ``g(t) = t ^ (t >> 1)``, so the collapsed CNOT bitmask between two kept
+    steps ``t_a`` and ``t_b`` is simply ``g(t_a) ^ g(t_b)`` (and ``g(t_0)`` /
+    ``g(t_{r-1})`` for the leading and closing segments).
 
     Returns ``(kept_angles, kept_ctrls, cx_offsets)`` where
     ``kept_ctrls[cx_offsets[i]:cx_offsets[i + 1]]`` are the CNOT control qubit
     indices applied *before* ``kept_angles[i]`` for ``i < len(kept_angles)``,
     and the final slice ``cx_offsets[-2]:cx_offsets[-1]`` holds the closing CNOTs.
     """
-    kept_angles: list[float] = []
-    kept_ctrls: list[int] = []
-    cx_offsets: list[int] = [0]
-    pending: set[int] = set()  # Control bits with odd CNOT parity since the last kept rotation.
-
-    for angle, ctrl in zip(gray_angles, ctrl_indices):
-        a = float(angle)
-        if abs(a) > threshold:
-            # Flush remaining odd-parity CNOTs before emitting this rotation.
-            kept_ctrls.extend(sorted(pending))
-            pending.clear()
-            cx_offsets.append(len(kept_ctrls))
-            kept_angles.append(a)
-        # Adjacent CNOTs on the same target commute and cancel in pairs (XOR parity).
-        pending.symmetric_difference_update((int(ctrl),))
-
-    if not kept_angles:
+    kept_idx = np.flatnonzero(np.abs(gray_angles) > threshold)
+    if kept_idx.size == 0:
         return np.empty(0, dtype=np.float64), np.empty(0, dtype=np.int32), np.zeros(1, dtype=np.int32)
 
-    kept_ctrls.extend(sorted(pending))
-    cx_offsets.append(len(kept_ctrls))
+    kept_gray = kept_idx ^ (kept_idx >> 1)
+    padded = np.concatenate(([0], kept_gray, [0]))
+    masks = padded[:-1] ^ padded[1:]
+
+    kept_ctrls: list[int] = []
+    cx_offsets: list[int] = [0]
+    for mask in masks.tolist():
+        m_int = int(mask)
+        while m_int:
+            lsb = m_int & -m_int
+            kept_ctrls.append(int(ctrl_map[lsb.bit_length() - 1]))
+            m_int ^= lsb
+        cx_offsets.append(len(kept_ctrls))
+
     return (
-        np.asarray(kept_angles, dtype=np.float64),
+        np.asarray(gray_angles[kept_idx], dtype=np.float64),
         np.asarray(kept_ctrls, dtype=np.int32),
         np.asarray(cx_offsets, dtype=np.int32),
     )
@@ -417,14 +419,12 @@ def apply_ucr(  # noqa: PLR0913, PLR0917
     gray ^= gray >> 1
     gray_angles = walsh[gray]
 
-    bit_schedule = np.append(ruler_control_bits(k), np.int32(k - 1))
     ctrl_map = np.asarray(ctrl_qubit_indices, dtype=np.int32)
-    ctrl_indices_np = ctrl_map[bit_schedule]
 
     # Keep index tables as NumPy arrays outside tracing to avoid per-iteration JAX dispatch overhead.
     xp: Any = jnp if check_for_tracing_mode() else np
     if is_np and threshold > 0.0:
-        kept_angles, kept_ctrls, cx_offsets_np = _compress_ucr_np(gray_angles, ctrl_indices_np, threshold)
+        kept_angles, kept_ctrls, cx_offsets_np = _compress_ucr_np(gray_angles, ctrl_map, threshold)
         if kept_angles.size == 0:
             return
         if kept_ctrls.size == 0:
@@ -436,8 +436,9 @@ def apply_ucr(  # noqa: PLR0913, PLR0917
         ucr_ctrls = xp.asarray(kept_ctrls, dtype=xp.int32)
         ucr_offsets = xp.asarray(cx_offsets_np, dtype=xp.int32)
     else:
+        bit_schedule = np.append(ruler_control_bits(k), np.int32(k - 1))
         ucr_angles = gray_angles
-        ucr_ctrls = xp.asarray(ctrl_indices_np, dtype=xp.int32)
+        ucr_ctrls = xp.asarray(ctrl_map[bit_schedule], dtype=xp.int32)
         ucr_offsets = xp.asarray(np.concatenate(([0], np.arange(m + 1, dtype=np.int32))), dtype=xp.int32)
 
     _UCR_KERNELS[gate_fn](qv, ucr_angles, ucr_ctrls, ucr_offsets, target_idx)
