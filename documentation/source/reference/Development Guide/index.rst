@@ -33,6 +33,8 @@ work through every section in order as each page stands on its own.
      - How to write and structure tests using pytest.
    * - :ref:`DevGuideDocumentation`
      - Building the docs locally and writing correct docstrings.
+   * - :ref:`DevGuideDeprecation`
+     - Deprecating features without breaking user code.
    * - :ref:`DevGuideIssuesPullRequests`
      - Opening issues and pull requests, asking for help, and common mistakes to avoid.
    * - :ref:`DevGuideWriteaTutorial`
@@ -48,6 +50,7 @@ work through every section in order as each page stands on its own.
    code_quality
    writing_tests
    documentation
+   deprecation
    issues_pull_requests
    write_a_tutorial
    issues_to_tackle
