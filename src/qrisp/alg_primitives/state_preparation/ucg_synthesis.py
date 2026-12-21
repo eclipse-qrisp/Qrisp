@@ -250,49 +250,6 @@ def decompose_ucg(U: NDArray[np.complex128]) -> tuple[NDArray[np.float64], float
 # ---------------------------------------------------------------------------
 
 
-def _make_ucr_kernel(gate_fn: Any) -> Any:
-    """Create a mode-agnostic ``@custom_control`` closed-parity Gray UCR kernel for ``ry`` or ``rz``."""
-
-    @custom_control
-    def _ucr_kernel(
-        qv: QuantumVariable,
-        gray_angles: Any,
-        ctrl_indices: Any,
-        target_idx: int,
-        ctrl: Qubit | None = None,
-    ) -> None:
-        """Apply closed-parity Gray UCR (``m`` CNOTs uncontrolled, ``2m`` CNOTs and 0 T-gates controlled)."""
-        m = int(gray_angles.shape[0])
-        target = qv[target_idx]
-
-        if ctrl is None:
-            for t in jrange(m):
-                gate_fn(gray_angles[t], target)
-                cx(qv[ctrl_indices[t]], target)
-            return
-
-        # Controlled path: forward/reverse cx(ctrl, target) sandwich gives 2m CNOTs and 0 T-gates.
-        for t in jrange(m - 1):
-            gate_fn(0.5 * gray_angles[t], target)
-            cx(qv[ctrl_indices[t]], target)
-        gate_fn(0.5 * gray_angles[m - 1], target)
-
-        cx(ctrl, target)
-
-        for k in jrange(m - 1):
-            r = (m - 1) - k  # pyright: ignore[reportOperatorIssue]
-            gate_fn(-0.5 * gray_angles[r], target)
-            cx(qv[ctrl_indices[r - 1]], target)
-        gate_fn(-0.5 * gray_angles[0], target)
-
-        cx(ctrl, target)
-
-    return _ucr_kernel
-
-
-_UCR_KERNELS: dict[Any, Any] = {ry: _make_ucr_kernel(ry), rz: _make_ucr_kernel(rz)}
-
-
 def _compress_ucr_np(
     gray_angles: NDArray[np.float64],
     ctrl_indices: NDArray[np.int32],
@@ -331,11 +288,11 @@ def _compress_ucr_np(
     )
 
 
-def _make_compressed_ucr_kernel(gate_fn: Any) -> Any:
-    """Create a mode-agnostic ``@custom_control`` kernel for FABLE-compressed closed-parity UCR."""
+def _make_ucr_kernel(gate_fn: Any) -> Any:
+    """Create a mode-agnostic ``@custom_control`` closed-parity UCR kernel (exact or FABLE-compressed)."""
 
     @custom_control
-    def _compressed_ucr_kernel(  # noqa: PLR0913
+    def _ucr_kernel(  # noqa: PLR0913
         qv: QuantumVariable,
         angles: Any,
         ctrls: Any,
@@ -376,13 +333,10 @@ def _make_compressed_ucr_kernel(gate_fn: Any) -> Any:
 
         cx(ctrl, target)
 
-    return _compressed_ucr_kernel
+    return _ucr_kernel
 
 
-_COMPRESSED_UCR_KERNELS: dict[Any, Any] = {
-    ry: _make_compressed_ucr_kernel(ry),
-    rz: _make_compressed_ucr_kernel(rz),
-}
+_UCR_KERNELS: dict[Any, Any] = {ry: _make_ucr_kernel(ry), rz: _make_ucr_kernel(rz)}
 
 
 # https://arxiv.org/pdf/quant-ph/0410066
@@ -458,7 +412,7 @@ def apply_ucr(  # noqa: PLR0913
     ctrl_indices_np = ctrl_map[bit_schedule]
 
     if is_np and threshold > 0.0:
-        kept_angles, kept_ctrls, cx_offsets = _compress_ucr_np(gray_angles, ctrl_indices_np, threshold)
+        kept_angles, kept_ctrls, cx_offsets_np = _compress_ucr_np(gray_angles, ctrl_indices_np, threshold)
         if kept_angles.size == 0:
             return
         if kept_ctrls.size == 0:
@@ -466,18 +420,15 @@ def apply_ucr(  # noqa: PLR0913
             if abs(total) > EPS:
                 gate_fn(total, qv[target_idx])
             return
-        if kept_angles.size < m:
-            _COMPRESSED_UCR_KERNELS[gate_fn](
-                qv,
-                jnp.asarray(kept_angles, dtype=jnp.float64),
-                jnp.asarray(kept_ctrls, dtype=jnp.int32),
-                jnp.asarray(cx_offsets, dtype=jnp.int32),
-                target_idx,
-            )
-            return
+        ucr_angles: Any = jnp.asarray(kept_angles, dtype=jnp.float64)
+        ucr_ctrls = jnp.asarray(kept_ctrls, dtype=jnp.int32)
+        ucr_offsets = jnp.asarray(cx_offsets_np, dtype=jnp.int32)
+    else:
+        ucr_angles = gray_angles
+        ucr_ctrls = jnp.asarray(ctrl_indices_np, dtype=jnp.int32)
+        ucr_offsets = jnp.asarray(np.concatenate(([0], np.arange(m + 1, dtype=np.int32))), dtype=jnp.int32)
 
-    ctrl_indices = jnp.asarray(ctrl_indices_np, dtype=jnp.int32)
-    _UCR_KERNELS[gate_fn](qv, gray_angles, ctrl_indices, target_idx)
+    _UCR_KERNELS[gate_fn](qv, ucr_angles, ucr_ctrls, ucr_offsets, target_idx)
 
 
 def apply_ucg(
