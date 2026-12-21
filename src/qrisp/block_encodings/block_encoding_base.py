@@ -1066,6 +1066,7 @@ class BlockEncoding:
             apply_inv,
             apply_poly,
             apply_pseudo_inv,
+            apply_rational,
             apply_sim,
             apply_svt,
         )
@@ -1081,6 +1082,7 @@ class BlockEncoding:
         inv = apply_inv
         poly = apply_poly
         pseudo_inv = apply_pseudo_inv
+        rational = apply_rational
         sim = apply_sim
         svt = apply_svt
 

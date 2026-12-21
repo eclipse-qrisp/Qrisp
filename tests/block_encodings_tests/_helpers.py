@@ -59,3 +59,11 @@ def compare_distributions(res_dict_1, res_dict_2, n, atol=1e-8):
     """Assert two outcome probability dictionaries match on all n-qubit computational basis states."""
     for k in range(2**n):
         assert np.isclose(res_dict_1.get(k, 0), res_dict_2.get(k, 0), atol=atol)
+
+
+def expected_distribution_from_matrix(M, psi):
+    """Return normalized computational-basis outcome probabilities for M @ psi."""
+    out = M @ psi
+    probs = np.abs(out) ** 2
+    probs = probs / np.sum(probs)
+    return {k: float(probs[k]) for k in range(len(probs))}
