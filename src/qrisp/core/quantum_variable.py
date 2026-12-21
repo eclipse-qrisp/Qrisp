@@ -839,9 +839,9 @@ class QuantumVariable:
 
             for i in range(amount):
                 insertion_qubits[i].identifier = (  # pyright: ignore
-                    self.name + "_ext_" + str(self.qs.qubit_index_counter[0]) + "." + str(self.size)  # pyright: ignore
+                    self.name + "_ext_" + str(self.qs.qubit_index_counter[0]) + "." + str(self.size + i)  # pyright: ignore
                 )
-                self.reg.insert(position + i, insertion_qubits[i])
+            self.reg = self.reg[:position] + insertion_qubits + self.reg[position:]
 
     def reduce(self, qubits: Qubit | list[Qubit], verify=False):
         r"""Reduces the qubit count of the QuantumVariable by removing a specified set of qubits.
@@ -897,7 +897,7 @@ class QuantumVariable:
                 if self.reg[j] == qubits[i]:
                     self.reg[j].identifier = "reduced_" + str(self.qs.qubit_index_counter[0])  # pyright: ignore
                     self.qs.qubit_index_counter += 1  # pyright: ignore
-                    self.reg.pop(j)
+                    self.reg = self.reg[:j] + self.reg[j + 1 :]
                     break
 
         self.qs.clear_qubits(qubits, verify)
