@@ -97,7 +97,7 @@ class QuantumVariable:
     >>> example_qv = QuantumVariable(3)
     >>> quantum_session = example_qv.qs
 
-    The qubits of the QuantumVariable are stored as a list in the ``.reg`` attribute
+    The qubits of the QuantumVariable are stored in the ``.reg`` attribute
 
     >>> qubits = example_qv.reg
 
@@ -110,6 +110,29 @@ class QuantumVariable:
 
     >>> example_qv.size
     3
+
+    **Modifying the qubits**
+
+    To change which qubits a QuantumVariable holds, build a new register with slicing
+    and ``+`` and assign it to ``.reg``. This works in both static and dynamic mode.
+    For example, to move the last qubit to the front:
+
+    >>> rotated_qv = QuantumVariable(3)
+    >>> reg, n = rotated_qv.reg, rotated_qv.size
+    >>> rotated_qv.reg = reg[n - 1 :] + reg[: n - 1]
+    >>> print(rotated_qv.reg)
+    [Qubit(rotated_qv.2), Qubit(rotated_qv.0), Qubit(rotated_qv.1)]
+
+    A list of qubits can be added on either side, e.g. ``qv.reg = qv.reg + [qubit]``.
+    When moving a qubit from another QuantumVariable, also remove it there (e.g.
+    ``other.reg = other.reg[1:]``), so that no qubit belongs to two QuantumVariables.
+    Use ``.size`` instead of negative indices such as ``reg[-1:]``, because dynamic
+    registers don't support negative indices.
+
+    Changing a static register in place with ``append``, ``insert`` or ``pop`` is
+    deprecated, because dynamic registers don't support these methods. To add new qubits,
+    use :meth:`extend <qrisp.QuantumVariable.extend>`, which works in both modes. To
+    remove qubits, use :meth:`reduce <qrisp.QuantumVariable.reduce>` (static mode only).
 
     **Naming**
 
@@ -1124,9 +1147,8 @@ class QuantumVariable:
     def reg(self) -> list[Qubit] | DynamicQubitArray:
         """The qubits of this QuantumVariable.
 
-        A list of qubits in static mode and a ``DynamicQubitArray`` in dynamic mode. To change
-        it, assign a new register built with slicing and ``+``. Changing a static register with
-        ``append``, ``insert`` or ``pop`` is deprecated.
+        To change it, assign a new register built with slicing and ``+``. Changing a static
+        register with ``append``, ``insert`` or ``pop`` is deprecated.
         """
         try:
             return self.__dict__["reg"]
