@@ -22,8 +22,7 @@ By the end of these tutorials, you'll have a solid foundation of our high-level 
 
 Foundations and First Steps
 ---------------------------
-Kickstart your quantum programming journey here! This section is designed to familiarize you with Qrisp's core philosophy:
-shifting away from low-level circuit manipulation and toward intuitive, high-level programming using QuantumVariables. 
+Kickstart your quantum programming journey here! If you are new to Qrisp's high-level paradigm (``QuantumVariable``, built-in arithmetic, ``@auto_uncompute``, Quantum Environments, and data structures), we recommend starting with the chapter-by-chapter :ref:`User Guide <user_guide>` before diving into the applied problem tutorials below.
 
 .. grid:: 1 1 2 2
 
