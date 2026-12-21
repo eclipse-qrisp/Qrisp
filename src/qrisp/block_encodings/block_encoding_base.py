@@ -28,19 +28,13 @@ import numpy as np
 from jax.tree_util import register_pytree_node_class
 from jax.typing import ArrayLike
 
+from qrisp.alg_primitives.iterative_qpe import IQPE
 from qrisp.alg_primitives.reflection import reflection
 from qrisp.block_encodings.predicates import _is_static_scalar, _validate_scalar
 from qrisp.core import QuantumVariable
 from qrisp.core.gate_application_functions import h, measure, reset, x
 from qrisp.environments import conjugate, control, invert
-from qrisp.jasp import (
-    RUS,
-    count_ops,
-    depth,
-    expectation_value,
-    jrange,
-    num_qubits,
-)
+from qrisp.jasp import RUS, count_ops, depth, expectation_value, jrange, num_qubits, q_cond
 from qrisp.jasp import (
     check_for_tracing_mode as is_tracing,
 )
@@ -1015,6 +1009,136 @@ class BlockEncoding:
 
         new_alpha = self.alpha if k == 1 else 1
         return BlockEncoding(new_alpha, self._anc_templates, new_unitary, num_ops=self.num_ops)
+
+    def qpe(self) -> Callable:
+        r"""Apply QPE to a walk operator derived from a block encoding.
+
+        The walk operator is constructed using the qubitization method of the block
+        encoding.
+
+        Rather than running QPE directly on the block-encoding unitary $U$ or
+        constructing $e^{-iHt}$, this method converts $U$ into a qubitized
+        walk operator $W$ whose eigenphases are directly related to the
+        eigenvalues of the Hermitian operator $H$, and applies iterative QPE
+        (``IQPE``) to $W$.
+
+        Returns
+        -------
+        Callable
+            A function ``qpe_function(qv, precision)`` that takes a quantum variable
+            and applies QPE to the walk operator derived from the block encoding.
+
+        Raises
+        ------
+        ValueError
+            If the block encoding does not have exactly one operand, since QPE requires
+            a single operand.
+        TypeError
+            If ``qv`` is not a ``QuantumVariable`` when calling the returned
+            function.
+
+        Examples
+        --------
+        >>> import numpy as np
+        >>> from qrisp import QuantumVariable, jaspify, prepare
+        >>> from qrisp.block_encodings import BlockEncoding
+        >>> from qrisp.operators import X
+        >>>
+        >>> # X Hamiltonian
+        >>> N_qubits = 3
+        >>> h = [0.4, 0.7, 1.1]
+        >>> H = sum(h[i] * X(i) for i in range(N_qubits))
+        >>> H = 1 / sum(h) * H
+        >>>
+        >>> energies, states = np.linalg.eigh(H.to_array())
+        >>> init_index = 1
+        >>> prep_state = states[:, init_index]
+        >>> prep_energy = energies[init_index]
+        >>>
+        >>> @jaspify
+        ... def main():
+        ...     # Get QPE function
+        ...     BE = BlockEncoding.from_operator(H)
+        ...     qpe_func = BE.qpe()
+        ...
+        ...     # Prepare quantum variable
+        ...     qv = QuantumVariable(3)
+        ...     prepare(qv, prep_state, method="qswitch", reversed=True)
+        ...
+        ...     # Run QPE function
+        ...     E = qpe_func(qv, precision=11)
+        ...     return E
+        >>>
+        >>> qpe_energy = main()
+        >>> print(f"Exact energy: {prep_energy}")  # doctest: +SKIP
+        Exact energy: -0.6363636363636364
+        >>> print(f"Estimated energy from QPE: {qpe_energy}")  # doctest: +SKIP
+        Estimated energy from QPE: -0.6343932841636454
+        >>> bool(np.isclose(qpe_energy, prep_energy, atol=1e-2))
+        True
+
+        """
+        if self.num_ops != 1:
+            raise ValueError(f"QPE requires exactly 1 operand, but this block-encoding expects {self.num_ops}.")
+
+        unitary = self.unitary
+        walk_operator = self.qubitization()
+
+        def walk_func(args_list):
+            walk_operator.unitary(*args_list)
+
+        def qpe_function(qv, precision=9):
+            if not isinstance(qv, QuantumVariable):
+                raise TypeError(f"Expected 'qv' to be a QuantumVariable, but got {type(qv).__name__}.")
+
+            is_tracer = isinstance(precision, jax.core.Tracer)
+            if is_tracer:
+                if not jnp.issubdtype(precision.dtype, jnp.integer):
+                    raise TypeError(f"Expected 'precision' tracer to have an integer dtype, but got {precision.dtype}.")
+            else:
+                if isinstance(precision, bool) or not isinstance(precision, (int, np.integer)):
+                    raise TypeError(
+                        f"Expected 'precision' to be a positive integer, but got {type(precision).__name__}."
+                    )
+                if precision < 1:
+                    raise ValueError(f"Expected 'precision' to be a positive integer, but got {precision}.")
+
+            ancillas = [temp.construct() for temp in walk_operator._anc_templates]
+
+            args = ancillas + [qv]
+            phi = IQPE(args, walk_func, precision=precision)
+            # Measure ancillas for success
+            bools = jnp.array([measure(anc) == 0 for anc in ancillas])
+            success = jnp.all(bools)
+
+            num_orig_ancillas = len(self._anc_templates)
+
+            # Jasp compatible check if QPE succeeded
+            def false_fun(args):
+                # If not, apply Hamiltonian BE unitary onto operand
+                fallback_ancillas, qv = args[:-1], args[-1]
+                orig_ancillas = fallback_ancillas[-num_orig_ancillas:] if num_orig_ancillas else []
+                unitary(*orig_ancillas, qv)
+                return fallback_ancillas + [qv]
+
+            def true_fun(args):
+                return args
+
+            args = ancillas + [qv]
+            args = q_cond(success, true_fun, false_fun, args)
+
+            # Compute energy from the walk phase; cos is 2*pi-periodic.
+            lam_walk = 2 * np.pi * phi
+            lam = self.alpha * jnp.cos(lam_walk)
+
+            # Reset ancillas
+            for anc in ancillas:
+                reset(anc)
+                anc.delete()
+
+            return lam
+
+        return qpe_function
 
     #
     # Arithmetic

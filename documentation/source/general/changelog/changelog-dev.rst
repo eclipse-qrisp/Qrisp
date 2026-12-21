@@ -108,6 +108,15 @@ New Features
   * Raises ``ValueError`` for a non-positive shot count — including a
     dynamic one, which only becomes concrete once the backend runs.
 
+- **QPE for BlockEncoding**
+  Added the :meth:`BlockEncoding.qpe <qrisp.block_encodings.BlockEncoding.qpe>`
+  method, which constructs the qubitization walk operator of a
+  block-encoded Hermitian operator and applies iterative QPE (IQPE) to
+  estimate its eigenvalues. The returned function ``qpe_func(qv,
+  precision)`` takes an operand ``QuantumVariable`` and a precision
+  parameter, and returns the estimated eigenvalue.
+  (`PR #1115 <https://github.com/eclipse-qrisp/Qrisp/pull/1115>`_).
+
 Improvements
 ------------
 

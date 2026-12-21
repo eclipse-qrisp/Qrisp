@@ -18,6 +18,8 @@
 
 import warnings
 
+import jax
+import jax.numpy as jnp
 import numpy as np
 import pytest
 from scipy.sparse import csr_matrix
@@ -539,3 +541,103 @@ def test_block_encoding_dagger():
     amps = np.sqrt([res_dict.get(i, 0) for i in range(len(b))])
     expected = A.conj().T @ b / np.linalg.norm(A.conj().T @ b)
     assert np.allclose(amps, expected, atol=1e-6)
+
+
+def test_block_encoding_qpe():
+    """Verify that the QPE function of a block-encoding statistically estimates the eigenvalue."""
+    # X Hamiltonian
+    H = 1 / 3 * sum(X(i) for i in range(3))
+
+    # Diagonalization to get the classical energy
+    energies, states = np.linalg.eigh(H.to_array())
+    init_index = 1
+    prep_state = states[:, init_index]
+    prep_energy = energies[init_index]
+
+    @jaspify
+    def run_once():
+        BE = BlockEncoding.from_operator(H)
+        qpe_func = BE.qpe()
+
+        qv = QuantumVariable(3)
+        prepare(qv, prep_state, method="qswitch", reversed=True)
+        return qpe_func(qv, precision=11)
+
+    n_samples = 16
+    samples = np.array([float(run_once()) for _ in range(n_samples)])
+
+    # Phase-bin quantization tolerance (2*pi/2048 projected through d(cos)/d(theta) <= 1).
+    bin_tol = 2 * np.pi / (2**11)
+    assert np.isclose(np.median(samples), prep_energy, atol=bin_tol)
+    assert np.mean(np.isclose(samples, prep_energy, atol=bin_tol)) >= 0.75
+
+
+def test_block_encoding_qpe_scaled_alpha():
+    """Verify QPE restores the self.alpha normalization factor when alpha != 1."""
+    scale = 2.0
+    H = scale * X(0)
+    BE = BlockEncoding.from_operator(H)
+    assert BE.alpha != 1.0
+
+    energies, states = np.linalg.eigh(H.to_array())
+    prep_state = states[:, 0]
+    prep_energy = energies[0]
+
+    @jaspify
+    def main():
+        qpe_func = BE.qpe()
+        qv = QuantumVariable(1)
+        prepare(qv, prep_state, method="qswitch", reversed=True)
+        return qpe_func(qv, precision=10)
+
+    E = float(main())
+    assert np.isclose(E, prep_energy, atol=2e-2 * BE.alpha)
+
+
+def test_block_encoding_qpe_num_ops_value_error():
+    """QPE requires exactly 1 operand; a block-encoding with num_ops != 1 must raise ValueError."""
+    BE = BlockEncoding(1.0, [], lambda *args: None, num_ops=2)
+    with pytest.raises(ValueError) as excinfo:
+        BE.qpe()
+
+    assert "QPE requires exactly 1 operand, but this block-encoding expects 2" in str(excinfo.value)
+
+
+def test_block_encoding_qpe_qv_type_error():
+    """Passing a non-QuantumVariable as the operand must raise TypeError."""
+    H = X(0) * X(1)
+    BE = BlockEncoding.from_operator(H)
+    qpe_func = BE.qpe()
+
+    with pytest.raises(TypeError) as excinfo:
+        qpe_func("not_a_qv", precision=5)
+
+    assert "Expected 'qv' to be a QuantumVariable, but got str" in str(excinfo.value)
+
+
+@pytest.mark.parametrize("precision", [0, -1])
+def test_block_encoding_qpe_concrete_non_positive_precision(precision):
+    """Concrete non-positive precision must raise ValueError before allocating ancillas."""
+    H = Z(0)
+    BE = BlockEncoding.from_operator(H)
+    qpe_func = BE.qpe()
+    qv = QuantumVariable(1)
+
+    with pytest.raises(ValueError, match="Expected 'precision' to be a positive integer"):
+        qpe_func(qv, precision=precision)
+
+
+def test_block_encoding_qpe_traced_positive_precision():
+    """Valid traced integer precision should compile and execute under @jaspify."""
+    H = Z(0)
+    BE = BlockEncoding.from_operator(H)
+
+    @jaspify
+    def main(prec):
+        qpe_func = BE.qpe()
+        qv = QuantumVariable(1)
+        return qpe_func(qv, precision=prec)
+
+    energy = float(main(9))
+    assert np.isfinite(energy)
+    assert -BE.alpha <= energy <= BE.alpha
