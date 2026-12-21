@@ -398,7 +398,7 @@ def test_jasp_traced_basis_states_zero_norm_branches(n: int, dtype) -> None:
 
 
 # ---------------------------------------------------------------------------
-# FABLE-style approximate compression tests (threshold > 0)
+# Approximate compression tests (threshold > 0)
 # ---------------------------------------------------------------------------
 
 
@@ -412,7 +412,7 @@ def _gaussian_state(n: int, is_complex: bool = False) -> np.ndarray:
 
 @pytest.mark.parametrize("is_complex", [False, True])
 def test_approx_gaussian_compression_and_fidelity(is_complex: bool) -> None:
-    """Verify FABLE-style Walsh thresholding cuts CNOTs substantially on smooth states."""
+    """Verify Walsh thresholding cuts CNOTs substantially on smooth states."""
     n = 6
     vec = _gaussian_state(n, is_complex=is_complex)
 

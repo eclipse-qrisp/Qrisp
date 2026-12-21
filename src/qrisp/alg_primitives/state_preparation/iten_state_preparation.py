@@ -303,11 +303,12 @@ def prepare_iten(
         If ``True``, uses big-endian ordering (bit-reversed relative to Qrisp's
         default little-endian convention). Default is ``False``.
     threshold : float, optional
-        FABLE-style Walsh-Hadamard compression threshold for concrete inputs.
-        When ``> 0``, Gray-code rotation angles with ``|angle| <= threshold``
-        are dropped and adjacent CNOTs are cancelled by parity (routing complex
-        states through Möttönen ``UCR_y`` + ``UCR_z``). Default is ``0.0``
-        (exact synthesis).
+        Approximation threshold for reducing gate count on concrete inputs.
+        Internal rotation angles with magnitude ``<= threshold`` are omitted
+        and adjacent CNOTs are cancelled by parity (routing complex states
+        through Möttönen ``UCR_y`` + ``UCR_z``). Most effective for smooth or
+        localized states (e.g. ``1e-3``–``1e-2``). Default is ``0.0`` (exact
+        synthesis).
 
     """
     n = int(target_array.shape[0]).bit_length() - 1

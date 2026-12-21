@@ -719,9 +719,13 @@ class QuantumVariable:
             Defaults to ``"auto"``.
 
         threshold : float, optional
-            FABLE-style Walsh-Hadamard compression threshold for approximate
-            state preparation (concrete inputs with ``method="auto"`` or
-            ``"iten"``). Defaults to ``0.0`` (exact synthesis).
+            Approximation threshold for reducing gate count on concrete inputs
+            (supported for ``method="auto"`` and ``"iten"``). Internal rotation
+            angles with magnitude ``<= threshold`` are omitted, cancelling
+            redundant CNOTs at the cost of a small approximation error. Most
+            effective for smooth or localized states (values around ``1e-3`` to
+            ``1e-2`` typically keep fidelity above 0.999). Defaults to ``0.0``
+            (exact synthesis).
 
 
 
