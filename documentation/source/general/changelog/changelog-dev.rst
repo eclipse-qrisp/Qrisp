@@ -861,6 +861,13 @@ Compatibility
 New Tutorials/ Updated Documentation
 -------------------------------------
 
+* :doc:`RLWE tutorial </general/tutorial/RLWE>` - A self-contained tutorial on
+  solving the Ring Learning With Errors (RLWE) problem via Grover's algorithm,
+  implementing the quantum Number Theoretic Transform (qNTT) and evaluation
+  oracle in Jasp, and performing quantum resource estimation for ML-KEM-scale
+  parameters (``n = 256``, ``q = 3329``)
+  (`PR #1109 <https://github.com/eclipse-qrisp/Qrisp/pull/1109>`_).
+
 * Updated the :doc:`BigInteger tutorial </general/tutorial/BigInteger>`, which
   compiles the order-finding circuit of Shor's algorithm and counts its gates up
   to 2048 bits. The parallel resource estimation now draws odd moduli with a
