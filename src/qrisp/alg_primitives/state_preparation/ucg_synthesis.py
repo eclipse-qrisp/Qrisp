@@ -96,8 +96,7 @@ def fwht(values: Any) -> Any:
 def ruler_control_bits(k: int) -> NDArray[np.int32]:
     """Return the ``2**k - 1`` Gray-code transition bits ``ctz(t + 1)`` for ``k`` controls."""
     idx = np.arange(1, 1 << k, dtype=np.int64)
-    lsb = idx & -idx
-    return np.array([int(v).bit_length() - 1 for v in lsb], dtype=np.int32)
+    return (np.frexp(idx & -idx)[1] - 1).astype(np.int32)
 
 
 def u2_to_u3(U: NDArray[np.complex128]) -> tuple[NDArray[np.float64], float]:
@@ -242,8 +241,7 @@ def _dec_ucg_cz_rec(U: NDArray[np.complex128]) -> tuple[NDArray[np.complex128], 
 
 def decompose_ucg(U: NDArray[np.complex128]) -> tuple[NDArray[np.float64], float, NDArray[np.complex128]]:
     """Decompose ``U`` (shape ``(2**k, 2, 2)``) into ``(u3_params, total_gphase, diag)``."""
-    gates_cz, diag = _dec_ucg_cz_rec(U)
-    gates_cx = gates_cz.copy()
+    gates_cx, diag = _dec_ucg_cz_rec(U)
     # Convert CZ entanglers to CNOTs by folding Hadamards into the adjacent 1-qubit gates.
     gates_cx[:-1] = _H_MAT @ gates_cx[:-1]
     gates_cx[1:] = gates_cx[1:] @ _H_MAT
@@ -325,7 +323,7 @@ def _ucr_cx_schedule(
     ctrls = np.broadcast_to(ctrl_map, bits.shape)[bits.astype(bool)]
     # Segment i spans ctrls[cx_offsets[i]:cx_offsets[i + 1]] (one entry per set bit).
     cx_offsets = np.concatenate(([0], np.cumsum(bits.sum(axis=1))))
-    return ctrls.astype(np.int32), cx_offsets.astype(np.int32)
+    return ctrls, cx_offsets.astype(np.int32)
 
 
 def _make_ucr_kernel(gate_fn: Callable[[Any, Qubit], Any]) -> Any:
@@ -406,8 +404,9 @@ def _ucg_kernel(
         _gate(m - 1)
         return
 
-    # Controlled path: leave all even-parity CNOTs uncontrolled (they cancel to I when ctrl=0)
-    # and only control the 1-qubit gates plus the single odd-parity midpoint CNOT.
+    # Controlled path: every control except the top one appears an even number of times in the
+    # ruler sequence, so those CNOTs cancel when ctrl=0; only the 1-qubit gates and the single
+    # top-bit CNOT at the midpoint need to be controlled.
     mid_pos = m // 2 - 1
     _steps(0, mid_pos)
     _gate(mid_pos)
