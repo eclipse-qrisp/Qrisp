@@ -80,14 +80,19 @@ def _logical_statevector(qv: QuantumVariable, reversed: bool = False) -> np.ndar
     return out
 
 
-def _assert_static_prep(vec: np.ndarray | list, max_cx: int | None = None, reversed: bool = False):
+def _assert_static_prep(
+    vec: np.ndarray | list,
+    max_cx: int | None = None,
+    reversed: bool = False,
+    method: str = "auto",
+):
     """Prepare ``vec`` in static mode, assert exact statevector + 0 ancillas + optional CX bound."""
     arr = np.asarray(vec)
     expected = arr / np.linalg.norm(arr)
     n = int(arr.size).bit_length() - 1
 
     qv = QuantumVariable(n)
-    prepare(qv, vec, reversed=reversed, method="iten")
+    prepare(qv, vec, reversed=reversed, method=method)
     np.testing.assert_allclose(_logical_statevector(qv, reversed=reversed), expected, atol=_SV_ATOL)
 
     qc = qv.qs.compile()
@@ -97,7 +102,12 @@ def _assert_static_prep(vec: np.ndarray | list, max_cx: int | None = None, rever
     return qc
 
 
-def _make_jasp_prep(n: int, const_vec: np.ndarray | jax.Array | None = None, controlled: bool = False):
+def _make_jasp_prep(
+    n: int,
+    const_vec: np.ndarray | jax.Array | None = None,
+    controlled: bool = False,
+    method: str = "auto",
+):
     """Build a Jasp-traceable function preparing either a concrete or traced statevector."""
 
     def _body(vec):
@@ -105,9 +115,9 @@ def _make_jasp_prep(n: int, const_vec: np.ndarray | jax.Array | None = None, con
         if controlled:
             c = QuantumBool()
             with control(c):
-                prepare(qv, vec, method="iten")
+                prepare(qv, vec, method=method)
             return c, qv
-        prepare(qv, vec, method="iten")
+        prepare(qv, vec, method=method)
         return qv
 
     if const_vec is None:
@@ -215,13 +225,13 @@ def test_static_custom_control_exact_unitary(n: int, make_vec) -> None:
     vec = make_vec(n)
 
     qv_unc = QuantumVariable(n)
-    prepare(qv_unc, vec, method="iten")
+    prepare(qv_unc, vec, method="auto")
     u_unc = qv_unc.qs.compile().get_unitary()
 
     ctrl = QuantumBool()
     qv_ctrl = QuantumVariable(n)
     with control(ctrl):
-        prepare(qv_ctrl, vec, method="iten")
+        prepare(qv_ctrl, vec, method="auto")
     u_ctrl = qv_ctrl.qs.compile().get_unitary()
 
     dim = 1 << n
@@ -250,9 +260,9 @@ def test_static_control_and_invert() -> None:
     qv = QuantumVariable(3)
     h(ctrl)
     with control(ctrl):
-        prepare(qv, vec, method="iten")
+        prepare(qv, vec, method="auto")
         with invert():
-            prepare(qv, vec, method="iten")
+            prepare(qv, vec, method="auto")
     h(ctrl)
     assert ctrl.get_measurement() == {False: 1.0}
     assert qv.get_measurement() == {"000": 1.0}
@@ -270,6 +280,22 @@ def test_validation_errors(bad_vec: np.ndarray, match: str) -> None:
     """Verify descriptive ValueErrors are raised on malformed inputs."""
     with pytest.raises(ValueError, match=match):
         prepare(QuantumVariable(2), bad_vec, method="iten")
+
+
+def test_explicit_mottonen_and_iten_methods() -> None:
+    """Verify explicit method='mottonen' and method='iten' work on concrete states."""
+    n = 4
+    complex_vec = _random_state(n, is_complex=True, seed=314)
+    _assert_static_prep(complex_vec, max_cx=2 * ((1 << n) - 2), method="mottonen")
+    _assert_static_prep(complex_vec, max_cx=(1 << n) - n - 1, method="iten")
+
+    real_vec = _random_state(n, is_complex=False, seed=315)
+    _assert_static_prep(real_vec, max_cx=(1 << n) - 2, method="mottonen")
+    _assert_static_prep(real_vec, max_cx=(1 << n) - n - 1, method="iten")
+
+    # Explicit mottonen on an exact complex state uses 0 controlled T-gates.
+    ops = count_ops(meas_behavior="0")(_make_jasp_prep(n, const_vec=complex_vec, controlled=True, method="mottonen"))()
+    assert ops.get("t", 0) + ops.get("t_dg", 0) == 0
 
 
 def test_auto_does_not_call_qiskit(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -323,7 +349,7 @@ def test_jasp_traced_exact_and_resources(n: int, is_complex: bool) -> None:
         qv = QuantumFloat(n)
         h(ctrl)
         with control(ctrl):
-            prepare(qv, vec, method="iten")
+            prepare(qv, vec, method="mottonen")
             with invert():
                 prepare(qv, vec_np, method="iten")
         h(ctrl)
@@ -374,7 +400,7 @@ def test_jasp_traced_reversed_endianness(reversed: bool, is_complex: bool) -> No
     @terminal_sampling(shots=50)
     def check(vec):
         qv = QuantumFloat(n)
-        prepare(qv, vec, reversed=reversed, method="iten")
+        prepare(qv, vec, reversed=reversed, method="mottonen")
         with invert():
             prepare(qv, vec_np, reversed=reversed, method="iten")
         return qv
@@ -390,7 +416,7 @@ def test_jasp_traced_basis_states_zero_norm_branches(n: int, dtype) -> None:
     @terminal_sampling(shots=10)
     def main(idx):
         qv = QuantumFloat(n)
-        qv.init_state(jnp.zeros(1 << n, dtype=dtype).at[idx].set(1.0), method="iten")
+        qv.init_state(jnp.zeros(1 << n, dtype=dtype).at[idx].set(1.0), method="mottonen")
         return qv
 
     for idx in range(1 << n):
@@ -417,7 +443,7 @@ def test_approx_gaussian_compression_and_fidelity(is_complex: bool) -> None:
     vec = _gaussian_state(n, is_complex=is_complex)
 
     qv_approx = QuantumVariable(n)
-    prepare(qv_approx, vec, method="iten", threshold=1e-2)
+    prepare(qv_approx, vec, method="mottonen", threshold=1e-2)
     got = _logical_statevector(qv_approx)
     cx_approx = qv_approx.qs.compile().count_ops().get("cx", 0)
 
@@ -434,13 +460,13 @@ def test_approx_custom_control_exact_unitary(is_complex: bool) -> None:
     vec = _gaussian_state(n, is_complex=is_complex)
 
     qv_unc = QuantumVariable(n)
-    prepare(qv_unc, vec, method="iten", threshold=2e-2)
+    prepare(qv_unc, vec, method="mottonen", threshold=2e-2)
     u_unc = qv_unc.qs.compile().get_unitary()
 
     ctrl = QuantumBool()
     qv_ctrl = QuantumVariable(n)
     with control(ctrl):
-        prepare(qv_ctrl, vec, method="iten", threshold=2e-2)
+        prepare(qv_ctrl, vec, method="mottonen", threshold=2e-2)
     u_ctrl = qv_ctrl.qs.compile().get_unitary()
 
     dim = 1 << n
@@ -458,7 +484,7 @@ def test_approx_jasp_concrete_aot_and_zero_t_gates(is_complex: bool) -> None:
         c = QuantumBool()
         qv = QuantumFloat(n)
         with control(c):
-            prepare(qv, vec, method="iten", threshold=2e-2)
+            prepare(qv, vec, method="mottonen", threshold=2e-2)
         return c, qv
 
     prim_names = {eqn.primitive.name for eqn in make_jaspr(fn_ctrl)().eqns}
@@ -475,8 +501,10 @@ def test_approx_threshold_validation_errors() -> None:
     vec = _gaussian_state(3)
     with pytest.raises(ValueError, match="non-negative"):
         prepare(QuantumVariable(3), vec, threshold=-1e-3)
-    with pytest.raises(ValueError, match="method='auto' or 'iten'"):
+    with pytest.raises(ValueError, match="method='auto' or 'mottonen'"):
         prepare(QuantumVariable(3), vec, method="qiskit", threshold=1e-2)
+    with pytest.raises(ValueError, match="method='auto' or 'mottonen'"):
+        prepare(QuantumVariable(3), vec, method="iten", threshold=1e-2)
 
     def traced_fn(v):
         qv = QuantumFloat(3)
@@ -485,3 +513,11 @@ def test_approx_threshold_validation_errors() -> None:
 
     with pytest.raises(ValueError, match="concrete statevectors"):
         make_jaspr(traced_fn)(jnp.asarray(vec))
+
+    def traced_iten_fn(v):
+        qv = QuantumFloat(3)
+        prepare(qv, v, method="iten")
+        return qv
+
+    with pytest.raises(ValueError, match="concrete statevectors"):
+        make_jaspr(traced_iten_fn)(jnp.asarray(vec))

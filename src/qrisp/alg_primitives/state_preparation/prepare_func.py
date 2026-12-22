@@ -27,6 +27,10 @@ from jax.errors import TracerArrayConversionError
 from qrisp.alg_primitives.state_preparation.iten_state_preparation import (
     prepare_iten,
 )
+from qrisp.alg_primitives.state_preparation.mottonen_state_preparation import (
+    extract_uniform_phase_real,
+    prepare_mottonen,
+)
 from qrisp.alg_primitives.state_preparation.qiskit_state_preparation import (
     prepare_qiskit,
 )
@@ -120,14 +124,20 @@ def prepare(
         If ``True``, applies a bit-reversal permutation (big-endian ordering).
         Default is ``False``.
 
-    method : {'auto', 'iten', 'qiskit', 'qswitch'}, optional
+    method : {'auto', 'iten', 'mottonen', 'qiskit', 'qswitch'}, optional
         Compilation method for state preparation. Possible values are:
 
-        - ``'auto'``: uses the native ``'iten'`` backend (ahead-of-time NumPy
-          synthesis with pruning for concrete arrays, branchless JAX synthesis
-          for traced arrays in Jasp mode).
-        - ``'iten'``: native Möttönen (real) / Iten et al. (complex) synthesis.
-          Supports both concrete and traced arrays with zero Qiskit dependency.
+        - ``'auto'``: selects the best native backend automatically —
+          :func:`prepare_mottonen` for real (or uniform-phase) states, traced
+          JAX arrays, and approximate synthesis (``threshold > 0``);
+          :func:`prepare_iten` for exact concrete complex states.
+        - ``'iten'``: Iten et al. (2016) ``UCGate`` up-to-diagonal synthesis
+          for exact concrete statevectors (at most ``2**n - n - 1`` CNOTs,
+          ``O(n)`` controlled T-gates when controlled).
+        - ``'mottonen'``: Möttönen et al. (2004) ``UCR_y`` / ``UCR_z``
+          synthesis. Supports concrete and traced arrays, optional FABLE
+          compression (``threshold > 0``), and uses 0 controlled T-gates when
+          controlled.
         - ``'qiskit'``: requires concrete arrays (e.g. NumPy) and Qiskit.
         - ``'qswitch'``: supports traced arrays via ``q_switch`` in Jasp mode.
           Note that only power-of-two length validation is performed in Jasp mode.
@@ -136,7 +146,7 @@ def prepare(
 
     threshold : float, optional
         Approximation threshold for reducing gate count on concrete inputs
-        (supported for ``method="auto"`` and ``"iten"``). Internal rotation
+        (supported for ``method="auto"`` and ``"mottonen"``). Internal rotation
         angles with magnitude ``<= threshold`` are omitted, which cancels
         redundant CNOTs at the cost of a small approximation error.
 
@@ -214,19 +224,31 @@ def prepare(
         a state with 64 or more qubits using the ``qswitch`` method.
 
     """
-    if method not in {"auto", "iten", "qiskit", "qswitch"}:
-        raise ValueError("method must be 'auto', 'iten', 'qiskit', or 'qswitch'")
+    if method not in {"auto", "iten", "mottonen", "qiskit", "qswitch"}:
+        raise ValueError("method must be 'auto', 'iten', 'mottonen', 'qiskit', or 'qswitch'")
     if threshold < 0.0:
         raise ValueError("threshold must be non-negative.")
 
     target_array = _coerce_and_validate_state(qv, target_array)
 
-    if method in {"auto", "iten"}:
-        prepare_iten(qv, target_array, reversed, threshold=threshold)
+    if method == "auto":
+        use_mottonen = (
+            not isinstance(target_array, np.ndarray)
+            or threshold > 0.0
+            or extract_uniform_phase_real(target_array)[0] is not None
+        )
+        if use_mottonen:
+            prepare_mottonen(qv, target_array, reversed, threshold=threshold)
+        else:
+            prepare_iten(qv, target_array, reversed)
+    elif method == "mottonen":
+        prepare_mottonen(qv, target_array, reversed, threshold=threshold)
     else:
         if threshold > 0.0:
-            raise ValueError("threshold > 0 is only supported for method='auto' or 'iten'.")
-        if method == "qiskit":
+            raise ValueError("threshold > 0 is only supported for method='auto' or 'mottonen'.")
+        if method == "iten":
+            prepare_iten(qv, target_array, reversed)
+        elif method == "qiskit":
             prepare_qiskit(qv, target_array, reversed)
         else:
             prepare_qswitch(qv, target_array, reversed)

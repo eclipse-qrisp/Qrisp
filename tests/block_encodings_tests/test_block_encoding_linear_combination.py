@@ -491,6 +491,7 @@ def test_concrete_coefficients_use_prepare_iten(monkeypatch, via_pytree):
         return wrapper
 
     monkeypatch.setattr(prepare_func, "prepare_iten", record("iten", prepare_func.prepare_iten))
+    monkeypatch.setattr(prepare_func, "prepare_mottonen", record("mottonen", prepare_func.prepare_mottonen))
     monkeypatch.setattr(prepare_func, "prepare_qiskit", record("qiskit", prepare_func.prepare_qiskit))
     monkeypatch.setattr(prepare_func, "prepare_qswitch", record("qswitch", prepare_func.prepare_qswitch))
 
@@ -523,7 +524,7 @@ def test_concrete_coefficients_use_prepare_iten(monkeypatch, via_pytree):
     for name, value in observed.items():
         assert not isinstance(value, jax.core.Tracer), f"{name} became a tracer"
     assert np.isclose(observed["alpha"], 4.0)
-    assert methods and set(methods) == {"iten"}
+    assert methods and set(methods) == {"mottonen"}
 
 
 def test_linear_combination_compiles_to_few_equations():
