@@ -22,19 +22,18 @@ import copy
 import re
 from collections.abc import Callable
 from fractions import Fraction
-from functools import lru_cache, partial
+from functools import partial
 from typing import TYPE_CHECKING
 
 import numpy as np
 
 from qrisp.circuit import (
+    Clbit,
     ControlledOperation,
     HGate,
     QuantumCircuit,
-    RXXGate,
     RYGate,
     RZGate,
-    RZZGate,
     SwapGate,
     SXGate,
     ZGate,
@@ -48,7 +47,7 @@ if TYPE_CHECKING:
     from pyzx.circuit.gates import Gate
     from pyzx.graph.base import BaseGraph
 
-    from qrisp import Clbit, Instruction, Operation, Qubit
+    from qrisp import Instruction, Operation, Qubit
 
 
 __all__ = ["convert_to_pyzx", "convert_from_pyzx"]
@@ -149,20 +148,21 @@ def _measurement_clbit(
 
     A PyZX measurement can say where its result goes in three ways:
 
-    - By name, such as ``meas[1]``. Names are remembered, so several
-      measurements with the same name write to the same Qrisp bit.
+    - By name, such as ``meas[1]``. ``symbol_map`` gives the declared bit for
+      names that :func:`_named_destination_layout` could place. Any other name
+      gets a new classical bit named after it. Names are remembered, so
+      several measurements with the same name write to the same Qrisp bit.
     - By number, such as ``result_bit=2``. This uses the matching bit that the
       circuit already has.
     - Not at all. In that case a new classical bit is created.
 
     A name wins over a number if both are given. If the number is outside the
-    bits the circuit declares, a ``ValueError`` is raised. The ``symbol_map``
-    remembers names that have already been seen.
+    bits the circuit declares, a ``ValueError`` is raised.
     """
     if result_symbol is not None:
         clbit = symbol_map.get(result_symbol)
         if clbit is None:
-            clbit = qc.add_clbit()
+            clbit = qc.add_clbit(Clbit(result_symbol))
             symbol_map[result_symbol] = clbit
         return clbit
 
@@ -177,59 +177,49 @@ def _measurement_clbit(
     return qc.add_clbit()
 
 
-def _symbol_clbit_layout(gates: list[Gate], declared_bits: int) -> dict[str, int]:
-    """Work out which declared classical bit each named PyZX register entry uses.
+def _named_destination_layout(measurements: list[Gate], declared_bits: int, numbered: bool) -> dict[str, int] | None:
+    """Place named PyZX measurement destinations, such as ``meas[1]``, on the declared bits.
 
-    PyZX can name a measurement destination like ``meas[1]``, but it only tells
-    us the total number of classical bits, not where each register starts. This
-    function fills that gap: it gives every name an index among the circuit's
-    declared bits.
+    PyZX's QASM parser stores every destination as a name. The circuit only
+    records the total number of classical bits, not where each register
+    starts. The names can therefore be placed only when they all belong to one
+    register whose highest index is the last declared bit: that register then
+    holds every declared bit, and ``meas[i]`` is bit ``i``. This covers the
+    common single-register case.
 
-    Register ``c`` is placed first because PyZX treats ``result_bit=i`` as
-    ``c[i]``. Other registers follow in the order they first appear.
-
-    Names that do not look like ``register[index]`` are skipped. If the names
-    do not fit in the declared bits, an empty mapping is returned and those
-    measurements will each get a new classical bit.
+    Otherwise ``None`` is returned, and the caller gives each name a classical
+    bit of its own, named after it, instead of guessing positions.
+    ``numbered`` says whether some measurement uses only ``result_bit``. PyZX
+    reads ``result_bit=i`` as ``c[i]``, so then only register ``c`` can be
+    placed. Names that do not look like ``register[index]`` are skipped here
+    and always get a bit of their own.
 
     Examples
     --------
     >>> from pyzx.circuit.gates import Measurement
     >>> gates = [Measurement(0, result_symbol="meas[1]"), Measurement(1, result_symbol="meas[0]")]
-    >>> _symbol_clbit_layout(gates, 2)
+    >>> _named_destination_layout(gates, 2, numbered=False)
     {'meas[1]': 1, 'meas[0]': 0}
-    >>> gates = [Measurement(0, result_symbol="a[0]"), Measurement(1, result_bit=0)]
-    >>> _symbol_clbit_layout(gates, 2)
-    {'a[0]': 1}
+    >>> gates = [Measurement(0, result_symbol="a[0]"), Measurement(1, result_symbol="c[1]")]
+    >>> _named_destination_layout(gates, 3, numbered=False) is None
+    True
 
     """
-    register_sizes: dict[str, int] = {"c": 0}
-    indexed_symbols: dict[str, tuple[str, int]] = {}
-    for gate in gates:
-        if gate.name != "Measurement":
-            continue
-        symbol = getattr(gate, "result_symbol", None)
-        if symbol is None:
-            if gate.result_bit is not None:
-                register_sizes["c"] = max(register_sizes["c"], gate.result_bit + 1)
-            continue
-        match = re.fullmatch(r"(\w+)\[(\d+)\]", symbol)
-        if match is None or symbol in indexed_symbols:
-            continue
-        register, index = match.group(1), int(match.group(2))
-        register_sizes[register] = max(register_sizes.get(register, 0), index + 1)
-        indexed_symbols[symbol] = (register, index)
+    indices: dict[str, int] = {}
+    registers: set[str] = set()
+    for gate in measurements:
+        match = re.fullmatch(r"(\w+)\[(\d+)\]", gate.result_symbol or "")
+        if match is not None:
+            registers.add(match.group(1))
+            indices[gate.result_symbol] = int(match.group(2))
 
-    if sum(register_sizes.values()) > declared_bits:
+    if not indices:
         return {}
-
-    offsets: dict[str, int] = {}
-    offset = 0
-    # ``register_sizes`` starts with ``c``, so it is placed at bit 0.
-    for register, size in register_sizes.items():
-        offsets[register] = offset
-        offset += size
-    return {symbol: offsets[register] + index for symbol, (register, index) in indexed_symbols.items()}
+    if len(registers) > 1 or max(indices.values()) + 1 != declared_bits:
+        return None
+    if numbered and registers != {"c"}:
+        return None
+    return indices
 
 
 def _unsupported_names(circuit: QuantumCircuit) -> list[str]:
@@ -337,79 +327,14 @@ _QRISP_TO_PYZX: dict[str, str | Callable[..., None]] = {
 _QRISP_SKIP_GATES = frozenset({"qb_alloc", "qb_dealloc", "gphase", "id", "barrier"})
 
 
-# Standard Qrisp gates that carry a definition even though they map directly to a
-# PyZX gate. Their definitions are compared against freshly built canonical gates
-# so that custom operations reusing one of these names are still transpiled.
-_STANDARD_DEFINITIONAL_GATES: dict[str, Callable[..., Operation]] = {
-    "swap": SwapGate,
-    "rzz": RZZGate,
-    "rxx": RXXGate,
-}
-
-
-def _definition_signature(circuit: QuantumCircuit) -> tuple[tuple[str, str, tuple[int, ...], tuple[str, ...]], ...]:
-    """Describe a gate definition as a comparable tuple.
-
-    Qubit names are replaced by their position, so two definitions can be
-    compared even if they use different qubit objects.
-    """
-    qubit_indices = {qubit: i for i, qubit in enumerate(circuit.qubits)}
-    return tuple(
-        (
-            instr.op.name,
-            repr(getattr(instr.op, "params", ())),
-            tuple(qubit_indices[qubit] for qubit in instr.qubits),
-            tuple(clbit.identifier for clbit in instr.clbits),
-        )
-        for instr in circuit.data
-    )
-
-
-@lru_cache(maxsize=None)
-def _standard_definition_signature(name: str, params: tuple) -> tuple[tuple, int] | None:
-    """Return the expected definition signature for a standard Qrisp gate.
-
-    Returns ``None`` if the gate has no standard definition or cannot be built
-    from the given parameters. Results are cached for speed.
-    """
-    factory = _STANDARD_DEFINITIONAL_GATES.get(name)
-    if factory is None:
-        return None
-    try:
-        canonical = factory(*params)
-    except (TypeError, ValueError):
-        return None
-    if canonical.definition is None:
-        return None
-    return _definition_signature(canonical.definition), canonical.num_qubits
-
-
-def _has_standard_definition(op: Operation) -> bool:
-    """Check whether an operation is a standard gate with its usual definition.
-
-    This helps tell a real standard gate from a custom gate that happens to
-    use the same name.
-    """
-    if op.definition is None:
-        return False
-    expected = _standard_definition_signature(op.name, tuple(getattr(op, "params", ())))
-    if expected is None:
-        return False
-    signature, num_qubits = expected
-    return op.num_qubits == num_qubits and _definition_signature(op.definition) == signature
-
-
 def _is_native_operation(op: Operation) -> bool:
     """Check whether an operation can be converted to PyZX directly.
 
-    A matching gate name is not enough, because a custom gate may reuse a
-    standard name. Controlled gates are checked through their base operation.
+    Operations are identified by name, as in Qrisp's other converters. A custom
+    gate that reuses a standard name is therefore converted as that standard
+    gate.
     """
-    if op.name not in _QRISP_TO_PYZX and op.name not in _QRISP_SKIP_GATES:
-        return False
-    if isinstance(op, ControlledOperation):
-        return _is_native_operation(op.base_operation)
-    return op.definition is None or _has_standard_definition(op)
+    return op.name in _QRISP_TO_PYZX or op.name in _QRISP_SKIP_GATES
 
 
 def _zero_control_indices(op: Operation) -> list[int]:
@@ -438,8 +363,6 @@ def _emit_pyzx_gate(
     name = instr.op.name
     if name in _QRISP_SKIP_GATES:
         return
-    if not _is_native_operation(instr.op):
-        raise ValueError(f"Operation {name!r} could not be transpiled to a native PyZX gate.")
 
     params = instr.op.params if hasattr(instr.op, "params") else []
     pyzx_op_qubits = [qubit_map[qubit] for qubit in instr.qubits]
@@ -756,11 +679,17 @@ def convert_from_pyzx(pyzx_input: Circuit | BaseGraph) -> QuantumCircuit:
     if getattr(pyzx_circuit, "_postselect_qubits", None):
         raise ValueError("PyZX circuits with postselected measurements cannot be converted to Qrisp.")
 
+    measurements = [gate for gate in pyzx_circuit.gates if gate.name == "Measurement"]
+    numbered = any(gate.result_symbol is None and gate.result_bit is not None for gate in measurements)
     declared_bits = pyzx_circuit.bits
+    layout = _named_destination_layout(measurements, declared_bits, numbered)
+    if layout is None and not numbered:
+        # The named destinations cannot be matched to the declared bits, and no
+        # measurement refers to those bits by number, so leave them out.
+        declared_bits = 0
+
     qc = QuantumCircuit(pyzx_circuit.qubits, declared_bits)
-    measurement_symbols: dict[str, Clbit] = {
-        symbol: qc.clbits[index] for symbol, index in _symbol_clbit_layout(pyzx_circuit.gates, declared_bits).items()
-    }
+    measurement_symbols: dict[str, Clbit] = {symbol: qc.clbits[index] for symbol, index in (layout or {}).items()}
 
     gate_table = _qrisp_gate_table(qc, declared_bits, measurement_symbols)
 

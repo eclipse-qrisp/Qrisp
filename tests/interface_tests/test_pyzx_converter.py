@@ -24,10 +24,8 @@ from qrisp.circuit import Instruction, Operation
 from qrisp.circuit import standard_operations as qrisp_ops
 from qrisp.interface.converter.pyzx_converter import (
     _emit_phase_gate,
-    _has_standard_definition,
     _import_pyzx,
     _phase,
-    _standard_definition_signature,
     _ungadget,
     _zero_control_indices,
 )
@@ -592,36 +590,6 @@ def test_import_pyzx_compatibility(
 
 
 @pytest.mark.parametrize(
-    "name, params",
-    [
-        ("swap", (0,)),
-        ("definitionless_gate", ()),
-    ],
-    ids=["invalid_parameters", "no_definition"],
-)
-def test_standard_definition_signature_returns_none(
-    monkeypatch: pytest.MonkeyPatch,
-    name: str,
-    params: tuple,
-) -> None:
-    """A missing signature is returned for invalid parameters or a definition-less canonical gate."""
-    module = sys.modules["qrisp.interface.converter.pyzx_converter"]
-    monkeypatch.setitem(
-        module._STANDARD_DEFINITIONAL_GATES,
-        "definitionless_gate",
-        lambda *params: SimpleNamespace(definition=None),
-    )
-
-    assert _standard_definition_signature(name, params) is None
-
-
-@pytest.mark.parametrize("name", ["x", "h"])
-def test_has_standard_definition_without_definition(name: str) -> None:
-    """An operation without a definition is not treated as a standard gate definition."""
-    assert _has_standard_definition(Operation(name=name, num_qubits=1)) is False
-
-
-@pytest.mark.parametrize(
     "qubits, params, match",
     [
         ([0, 1], [0.3], "exactly one target qubit"),
@@ -769,45 +737,6 @@ def test_qrisp_transpilation() -> None:
     check_roundtrip(qc)
 
 
-@pytest.mark.parametrize("skip_transpile", [False, True], ids=["transpiled", "emission_guard"])
-@pytest.mark.parametrize("name", ["x", "swap"])
-def test_custom_operation_named_native_uses_definition(
-    monkeypatch: pytest.MonkeyPatch,
-    skip_transpile: bool,
-    name: str,
-) -> None:
-    """A custom operation sharing a native name is transpiled via its definition."""
-    source = QuantumCircuit(1)
-    source.h(0)
-    custom = source.to_gate(name=name)
-
-    qc = QuantumCircuit(1)
-    qc.append(custom, [0])
-
-    if skip_transpile:
-        monkeypatch.setattr(
-            "qrisp.interface.converter.pyzx_converter._transpile",
-            lambda circuit, *args, **kwargs: circuit,
-        )
-        with pytest.raises(ValueError, match="could not be transpiled to a native PyZX gate"):
-            qc.to_pyzx()
-    else:
-        assert [gate.name for gate in qc.to_pyzx().gates] == ["HAD"]
-
-
-@pytest.mark.parametrize("name, num_ctrl_qubits", [("x", 1), ("z", 2), ("p", 1)])
-def test_controlled_custom_operation_named_native_uses_definition(name: str, num_ctrl_qubits: int) -> None:
-    """A controlled custom operation whose base shares a native name is transpiled via its definition."""
-    source = QuantumCircuit(1)
-    source.h(0)
-    custom = source.to_gate(name=name)
-
-    qc = QuantumCircuit(num_ctrl_qubits + 1)
-    qc.append(custom.control(num_ctrl_qubits), list(range(num_ctrl_qubits + 1)))
-
-    check_qrisp_to_pyzx(qc)
-
-
 # ---------------------------------------------------------------------------
 # Metadata and measurement tests
 # ---------------------------------------------------------------------------
@@ -945,10 +874,9 @@ QASM_HEADER = 'OPENQASM 2.0;\ninclude "qelib1.inc";\nqreg q[2];\n'
     [
         ("creg meas[2];", "measure q[0] -> meas[0];\nmeasure q[1] -> meas[1];", [0, 1]),
         ("creg c[2];", "measure q[0] -> c[1];\nmeasure q[1] -> c[0];", [1, 0]),
-        ("creg a[1];\ncreg c[2];", "measure q[0] -> a[0];\nmeasure q[1] -> c[1];", [2, 1]),
         ("creg meas[2];", "measure q -> meas;", [0, 1]),
     ],
-    ids=["non_c_register", "out_of_order", "multiple_registers", "register_broadcast"],
+    ids=["non_c_register", "out_of_order", "register_broadcast"],
 )
 def test_measurement_qasm_registers_use_declared_bits(
     registers: str, measurements: str, expected_indices: list[int]
@@ -963,26 +891,53 @@ def test_measurement_qasm_registers_use_declared_bits(
 
 
 @pytest.mark.parametrize(
-    "destinations, expected_indices",
+    "registers, measurements",
     [
-        ([{"result_bit": 0}, {"result_symbol": "x[0]"}], [0, 1]),
-        ([{"result_symbol": "a[0]"}, {"result_bit": 0}], [1, 0]),
-        ([{"result_symbol": "a[0]"}, {"result_symbol": "c[0]"}], [1, 0]),
-        ([{"result_bit": 1}, {"result_symbol": "c[1]"}], [1, 1]),
+        ("creg a[1];\ncreg c[2];", "measure q[0] -> a[0];\nmeasure q[1] -> c[1];"),
+        ("creg c[2];\ncreg a[1];", "measure q[0] -> a[0];\nmeasure q[1] -> c[1];"),
+        ("creg meas[3];", "measure q[0] -> meas[0];\nmeasure q[1] -> meas[1];"),
     ],
-    ids=["bit_then_other_register", "other_register_then_bit", "c_register_second", "bit_matches_c_symbol"],
+    ids=["multiple_registers", "multiple_registers_reversed", "register_partly_measured"],
+)
+def test_measurement_qasm_unplaceable_registers_get_named_clbits(registers: str, measurements: str) -> None:
+    """When PyZX's bit count does not say where a register starts, each name gets a clbit named after it."""
+    c = Circuit.from_qasm(f"{QASM_HEADER}{registers}\n{measurements}\n")
+
+    qc = QuantumCircuit.from_pyzx(c)
+
+    symbols = [gate.result_symbol for gate in c.gates]
+    assert [clbit.identifier for clbit in qc.clbits] == symbols
+    assert [instr.clbits[0].identifier for instr in qc.data] == symbols
+
+
+@pytest.mark.parametrize(
+    "destinations, expected_indices, expected_bits",
+    [
+        ([{"result_bit": 0}, {"result_symbol": "x[0]"}], [0, 2], 3),
+        ([{"result_symbol": "a[0]"}, {"result_bit": 0}], [2, 0], 3),
+        ([{"result_bit": 0}, {"result_symbol": "x[1]"}], [0, 2], 3),
+        ([{"result_symbol": "a[0]"}, {"result_symbol": "c[0]"}], [0, 1], 2),
+        ([{"result_bit": 1}, {"result_symbol": "c[1]"}], [1, 1], 2),
+    ],
+    ids=[
+        "bit_then_other_register",
+        "other_register_then_bit",
+        "bit_and_other_register_filling_bits",
+        "two_registers",
+        "bit_matches_c_symbol",
+    ],
 )
 def test_measurement_mixed_destinations_follow_pyzx_c_register(
-    destinations: list[dict[str, int | str]], expected_indices: list[int]
+    destinations: list[dict[str, int | str]], expected_indices: list[int], expected_bits: int
 ) -> None:
-    """``result_bit=i`` and ``c[i]`` share a clbit, and other registers never overlap them."""
+    """``result_bit=i`` and ``c[i]`` share a clbit, and other registers get clbits of their own."""
     c = Circuit(2, bit_amount=2)
     for qubit, destination in enumerate(destinations):
         c.add_gate(pyzx_gates.Measurement(qubit, **destination))
 
     qc = QuantumCircuit.from_pyzx(c)
 
-    assert len(qc.clbits) == c.bits
+    assert len(qc.clbits) == expected_bits
     assert [qc.clbits.index(instr.clbits[0]) for instr in qc.data] == expected_indices
 
 

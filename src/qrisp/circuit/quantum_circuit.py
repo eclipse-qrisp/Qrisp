@@ -2309,10 +2309,13 @@ class QuantumCircuit:
         ``DiscardBit``, and ``ConditionalGate``, raise ``ValueError``.
 
         A measurement uses the declared ``Clbit`` objects. ``result_bit`` picks
-        a bit (``result_bit=i`` means ``c[i]``). A name such as ``meas[1]`` is
-        mapped to the declared register. A measurement without a destination
-        gets a new clbit. The round trip can differ by a global phase. Symbols
-        must be replaced by numbers before conversion.
+        a bit (``result_bit=i`` means ``c[i]``). A name such as ``meas[1]``,
+        which is how PyZX stores destinations read from QASM, goes to declared
+        bit ``1`` if a single register fills all declared bits. PyZX does not
+        record where each register starts, so with several registers every
+        name gets a ``Clbit`` of its own, named after it. A measurement without
+        a destination gets a new clbit. The round trip can differ by a global
+        phase. Symbols must be replaced by numbers before conversion.
 
         Examples
         --------
