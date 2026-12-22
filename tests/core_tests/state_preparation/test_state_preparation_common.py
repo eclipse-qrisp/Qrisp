@@ -14,14 +14,23 @@
 # * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
 # ********************************************************************************
 
-"""Shared exact numerical tests run against both Iten and Möttönen state preparation."""
+"""Shared exact numerical tests run against both Iten and Möttönen state preparation.
+
+Every test is parametrized over ``method in {"iten", "mottonen"}`` and covers:
+- Dense random real/complex statevectors (``n = 1..6``, little- and big-endian)
+  with 0 ancillas, exact global phase, and theoretical CNOT upper bounds.
+- Control pruning on basis, uniform, complex product, and 5-qubit GHZ states.
+- Controlled preparation unitaries matching ``block_diag(I, U)`` (``n = 1..4``).
+- Control/invert composition and non-zero qubit offset in a shared session.
+- Input edge cases: Python lists, near-zero amplitudes (incl. issue #1116),
+  ``int64``/``float32``/``complex64`` dtypes, zero-leading pairs, and orthogonal pairs.
+"""
 
 from __future__ import annotations
 
 import numpy as np
 import pytest
 from _state_preparation_helpers import (
-    EDGE_CASE_STATES,
     SV_ATOL,
     assert_controlled_unitary,
     assert_static_prep,
@@ -34,6 +43,17 @@ from _state_preparation_helpers import (
 
 from qrisp import QuantumBool, QuantumVariable, control, h, invert, prepare
 from qrisp.misc.utility import EPSILON
+
+_EDGE_CASE_STATES = [
+    pytest.param(np.array([0.0, 1.0, 0.0, 1j]), id="zero_leading_pairs"),
+    pytest.param(np.array([0.0, 1.0, 1j, 0.0]), id="mixed_zero_leading"),
+    pytest.param(np.array([1.0, 0.0, 0.0, 1j]), id="orthogonal_pair"),
+    pytest.param(np.array([1.0, 0.0, 0.0, 1.0, 0.0, 1j, 1.0, 0.0]), id="orthogonal_3q"),
+    pytest.param(np.array([1.0, 0.0]), id="n1_real_basis"),
+    pytest.param(np.array([0.0, 1j]), id="n1_imag_basis"),
+    pytest.param(np.ones(8) / np.sqrt(8), id="uniform_real_3q"),
+    pytest.param(np.array([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1j]), id="ghz_3q"),
+]
 
 
 @pytest.fixture(params=["iten", "mottonen"])
@@ -132,7 +152,7 @@ def test_prepare_input_dtypes(method: str, dtype) -> None:
     assert_static_prep(vec, method)
 
 
-@pytest.mark.parametrize("vec", EDGE_CASE_STATES)
+@pytest.mark.parametrize("vec", _EDGE_CASE_STATES)
 @pytest.mark.parametrize("reversed", [False, True])
 def test_explicit_edge_case_states(method: str, vec: np.ndarray, reversed: bool) -> None:
     """Verify zero-leading/orthogonal pairs, basis, uniform, and GHZ states."""

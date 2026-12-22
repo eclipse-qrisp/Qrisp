@@ -21,7 +21,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import numpy as np
-import pytest
 
 from qrisp import QuantumBool, QuantumFloat, QuantumVariable, control, prepare
 
@@ -30,17 +29,6 @@ if TYPE_CHECKING:
 
 SV_ATOL: float = 1e-5
 FORBIDDEN_RUNTIME_MATH = {"sin", "cos", "atan2", "sqrt", "exp", "complex", "div", "abs"}
-
-EDGE_CASE_STATES = [
-    pytest.param(np.array([0.0, 1.0, 0.0, 1j]), id="zero_leading_pairs"),
-    pytest.param(np.array([0.0, 1.0, 1j, 0.0]), id="mixed_zero_leading"),
-    pytest.param(np.array([1.0, 0.0, 0.0, 1j]), id="orthogonal_pair"),
-    pytest.param(np.array([1.0, 0.0, 0.0, 1.0, 0.0, 1j, 1.0, 0.0]), id="orthogonal_3q"),
-    pytest.param(np.array([1.0, 0.0]), id="n1_real_basis"),
-    pytest.param(np.array([0.0, 1j]), id="n1_imag_basis"),
-    pytest.param(np.ones(8) / np.sqrt(8), id="uniform_real_3q"),
-    pytest.param(np.array([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1j]), id="ghz_3q"),
-]
 
 
 def random_state(n: int, is_complex: bool, seed: int) -> np.ndarray:
