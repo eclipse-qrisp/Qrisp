@@ -309,6 +309,7 @@ def _ucr_cx_schedule(
     >>> c, o = _ucr_cx_schedule(np.array([0, 3]), np.array([10, 11]))
     >>> c.tolist(), o.tolist()
     ([11, 11], [0, 0, 1, 2])
+
     """
     # Accumulated CNOT mask before each kept rotation, padded with the empty mask on both ends.
     gray = kept_idx ^ (kept_idx >> 1)

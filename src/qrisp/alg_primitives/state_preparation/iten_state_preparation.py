@@ -174,8 +174,7 @@ def prepare_iten(
     """
     if not isinstance(target_array, np.ndarray):
         raise ValueError(
-            "method='iten' only supports concrete statevectors; "
-            "use method='auto' or 'mottonen' for traced arrays."
+            "method='iten' only supports concrete statevectors; use method='auto' or 'mottonen' for traced arrays."
         )
 
     n = int(target_array.shape[0]).bit_length() - 1

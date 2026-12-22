@@ -80,7 +80,7 @@ def extract_uniform_phase_real(
     return None, 0.0
 
 
-def _emit_ucr_layers(
+def _emit_ucr_layers(  # noqa: PLR0913, PLR0917
     qv: QuantumVariable,
     layer_angles: Sequence[_FloatArray],
     layer_active: Sequence[_BoolArray],
