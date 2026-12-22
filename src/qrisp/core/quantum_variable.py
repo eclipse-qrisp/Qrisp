@@ -694,38 +694,14 @@ class QuantumVariable:
             Either a dictionary ``{value: amplitude}`` or a length
             :math:`2^{n}` complex statevector.
 
-        method : {"auto", "iten", "qiskit", "qswitch"}, optional
-            Select the state-preparation backend.
-            The possible options are:
-
-            - ``"auto"`` (default):
-                Use the native ``"iten"`` initializer (ahead-of-time NumPy
-                synthesis for concrete arrays and branchless JAX synthesis
-                for traced arrays in Jasp mode).
-
-            - ``"iten"``:
-                Native Möttönen (real) / Iten et al. (complex) synthesis.
-                Works for both concrete and traced arrays with zero Qiskit
-                dependency.
-
-            - ``"qiskit"``:
-                Force the Qiskit state-preparation circuit. Not available in
-                Jasp mode.
-
-            - ``"qswitch"``:
-                Use the :ref:`q_switch <q_switch>`-based implementation, which
-                is compatible with Jasp mode.
-
-            Defaults to ``"auto"``.
+        method : {"auto", "iten", "mottonen", "qiskit", "qswitch"}, optional
+            Select the state-preparation backend. Defaults to ``"auto"``.
+            See :ref:`prepare <prepare>` for details on the available methods.
 
         threshold : float, optional
             Approximation threshold for reducing gate count on concrete inputs
-            (supported for ``method="auto"`` and ``"iten"``). Internal rotation
-            angles with magnitude ``<= threshold`` are omitted, cancelling
-            redundant CNOTs at the cost of a small approximation error. Most
-            effective for smooth or localized states (values around ``1e-3`` to
-            ``1e-2`` typically keep fidelity above 0.999). Defaults to ``0.0``
-            (exact synthesis).
+            (supported for ``method="auto"`` and ``"mottonen"``). Defaults to
+            ``0.0`` (exact synthesis). See :ref:`prepare <prepare>` for details.
 
 
 
