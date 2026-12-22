@@ -345,34 +345,32 @@ def _ucg_kernel(
     m = int(u3_params.shape[0])
     target = qv[target_idx]
 
-    if ctrl is None:
-        for t in jrange(m - 1):
+    def _gate(t: Any) -> None:
+        if ctrl is None:
             u3(u3_params[t, 0], u3_params[t, 1], u3_params[t, 2], target)
+        else:
+            with control(ctrl):
+                u3(u3_params[t, 0], u3_params[t, 1], u3_params[t, 2], target)
+
+    def _steps(lo: int, n: int) -> None:
+        for offset in jrange(n):
+            t = lo + offset  # pyright: ignore[reportOperatorIssue]
+            _gate(t)
             cx(qv[ctrl_indices[t]], target)
-        u3(u3_params[m - 1, 0], u3_params[m - 1, 1], u3_params[m - 1, 2], target)
+
+    if ctrl is None:
+        _steps(0, m - 1)
+        _gate(m - 1)
         return
 
     # Controlled path: leave all even-parity CNOTs uncontrolled (they cancel to I when ctrl=0)
     # and only control the 1-qubit gates plus the single odd-parity midpoint CNOT.
     mid_pos = m // 2 - 1
-    for t in jrange(mid_pos):
-        with control(ctrl):
-            u3(u3_params[t, 0], u3_params[t, 1], u3_params[t, 2], target)
-        cx(qv[ctrl_indices[t]], target)
-
-    with control(ctrl):
-        u3(u3_params[mid_pos, 0], u3_params[mid_pos, 1], u3_params[mid_pos, 2], target)
+    _steps(0, mid_pos)
+    _gate(mid_pos)
     mcx([ctrl, qv[ctrl_indices[mid_pos]]], target)
-
-    rem = (m - 2) - mid_pos
-    for offset in jrange(rem):
-        t = mid_pos + 1 + offset  # pyright: ignore[reportOperatorIssue]
-        with control(ctrl):
-            u3(u3_params[t, 0], u3_params[t, 1], u3_params[t, 2], target)
-        cx(qv[ctrl_indices[t]], target)
-
-    with control(ctrl):
-        u3(u3_params[m - 1, 0], u3_params[m - 1, 1], u3_params[m - 1, 2], target)
+    _steps(mid_pos + 1, (m - 2) - mid_pos)
+    _gate(m - 1)
 
 
 def apply_ucr(  # noqa: PLR0913, PLR0917
