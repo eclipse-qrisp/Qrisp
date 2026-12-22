@@ -126,7 +126,7 @@ def u2_to_u3(U: NDArray[np.complex128]) -> tuple[NDArray[np.float64], float]:
 # ---------------------------------------------------------------------------
 
 
-def reduce_controls_np(
+def reduce_controls(
     gate_table: NDArray[Any],
     nonzero_mask: NDArray[np.bool_],
     ctrl_indices: list[int],

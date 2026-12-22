@@ -43,7 +43,7 @@ from numpy.typing import NDArray
 from qrisp.alg_primitives.state_preparation.ucg_synthesis import (
     EPS,
     apply_ucr,
-    reduce_controls_np,
+    reduce_controls,
 )
 from qrisp.core.gate_application_functions import gphase, ry, rz
 
@@ -73,6 +73,26 @@ def extract_uniform_phase_real(
     if float(np.max(np.abs(np.imag(rotated)))) <= EPS * max_abs:
         return np.real(rotated).astype(np.float64, copy=False), phase
     return None, 0.0
+
+
+def _emit_ucr_layers(
+    qv: QuantumVariable,
+    layer_angles: list[Any],
+    layer_active: list[Any],
+    qmap: list[int],
+    gate_fn: Any,
+    is_np: bool,
+    threshold: float,
+) -> None:
+    """Emit UCR layers top-down (MSB -> LSB), dropping redundant controls for concrete inputs."""
+    n = len(qmap)
+    for layer_idx in range(n):
+        target_bit = n - 1 - layer_idx
+        ctrls = qmap[target_bit + 1 :]
+        angles = layer_angles[layer_idx]
+        if is_np:
+            angles, ctrls = reduce_controls(angles, layer_active[layer_idx], ctrls)
+        apply_ucr(qv, angles, ctrls, qmap[target_bit], gate_fn, threshold=threshold)
 
 
 # https://arxiv.org/abs/quant-ph/0407010
@@ -115,13 +135,7 @@ def _prepare_real(
         curr = norms
 
     # 2. Top-down pass (MSB -> LSB): prepare each qubit conditioned on higher bits.
-    for layer_idx in range(n):
-        target_bit = n - 1 - layer_idx
-        ctrls = qmap[target_bit + 1 :]
-        angles = layer_angles[layer_idx]
-        if is_np:
-            angles, ctrls = reduce_controls_np(angles, layer_active[layer_idx], ctrls)
-        apply_ucr(qv, angles, ctrls, qmap[target_bit], ry, threshold=threshold)
+    _emit_ucr_layers(qv, layer_angles, layer_active, qmap, ry, is_np, threshold)
 
 
 # https://arxiv.org/abs/quant-ph/0407010
@@ -169,13 +183,7 @@ def _prepare_complex(
         curr_active = layer_active[layer_idx]
 
     # 3. Top-down phase emission (MSB -> LSB) plus exact global phase.
-    for layer_idx in range(n):
-        target_bit = n - 1 - layer_idx
-        ctrls = qmap[target_bit + 1 :]
-        deltas = layer_deltas[layer_idx]
-        if is_np:
-            deltas, ctrls = reduce_controls_np(deltas, layer_active[layer_idx], ctrls)
-        apply_ucr(qv, deltas, ctrls, qmap[target_bit], rz, threshold=threshold)
+    _emit_ucr_layers(qv, layer_deltas, layer_active, qmap, rz, is_np, threshold)
 
     if is_np:
         _emit_gphase(float(curr[0]), qv[qmap[0]])
