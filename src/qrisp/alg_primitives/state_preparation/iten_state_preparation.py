@@ -41,7 +41,7 @@ from qrisp.alg_primitives.state_preparation.ucg_synthesis import (
     EPS,
     apply_ucg,
     decompose_ucg,
-    reduce_controls_np,
+    reduce_controls,
 )
 from qrisp.core.gate_application_functions import gphase
 
@@ -62,29 +62,32 @@ def _build_pair_unitaries(
     state: NDArray[np.complex128],
 ) -> tuple[NDArray[np.complex128], NDArray[np.bool_], NDArray[np.complex128]]:
     """Build phase-canonicalized 2x2 preparation unitaries for adjacent amplitude pairs."""
-    pairs = state.reshape(-1, 2)
-    a, b = pairs[:, 0], pairs[:, 1]
+    a, b = state[0::2], state[1::2]
     abs_a, abs_b = np.abs(a), np.abs(b)
     r = np.hypot(abs_a, abs_b)
     active = r > EPS
-    safe_r = np.where(active, r, 1.0)
 
     # Factor out each pair's common phase into the parent amplitude so separable
     # product states produce identical 2x2 unitaries across controls.
-    pair_phase = np.where(abs_a > EPS, np.angle(a), np.where(abs_b > EPS, np.angle(b), 0.0))
-    phase_factor = np.exp(1j * pair_phase)
-    a_c = a * np.conj(phase_factor)
-    b_c = b * np.conj(phase_factor)
+    use_a = abs_a > EPS
+    ref = np.where(use_a, a, b)
+    ref_abs = np.where(use_a, abs_a, abs_b)
+    phase_factor = np.where(active, ref / np.where(active, ref_abs, 1.0), 1.0)
+    parent = r * phase_factor
 
-    u00 = np.where(active, a_c / safe_r, 1.0 + 0.0j)
-    u10 = np.where(active, b_c / safe_r, 0.0 + 0.0j)
-    u01 = np.where(active, -np.conj(b_c) / safe_r, 0.0 + 0.0j)
-    u11 = np.where(active, np.conj(a_c) / safe_r, 1.0 + 0.0j)
-    U = np.stack([np.stack([u00, u01], axis=-1), np.stack([u10, u11], axis=-1)], axis=-2)
-    return U, active, r * phase_factor
+    safe_parent = np.where(active, parent, 1.0)
+    c = np.where(active, a / safe_parent, 1.0)
+    s = np.where(active, b / safe_parent, 0.0)
+
+    U = np.empty((a.size, 2, 2), dtype=np.complex128)
+    U[:, 0, 0] = c
+    U[:, 1, 0] = s
+    U[:, 0, 1] = -np.conj(s)
+    U[:, 1, 1] = np.conj(c)
+    return U, active, parent
 
 
-def _expand_diag_np(
+def _expand_diag(
     diag_red: NDArray[np.complex128],
     kept_ctrls: list[int],
     full_ctrls: list[int],
@@ -96,8 +99,7 @@ def _expand_diag_np(
     out = diag_red
     for b, c in enumerate(full_ctrls):
         if c not in kept_set:
-            stride = 1 << b
-            out = np.repeat(out.reshape(-1, stride), 2, axis=0).reshape(-1)
+            out = np.repeat(out.reshape(-1, 1 << b), 2, axis=0).reshape(-1)
     return out
 
 
@@ -132,9 +134,9 @@ def _prepare_complex(
     for j in range(n):
         U, active, parent_amp = _build_pair_unitaries(state)
         full_ctrls = qmap[j + 1 :]
-        U_red, ctrl_indices = reduce_controls_np(U, active, full_ctrls)
+        U_red, ctrl_indices = reduce_controls(U, active, full_ctrls)
         u3_params, layer_gp, diag_red = decompose_ucg(U_red)
-        diag0 = _expand_diag_np(diag_red[:, 0], ctrl_indices, full_ctrls)
+        diag0 = _expand_diag(diag_red[:, 0], ctrl_indices, full_ctrls)
 
         total_gphase += layer_gp
         layers.append((qmap[j], ctrl_indices, u3_params))

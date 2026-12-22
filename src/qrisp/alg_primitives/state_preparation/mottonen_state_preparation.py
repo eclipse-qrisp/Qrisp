@@ -65,13 +65,11 @@ def extract_uniform_phase_real(
 ) -> tuple[NDArray[np.float64] | None, float]:
     """If ``arr == exp(i * phase) * real_vec`` up to ``EPS``, return ``(real_vec, phase)``."""
     max_idx = int(np.argmax(np.abs(arr)))
-    max_abs = float(np.abs(arr[max_idx]))
-    if float(np.max(np.abs(np.imag(arr)))) <= EPS * max_abs:
-        return np.real(arr).astype(np.float64, copy=False), 0.0
-    phase = float(np.angle(arr[max_idx]))
-    rotated = arr * np.exp(-1j * phase)
-    if float(np.max(np.abs(np.imag(rotated)))) <= EPS * max_abs:
-        return np.real(rotated).astype(np.float64, copy=False), phase
+    tol = EPS * float(np.abs(arr[max_idx]))
+    for phase in (0.0, float(np.angle(arr[max_idx]))):
+        rotated = arr if phase == 0.0 else arr * np.exp(-1j * phase)
+        if np.all(np.abs(rotated.imag) <= tol):
+            return rotated.real.astype(np.float64, copy=False), phase
     return None, 0.0
 
 
@@ -127,12 +125,11 @@ def _prepare_real(
     layer_angles: list[Any] = [None] * n
     layer_active: list[Any] = [None] * n
     for layer_idx in range(n - 1, -1, -1):
-        pairs = curr.reshape(-1, 2)
-        norms = xp.hypot(pairs[:, 0], pairs[:, 1])
-        active = norms > EPS
-        layer_angles[layer_idx] = xp.where(active, 2.0 * xp.arctan2(pairs[:, 1], pairs[:, 0]), 0.0)
+        a, b = curr[0::2], curr[1::2]
+        curr = xp.hypot(a, b)
+        active = curr > EPS
+        layer_angles[layer_idx] = xp.where(active, 2.0 * xp.arctan2(b, a), 0.0)
         layer_active[layer_idx] = active
-        curr = norms
 
     # 2. Top-down pass (MSB -> LSB): prepare each qubit conditioned on higher bits.
     _emit_ucr_layers(qv, layer_angles, layer_active, qmap, ry, is_np, threshold)
@@ -175,12 +172,11 @@ def _prepare_complex(
     layer_deltas: list[Any] = [None] * n
     layer_active: list[Any] = [None] * n
     for layer_idx in range(n - 1, -1, -1):
-        pairs = curr.reshape(-1, 2)
-        layer_deltas[layer_idx] = pairs[:, 1] - pairs[:, 0]
-        curr = 0.5 * (pairs[:, 0] + pairs[:, 1])
-        act_pairs = curr_active.reshape(-1, 2)
-        layer_active[layer_idx] = act_pairs[:, 0] | act_pairs[:, 1]
-        curr_active = layer_active[layer_idx]
+        a, b = curr[0::2], curr[1::2]
+        layer_deltas[layer_idx] = b - a
+        curr = 0.5 * (a + b)
+        curr_active = curr_active[0::2] | curr_active[1::2]
+        layer_active[layer_idx] = curr_active
 
     # 3. Top-down phase emission (MSB -> LSB) plus exact global phase.
     _emit_ucr_layers(qv, layer_deltas, layer_active, qmap, rz, is_np, threshold)
