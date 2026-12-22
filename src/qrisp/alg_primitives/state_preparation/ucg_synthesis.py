@@ -55,7 +55,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from qrisp.core.gate_application_functions import cx, mcx, ry, rz, u3
-from qrisp.environments import control, custom_control
+from qrisp.environments import control, custom_control, invert
 from qrisp.jasp import check_for_tracing_mode, jrange
 
 if TYPE_CHECKING:
@@ -300,33 +300,29 @@ def _make_ucr_kernel(gate_fn: Callable[[Any, Qubit], Any]) -> Any:
         r = int(angles.shape[0])
         target = qv[target_idx]
 
-        if ctrl is None:
-            for i in jrange(r):
-                start = cx_offsets[i]
-                for j in jrange(cx_offsets[i + 1] - start):  # pyright: ignore[reportOptionalOperand]
-                    cx(qv[ctrls[start + j]], target)  # pyright: ignore[reportOperatorIssue]
-                gate_fn(angles[i], target)
-            start = cx_offsets[r]
-            for j in jrange(cx_offsets[r + 1] - start):
-                cx(qv[ctrls[start + j]], target)
-            return
-
-        # Controlled path: F -> cx(ctrl, target) -> F† -> cx(ctrl, target) (0 T-gates).
-        for i in jrange(r):
+        def _cx_segment(i: Any) -> None:
+            # CNOTs within a segment share the target and commute, so their order is irrelevant
+            # (this also makes each segment self-inverse, which the controlled path relies on).
             start = cx_offsets[i]
             for j in jrange(cx_offsets[i + 1] - start):  # pyright: ignore[reportOptionalOperand]
                 cx(qv[ctrls[start + j]], target)  # pyright: ignore[reportOperatorIssue]
-            gate_fn(0.5 * angles[i], target)
 
+        def _forward(scale: float) -> None:
+            for i in jrange(r):
+                _cx_segment(i)
+                gate_fn(scale * angles[i], target)
+
+        if ctrl is None:
+            _forward(1.0)
+            _cx_segment(r)  # closing segment restores the CNOT parity
+            return
+
+        # Controlled path: F -> cx(ctrl, target) -> F† -> cx(ctrl, target) (0 T-gates).
+        _forward(0.5)
         cx(ctrl, target)
 
-        for k in jrange(r):
-            i = (r - 1) - k  # pyright: ignore[reportOperatorIssue]
-            gate_fn(-0.5 * angles[i], target)
-            start = cx_offsets[i]
-            length = cx_offsets[i + 1] - start
-            for j in jrange(length):
-                cx(qv[ctrls[start + (length - 1 - j)]], target)
+        with invert():
+            _forward(0.5)
 
         cx(ctrl, target)
 
