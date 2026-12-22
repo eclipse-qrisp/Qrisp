@@ -258,46 +258,31 @@ def decompose_ucg(U: NDArray[np.complex128]) -> tuple[NDArray[np.float64], float
 
 
 # FABLE-style UCR angle thresholding & CNOT parity cancellation: https://arxiv.org/abs/2205.00081
-def _compress_ucr_np(
-    gray_angles: NDArray[np.float64],
+def _ucr_cx_schedule(
+    kept_idx: NDArray[np.int64],
     ctrl_map: NDArray[np.int32],
-    threshold: float,
-) -> tuple[NDArray[np.float64], NDArray[np.int32], NDArray[np.int32]]:
-    """Drop ``|gray_angles| <= threshold`` and cancel adjacent CNOTs in O(kept) via Gray-code XOR.
+) -> tuple[NDArray[np.int32], NDArray[np.int32]]:
+    """Return the collapsed CNOT schedule for the Gray-code UCR steps ``kept_idx``.
 
     The prefix XOR of Gray-code ruler CNOT bitmasks up to step ``t`` is the Gray
     code ``g(t) = t ^ (t >> 1)``, so the collapsed CNOT bitmask between two kept
     steps ``t_a`` and ``t_b`` is simply ``g(t_a) ^ g(t_b)`` (and ``g(t_0)`` /
-    ``g(t_{r-1})`` for the leading and closing segments).
+    ``g(t_{r-1})`` for the leading and closing segments). With all steps kept
+    (``kept_idx = arange(2**k)``) this reproduces the exact ruler-sequence ladder.
 
-    Returns ``(kept_angles, kept_ctrls, cx_offsets)`` where
-    ``kept_ctrls[cx_offsets[i]:cx_offsets[i + 1]]`` are the CNOT control qubit
-    indices applied *before* ``kept_angles[i]`` for ``i < len(kept_angles)``,
+    Returns ``(ctrls, cx_offsets)`` where ``ctrls[cx_offsets[i]:cx_offsets[i + 1]]``
+    are the CNOT control qubit indices applied *before* the ``i``-th kept rotation,
     and the final slice ``cx_offsets[-2]:cx_offsets[-1]`` holds the closing CNOTs.
     """
-    kept_idx = np.flatnonzero(np.abs(gray_angles) > threshold)
-    if kept_idx.size == 0:
-        return np.empty(0, dtype=np.float64), np.empty(0, dtype=np.int32), np.zeros(1, dtype=np.int32)
-
-    kept_gray = kept_idx ^ (kept_idx >> 1)
-    padded = np.concatenate(([0], kept_gray, [0]))
+    gray = kept_idx ^ (kept_idx >> 1)
+    padded = np.concatenate(([0], gray, [0]))
     masks = padded[:-1] ^ padded[1:]
 
-    kept_ctrls: list[int] = []
-    cx_offsets: list[int] = [0]
-    for mask in masks.tolist():
-        m_int = int(mask)
-        while m_int:
-            lsb = m_int & -m_int
-            kept_ctrls.append(int(ctrl_map[lsb.bit_length() - 1]))
-            m_int ^= lsb
-        cx_offsets.append(len(kept_ctrls))
-
-    return (
-        np.asarray(gray_angles[kept_idx], dtype=np.float64),
-        np.asarray(kept_ctrls, dtype=np.int32),
-        np.asarray(cx_offsets, dtype=np.int32),
-    )
+    # bits[s, b] == 1 iff segment s contains a CNOT controlled on bit b (ascending bit order).
+    bits = (masks[:, None] >> np.arange(len(ctrl_map))) & 1
+    ctrls = np.broadcast_to(ctrl_map, bits.shape)[bits.astype(bool)]
+    cx_offsets = np.concatenate(([0], np.cumsum(bits.sum(axis=1))))
+    return ctrls.astype(np.int32), cx_offsets.astype(np.int32)
 
 
 def _make_ucr_kernel(gate_fn: Callable[[Any, Qubit], Any]) -> Any:
@@ -419,29 +404,29 @@ def apply_ucr(  # noqa: PLR0913, PLR0917
     gray ^= gray >> 1
     gray_angles = walsh[gray]
 
-    ctrl_map = np.asarray(ctrl_qubit_indices, dtype=np.int32)
+    # FABLE compression (concrete angles only): drop near-zero Gray-code angles.
+    if is_np and threshold > 0.0:
+        kept_idx = np.flatnonzero(np.abs(gray_angles) > threshold)
+        if kept_idx.size == 0:
+            return
+    else:
+        kept_idx = np.arange(m)
+
+    ucr_angles = gray_angles[kept_idx]
+    ucr_ctrls, ucr_offsets = _ucr_cx_schedule(kept_idx, np.asarray(ctrl_qubit_indices, dtype=np.int32))
+
+    if ucr_ctrls.size == 0:
+        # All CNOTs cancelled (only reachable with compression): merge into one rotation.
+        total = float(np.sum(ucr_angles))
+        if abs(total) > EPS:
+            gate_fn(total, qv[target_idx])
+        return
 
     # Keep index tables as NumPy arrays outside tracing to avoid per-iteration JAX dispatch overhead.
     xp: Any = jnp if check_for_tracing_mode() else np
-    if is_np and threshold > 0.0:
-        kept_angles, kept_ctrls, cx_offsets_np = _compress_ucr_np(gray_angles, ctrl_map, threshold)
-        if kept_angles.size == 0:
-            return
-        if kept_ctrls.size == 0:
-            total = float(np.sum(kept_angles))
-            if abs(total) > EPS:
-                gate_fn(total, qv[target_idx])
-            return
-        ucr_angles = xp.asarray(kept_angles, dtype=xp.float64)
-        ucr_ctrls = xp.asarray(kept_ctrls, dtype=xp.int32)
-        ucr_offsets = xp.asarray(cx_offsets_np, dtype=xp.int32)
-    else:
-        bit_schedule = np.append(ruler_control_bits(k), np.int32(k - 1))
-        ucr_angles = gray_angles
-        ucr_ctrls = xp.asarray(ctrl_map[bit_schedule], dtype=xp.int32)
-        ucr_offsets = xp.asarray(np.concatenate(([0], np.arange(m + 1, dtype=np.int32))), dtype=xp.int32)
-
-    _UCR_KERNELS[gate_fn](qv, ucr_angles, ucr_ctrls, ucr_offsets, target_idx)
+    if is_np:
+        ucr_angles = xp.asarray(ucr_angles, dtype=xp.float64)
+    _UCR_KERNELS[gate_fn](qv, ucr_angles, xp.asarray(ucr_ctrls), xp.asarray(ucr_offsets), target_idx)
 
 
 def apply_ucg(
