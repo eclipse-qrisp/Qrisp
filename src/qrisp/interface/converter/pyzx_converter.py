@@ -672,11 +672,13 @@ def convert_from_pyzx(pyzx_input: Circuit | BaseGraph) -> QuantumCircuit:
                     "not supported)."
                 ) from exc
 
-    initialize_qubits = getattr(pyzx_circuit, "_initialize_qubits", None)
-    if initialize_qubits is not None and any(initialize_qubits):
+    # Private PyZX attributes, set in ``Circuit.__init__`` since at least 0.10.1.
+    # They are read without a default so that a rename in PyZX raises an error
+    # instead of silently dropping the initialization or postselection.
+    if pyzx_circuit._initialize_qubits is not None and any(pyzx_circuit._initialize_qubits):
         raise ValueError("PyZX circuits with explicit qubit initialization cannot be converted to Qrisp.")
 
-    if getattr(pyzx_circuit, "_postselect_qubits", None):
+    if pyzx_circuit._postselect_qubits:
         raise ValueError("PyZX circuits with postselected measurements cannot be converted to Qrisp.")
 
     measurements = [gate for gate in pyzx_circuit.gates if gate.name == "Measurement"]
