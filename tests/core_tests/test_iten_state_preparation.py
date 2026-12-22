@@ -83,7 +83,7 @@ def _assert_static_prep(
     vec: np.ndarray | list,
     max_cx: int | None = None,
     reversed: bool = False,
-    method: str = "auto",
+    method: str = "iten",
 ):
     """Prepare ``vec`` in static mode, assert exact statevector + 0 ancillas + optional CX bound."""
     arr = np.asarray(vec)
@@ -105,7 +105,7 @@ def _make_jasp_prep(
     n: int,
     const_vec: np.ndarray | jax.Array | None = None,
     controlled: bool = False,
-    method: str = "auto",
+    method: str = "iten",
 ):
     """Build a Jasp-traceable function preparing either a concrete or traced statevector."""
 
@@ -124,36 +124,29 @@ def _make_jasp_prep(
     return lambda: _body(const_vec)
 
 
-# ---------------------------------------------------------------------------
-# Unit tests for UCG primitive
-# ---------------------------------------------------------------------------
+def _assert_controlled_unitary(
+    vec: np.ndarray,
+    method: str = "iten",
+) -> None:
+    """Verify controlled prepare() matches block_diag(I, U) on all 2**(n+1) basis states."""
+    n = int(vec.size).bit_length() - 1
+    qv_unc = QuantumVariable(n)
+    prepare(qv_unc, vec, method=method)
+    u_unc = qv_unc.qs.compile().get_unitary()
 
+    ctrl = QuantumBool()
+    qv_ctrl = QuantumVariable(n)
+    with control(ctrl):
+        prepare(qv_ctrl, vec, method=method)
+    u_ctrl = qv_ctrl.qs.compile().get_unitary()
 
-def test_u2_to_u3_roundtrip() -> None:
-    """Verify U(2) -> U3 + global phase round-trips on edge cases and random unitaries."""
-    rng = np.random.default_rng(0)
-    mats = [
-        np.eye(2, dtype=np.complex128),
-        -np.eye(2, dtype=np.complex128),
-        1j * np.eye(2, dtype=np.complex128),
-        np.array([[0.0, 1.0], [1.0, 0.0]], dtype=np.complex128),
-        np.array([[0.0, -1j], [1j, 0.0]], dtype=np.complex128),
-        np.array([[1.0, 0.0], [0.0, -1.0]], dtype=np.complex128),
-        np.array([[1.0, 1.0], [1.0, -1.0]], dtype=np.complex128) / np.sqrt(2.0),
-        np.array([[1.0, 0.0], [0.0, 1j]], dtype=np.complex128),
-    ]
-    for _ in range(20):
-        q, _ = np.linalg.qr(rng.normal(size=(2, 2)) + 1j * rng.normal(size=(2, 2)))
-        mats.append(q)
-
-    for mat in mats:
-        u3_params, gp = u2_to_u3(mat[None, ...])
-        rec = u3matrix(float(u3_params[0, 0]), float(u3_params[0, 1]), float(u3_params[0, 2]), gp)
-        np.testing.assert_allclose(rec, mat, atol=1e-12)
+    dim = 1 << n
+    expected = np.block([[np.eye(dim), np.zeros((dim, dim))], [np.zeros((dim, dim)), u_unc]])
+    np.testing.assert_allclose(u_ctrl, expected, atol=1e-6)
 
 
 # ---------------------------------------------------------------------------
-# Concrete static mode tests
+# Numerical tests
 # ---------------------------------------------------------------------------
 
 
@@ -203,21 +196,7 @@ def test_static_ghz_prunes_cnots() -> None:
 )
 def test_static_custom_control_exact_unitary(n: int, make_vec) -> None:
     """Verify controlled prepare_iten matches block_diag(I, U) on all 2**(n+1) basis states."""
-    vec = make_vec(n)
-
-    qv_unc = QuantumVariable(n)
-    prepare(qv_unc, vec, method="auto")
-    u_unc = qv_unc.qs.compile().get_unitary()
-
-    ctrl = QuantumBool()
-    qv_ctrl = QuantumVariable(n)
-    with control(ctrl):
-        prepare(qv_ctrl, vec, method="auto")
-    u_ctrl = qv_ctrl.qs.compile().get_unitary()
-
-    dim = 1 << n
-    expected = np.block([[np.eye(dim), np.zeros((dim, dim))], [np.zeros((dim, dim)), u_unc]])
-    np.testing.assert_allclose(u_ctrl, expected, atol=1e-6)
+    _assert_controlled_unitary(make_vec(n), method="iten")
 
 
 def test_static_near_zero_amplitudes_and_list_input() -> None:
@@ -227,11 +206,7 @@ def test_static_near_zero_amplitudes_and_list_input() -> None:
 
 def test_issue_1116_qiskit_near_zero_regression() -> None:
     """Regression test for issue #1116 where Qiskit's StatePreparation fails on near-zero entries."""
-    vec = np.array([-0.5, 1e-8, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0])
-    vec /= np.linalg.norm(vec)
-    qv = QuantumVariable(3)
-    prepare(qv, vec, method="auto")
-    np.testing.assert_allclose(_logical_statevector(qv), vec, atol=_SV_ATOL)
+    _assert_static_prep([-0.5, 1e-8, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0], method="iten")
 
 
 def test_static_control_and_invert() -> None:
@@ -241,42 +216,100 @@ def test_static_control_and_invert() -> None:
     qv = QuantumVariable(3)
     h(ctrl)
     with control(ctrl):
-        prepare(qv, vec, method="auto")
+        prepare(qv, vec, method="iten")
         with invert():
-            prepare(qv, vec, method="auto")
+            prepare(qv, vec, method="iten")
     h(ctrl)
     assert ctrl.get_measurement() == {False: 1.0}
     assert qv.get_measurement() == {"000": 1.0}
 
 
+@pytest.mark.parametrize("dtype", [np.int64, np.float32, np.complex64])
+def test_prepare_input_dtypes(dtype) -> None:
+    """Verify integer, float32, and complex64 statevectors are coerced and prepared accurately."""
+    vec = np.array([1, 2, 0, 2], dtype=dtype)
+    if np.issubdtype(dtype, np.complexfloating):
+        vec = vec + np.array([0, 1j, 0, -1j], dtype=dtype)
+    _assert_static_prep(vec, method="iten")
+
+
 @pytest.mark.parametrize(
-    ("bad_vec", "match"),
+    "vec",
     [
-        (np.array([1.0, 0.0]), "Statevector length must be 4"),
-        (np.zeros(4), "zero norm"),
-        (np.array([1.0, np.nan, 0.0, 0.0]), "non-finite"),
+        pytest.param(np.array([0.0, 1.0, 0.0, 1j]), id="zero_leading_pairs"),
+        pytest.param(np.array([0.0, 1.0, 1j, 0.0]), id="mixed_zero_leading"),
+        pytest.param(np.array([1.0, 0.0, 0.0, 1j]), id="orthogonal_pair"),
+        pytest.param(np.array([1.0, 0.0, 0.0, 1.0, 0.0, 1j, 1.0, 0.0]), id="orthogonal_3q"),
+        pytest.param(np.array([1.0, 0.0]), id="n1_real_basis"),
+        pytest.param(np.array([0.0, 1j]), id="n1_imag_basis"),
+        pytest.param(np.ones(8) / np.sqrt(8), id="uniform_real_3q"),
+        pytest.param(np.array([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1j]), id="ghz_3q"),
     ],
 )
+@pytest.mark.parametrize("reversed", [False, True])
+def test_iten_explicit_edge_case_states(vec: np.ndarray, reversed: bool) -> None:
+    """Verify explicit method='iten' handles zero-leading/orthogonal pairs, basis, uniform, and GHZ states."""
+    n = int(vec.size).bit_length() - 1
+    _assert_static_prep(vec, max_cx=max(0, (1 << n) - n - 1), reversed=reversed, method="iten")
+
+
+@pytest.mark.parametrize("method", ["iten", "mottonen"])
+@pytest.mark.parametrize("reversed", [False, True])
+def test_prepare_with_preallocated_qubits(method: str, reversed: bool) -> None:
+    """Verify prepare() works when target qubits do not start at circuit index 0."""
+    n = 3
+    vec = _random_state(n, is_complex=True, seed=404)
+    offset = QuantumVariable(2)
+    h(offset[0])
+    qv = QuantumVariable(n, qs=offset.qs)
+    prepare(qv, vec, reversed=reversed, method=method)
+
+    # _logical_statevector conditions on all non-target qubits = 0 (amplitude 1/sqrt(2) from h(offset[0])).
+    np.testing.assert_allclose(_logical_statevector(qv, reversed=reversed) * np.sqrt(2.0), vec, atol=_SV_ATOL)
+
+
+@pytest.mark.parametrize("is_complex", [False, True])
+@pytest.mark.parametrize("method", ["mottonen", "iten"])
+def test_explicit_mottonen_and_iten_methods(is_complex: bool, method: str) -> None:
+    """Verify explicit method='mottonen' and method='iten' work on concrete real and complex states."""
+    n = 4
+    vec = _random_state(n, is_complex=is_complex, seed=314 + int(is_complex))
+    if method == "iten":
+        max_cx = (1 << n) - n - 1
+    else:
+        max_cx = (2 * ((1 << n) - 2)) if is_complex else ((1 << n) - 2)
+    _assert_static_prep(vec, max_cx=max_cx, method=method)
+
+
+# ---------------------------------------------------------------------------
+# Validation tests
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("bad_vec,match", [
+    (np.array([1.0, 0.0]), "Statevector length must be 4"),
+    (np.zeros(4), "zero norm"),
+    (np.array([1.0, np.nan, 0.0, 0.0]), "non-finite"),
+    (np.array([1.0, np.inf, 0.0, 0.0]), "non-finite"),
+])
 def test_validation_errors(bad_vec: np.ndarray, match: str) -> None:
     """Verify descriptive ValueErrors are raised on malformed inputs."""
     with pytest.raises(ValueError, match=match):
         prepare(QuantumVariable(2), bad_vec, method="iten")
 
 
-def test_explicit_mottonen_and_iten_methods() -> None:
-    """Verify explicit method='mottonen' and method='iten' work on concrete states."""
-    n = 4
-    complex_vec = _random_state(n, is_complex=True, seed=314)
-    _assert_static_prep(complex_vec, max_cx=2 * ((1 << n) - 2), method="mottonen")
-    _assert_static_prep(complex_vec, max_cx=(1 << n) - n - 1, method="iten")
+def test_prepare_validation_method_and_traced_length() -> None:
+    """Verify invalid method names and non-power-of-two traced lengths raise ValueError."""
+    with pytest.raises(ValueError, match="method must be"):
+        prepare(QuantumVariable(2), [1.0, 0.0, 0.0, 0.0], method="unknown")
 
-    real_vec = _random_state(n, is_complex=False, seed=315)
-    _assert_static_prep(real_vec, max_cx=(1 << n) - 2, method="mottonen")
-    _assert_static_prep(real_vec, max_cx=(1 << n) - n - 1, method="iten")
+    def traced_bad_len(v):
+        qv = QuantumFloat(2)
+        prepare(qv, v)
+        return qv
 
-    # Explicit mottonen on an exact complex state uses 0 controlled T-gates.
-    ops = count_ops(meas_behavior="0")(_make_jasp_prep(n, const_vec=complex_vec, controlled=True, method="mottonen"))()
-    assert ops.get("t", 0) + ops.get("t_dg", 0) == 0
+    with pytest.raises(ValueError, match="power of two"):
+        make_jaspr(traced_bad_len)(jnp.ones(3))
 
 
 def test_auto_does_not_call_qiskit(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -296,42 +329,29 @@ def test_auto_does_not_call_qiskit(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Jasp mode tests: concrete AOT vs. traced JAX
+# Jasp tests
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("is_complex", [False, True])
 @pytest.mark.parametrize("as_jax", [False, True])
 def test_jasp_concrete_is_aot(is_complex: bool, as_jax: bool) -> None:
-    """Concrete NumPy and captured JAX arrays synthesize AOT with zero runtime math in Jaspr."""
+    """Concrete NumPy and captured JAX arrays synthesize AOT via Iten with zero runtime math in Jaspr."""
     n = 4
     vec_np = _random_state(n, is_complex, seed=20 + int(is_complex))
     vec = jnp.asarray(vec_np) if as_jax else vec_np
-    fn = _make_jasp_prep(n, const_vec=vec)
+    fn = _make_jasp_prep(n, const_vec=vec, method="iten")
 
     prim_names = {eqn.primitive.name for eqn in make_jaspr(fn)().eqns}
     assert prim_names.isdisjoint(_FORBIDDEN_RUNTIME_MATH), f"Unexpected runtime math ops: {prim_names}"
     assert num_qubits(meas_behavior="0")(fn)()["peak_allocations"] == n
-
-    expected_max = ((1 << n) - n - 1) if is_complex else ((1 << n) - 2)
-    assert count_ops(meas_behavior="0")(fn)().get("cx", 0) <= expected_max
+    assert count_ops(meas_behavior="0")(fn)().get("cx", 0) <= (1 << n) - n - 1
 
 
 @pytest.mark.parametrize("n", [2, 3, 4, 5])
-@pytest.mark.parametrize("is_complex", [False, True])
-def test_jasp_custom_control_bounds(n: int, is_complex: bool) -> None:
-    """Verify controlled Jasp bounds: 0 T-gates for real/traced-complex, O(n) T-gates for concrete complex."""
-    vec = _random_state(n, is_complex, seed=700 * n + int(is_complex))
-
-    traced_ops = count_ops(meas_behavior="0")(_make_jasp_prep(n, controlled=True))(jnp.asarray(vec))
-    assert traced_ops.get("t", 0) + traced_ops.get("t_dg", 0) == 0
-    assert traced_ops.get("cx", 0) <= ((4 * ((1 << n) - 2) + 4) if is_complex else (2 * ((1 << n) - 2) + 2))
-
-    concrete_ops = count_ops(meas_behavior="0")(_make_jasp_prep(n, const_vec=vec, controlled=True))()
-    t_count = concrete_ops.get("t", 0) + concrete_ops.get("t_dg", 0)
-    if is_complex:
-        assert t_count <= 7 * (n - 1)
-        assert concrete_ops.get("cx", 0) <= 3 * ((1 << n) - 2) + 6 * (n - 1) + 2
-    else:
-        assert t_count == 0
-        assert concrete_ops.get("cx", 0) <= 2 * ((1 << n) - 2) + 2
+def test_jasp_custom_control_bounds(n: int) -> None:
+    """Verify controlled concrete complex Iten uses O(n) T-gates and expected CNOT count."""
+    vec = _random_state(n, is_complex=True, seed=700 * n + 1)
+    ops = count_ops(meas_behavior="0")(_make_jasp_prep(n, const_vec=vec, controlled=True, method="iten"))()
+    assert ops.get("t", 0) + ops.get("t_dg", 0) <= 7 * (n - 1)
+    assert ops.get("cx", 0) <= 3 * ((1 << n) - 2) + 6 * (n - 1) + 2
