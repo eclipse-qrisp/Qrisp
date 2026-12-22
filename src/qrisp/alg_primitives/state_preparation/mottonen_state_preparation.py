@@ -48,9 +48,16 @@ from qrisp.alg_primitives.state_preparation.ucg_synthesis import (
 from qrisp.core.gate_application_functions import gphase, ry, rz
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+
+    import jax
+
     from qrisp.circuit import Qubit
     from qrisp.core import QuantumVariable
     from qrisp.typing import NDArrayLike
+
+    _FloatArray = NDArray[np.float64] | jax.Array
+    _BoolArray = NDArray[np.bool_] | jax.Array
 
 
 def _emit_gphase(phase: float, qubit: Qubit) -> None:
@@ -75,11 +82,11 @@ def extract_uniform_phase_real(
 
 def _emit_ucr_layers(
     qv: QuantumVariable,
-    layer_angles: list[Any],
-    layer_active: list[Any],
+    layer_angles: Sequence[_FloatArray],
+    layer_active: Sequence[_BoolArray],
     qmap: list[int],
-    gate_fn: Any,
-    is_np: bool,
+    gate_fn: Callable[[Any, Qubit], Any],
+    is_concrete: bool,
     threshold: float,
 ) -> None:
     """Emit UCR layers top-down (MSB -> LSB), dropping redundant controls for concrete inputs."""
@@ -88,7 +95,7 @@ def _emit_ucr_layers(
         target_bit = n - 1 - layer_idx
         ctrls = qmap[target_bit + 1 :]
         angles = layer_angles[layer_idx]
-        if is_np:
+        if is_concrete:
             angles, ctrls = reduce_controls(angles, layer_active[layer_idx], ctrls)
         apply_ucr(qv, angles, ctrls, qmap[target_bit], gate_fn, threshold=threshold)
 
@@ -116,23 +123,23 @@ def _prepare_real(
        and when ``threshold > 0`` small Walsh-Hadamard angles are dropped with
        FABLE-style adjacent CNOT parity cancellation.
     """
-    is_np = isinstance(vec, np.ndarray)
-    xp = np if is_np else jnp
+    is_concrete = isinstance(vec, np.ndarray)
+    xp = np if is_concrete else jnp
     n = len(qmap)
     curr = xp.asarray(vec, dtype=xp.float64)
 
     # 1. Bottom-up pass (LSB -> MSB): build a binary tree of subvector norms and RY angles.
-    layer_angles: list[Any] = [None] * n
-    layer_active: list[Any] = [None] * n
-    for layer_idx in range(n - 1, -1, -1):
+    layer_angles: list[_FloatArray] = []
+    layer_active: list[_BoolArray] = []
+    for _ in range(n):
         a, b = curr[0::2], curr[1::2]
         curr = xp.hypot(a, b)
         active = curr > EPS
-        layer_angles[layer_idx] = xp.where(active, 2.0 * xp.arctan2(b, a), 0.0)
-        layer_active[layer_idx] = active
+        layer_angles.append(xp.where(active, 2.0 * xp.arctan2(b, a), 0.0))
+        layer_active.append(active)
 
     # 2. Top-down pass (MSB -> LSB): prepare each qubit conditioned on higher bits.
-    _emit_ucr_layers(qv, layer_angles, layer_active, qmap, ry, is_np, threshold)
+    _emit_ucr_layers(qv, layer_angles[::-1], layer_active[::-1], qmap, ry, is_concrete, threshold)
 
 
 # https://arxiv.org/abs/quant-ph/0407010
@@ -154,8 +161,8 @@ def _prepare_complex(
        the tree. Emit the ``rz`` layers top-down, then apply the final scalar
        average as the global phase.
     """
-    is_np = isinstance(vec, np.ndarray)
-    xp = np if is_np else jnp
+    is_concrete = isinstance(vec, np.ndarray)
+    xp = np if is_concrete else jnp
     n = len(qmap)
     state = xp.asarray(vec, dtype=xp.complex128)
 
@@ -165,23 +172,23 @@ def _prepare_complex(
 
     # 2. Bottom-up phase tree (LSB -> MSB): pair differences for UCR_z, means upward.
     curr = xp.where(amps > EPS, xp.angle(state), 0.0)
-    if is_np and threshold > 0.0:
+    if is_concrete and threshold > 0.0:
         # Unwrap 2*pi branch-cut jumps so smooth phases stay smooth in the Walsh basis.
         curr = np.unwrap(curr)
     curr_active = amps > EPS
-    layer_deltas: list[Any] = [None] * n
-    layer_active: list[Any] = [None] * n
-    for layer_idx in range(n - 1, -1, -1):
+    layer_deltas: list[_FloatArray] = []
+    layer_active: list[_BoolArray] = []
+    for _ in range(n):
         a, b = curr[0::2], curr[1::2]
-        layer_deltas[layer_idx] = b - a
+        layer_deltas.append(b - a)
         curr = 0.5 * (a + b)
         curr_active = curr_active[0::2] | curr_active[1::2]
-        layer_active[layer_idx] = curr_active
+        layer_active.append(curr_active)
 
     # 3. Top-down phase emission (MSB -> LSB) plus exact global phase.
-    _emit_ucr_layers(qv, layer_deltas, layer_active, qmap, rz, is_np, threshold)
+    _emit_ucr_layers(qv, layer_deltas[::-1], layer_active[::-1], qmap, rz, is_concrete, threshold)
 
-    if is_np:
+    if is_concrete:
         _emit_gphase(float(curr[0]), qv[qmap[0]])
     else:
         gphase(curr[0], qv[qmap[0]])

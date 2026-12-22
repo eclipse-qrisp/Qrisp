@@ -448,13 +448,13 @@ def apply_ucr(  # noqa: PLR0913, PLR0917
     :math:`|w_s| \le` ``threshold`` are dropped and the CNOTs between the surviving steps collapse
     to :math:`g(t_a) \oplus g(t_b)` (see :func:`_ucr_cx_schedule`).
     """
-    is_np = isinstance(angles, np.ndarray)
+    is_concrete = isinstance(angles, np.ndarray)
     k = len(ctrl_qubit_indices)
     if k == 0:
         angle = angles[0]
-        if is_np and abs(float(angle)) <= max(EPS, threshold):
+        if is_concrete and abs(float(angle)) <= max(EPS, threshold):
             return
-        gate_fn(float(angle) if is_np else angle, qv[target_idx])
+        gate_fn(float(angle) if is_concrete else angle, qv[target_idx])
         return
 
     m = 1 << k
@@ -469,7 +469,7 @@ def apply_ucr(  # noqa: PLR0913, PLR0917
     gray_angles = walsh[gray]  # gray_angles[t] = angle of the t-th rotation in the circuit
 
     # FABLE compression (concrete angles only): drop near-zero Gray-code angles.
-    if is_np and threshold > 0.0:
+    if is_concrete and threshold > 0.0:
         kept_idx = np.flatnonzero(np.abs(gray_angles) > threshold)
         if kept_idx.size == 0:
             return
@@ -488,7 +488,7 @@ def apply_ucr(  # noqa: PLR0913, PLR0917
 
     # Keep index tables as NumPy arrays outside tracing to avoid per-iteration JAX dispatch overhead.
     xp: Any = jnp if check_for_tracing_mode() else np
-    if is_np:
+    if is_concrete:
         ucr_angles = xp.asarray(ucr_angles, dtype=xp.float64)
     _UCR_KERNELS[gate_fn](qv, ucr_angles, xp.asarray(ucr_ctrls), xp.asarray(ucr_offsets), target_idx)
 
