@@ -262,25 +262,68 @@ def _ucr_cx_schedule(
     kept_idx: NDArray[np.int64],
     ctrl_map: NDArray[np.int32],
 ) -> tuple[NDArray[np.int32], NDArray[np.int32]]:
-    """Return the collapsed CNOT schedule for the Gray-code UCR steps ``kept_idx``.
+    r"""Return the (collapsed) CNOT schedule between the kept Gray-code UCR rotations.
 
-    The prefix XOR of Gray-code ruler CNOT bitmasks up to step ``t`` is the Gray
-    code ``g(t) = t ^ (t >> 1)``, so the collapsed CNOT bitmask between two kept
-    steps ``t_a`` and ``t_b`` is simply ``g(t_a) ^ g(t_b)`` (and ``g(t_0)`` /
-    ``g(t_{r-1})`` for the leading and closing segments). With all steps kept
-    (``kept_idx = arange(2**k)``) this reproduces the exact ruler-sequence ladder.
+    The exact UCR circuit (see :func:`apply_ucr`) is ``R(a_0) CX R(a_1) CX ... R(a_{m-1}) CX``
+    with ``m = 2**k``, where the CNOT after step ``t - 1`` is controlled on bit ``ctz(t)`` (the
+    ruler sequence) and all CNOTs share the target. Two facts make the schedule cheap to compute:
 
-    Returns ``(ctrls, cx_offsets)`` where ``ctrls[cx_offsets[i]:cx_offsets[i + 1]]``
-    are the CNOT control qubit indices applied *before* the ``i``-th kept rotation,
-    and the final slice ``cx_offsets[-2]:cx_offsets[-1]`` holds the closing CNOTs.
+    - CNOTs on a common target commute and are self-inverse, so any run of them is fully
+      described by a **bitmask** of the controls applied an odd number of times.
+    - The accumulated mask before step ``t`` is the Gray code ``g(t) = t ^ (t >> 1)``
+      (XOR of the ruler bits ``ctz(1), ..., ctz(t)``).
+
+    Hence, when only the steps ``kept_idx = [t_0, ..., t_{r-1}]`` survive (FABLE thresholding),
+    the CNOTs that remain between two consecutive kept rotations are just the bits of
+    ``g(t_{i-1}) ^ g(t_i)``. Padding with mask ``0`` on both ends yields the leading segment
+    ``g(t_0)`` and the closing segment ``g(t_{r-1})``, which returns the target to mask ``0``.
+    With all steps kept (``kept_idx = arange(m)``) every segment is a single ruler CNOT and the
+    exact ladder is reproduced.
+
+    Parameters
+    ----------
+    kept_idx : NDArray[np.int64]
+        Sorted Gray-code step indices ``t`` whose rotations are kept, shape ``(r,)``.
+    ctrl_map : NDArray[np.int32]
+        Physical qubit index of control bit ``b`` (little-endian), shape ``(k,)``.
+
+    Returns
+    -------
+    ctrls : NDArray[np.int32]
+        Flattened CNOT control qubit indices of all ``r + 1`` segments, in application order.
+    cx_offsets : NDArray[np.int32]
+        Segment boundaries, shape ``(r + 2,)``: ``ctrls[cx_offsets[i]:cx_offsets[i + 1]]`` are the
+        CNOTs applied *before* the ``i``-th kept rotation for ``i < r``, and
+        ``ctrls[cx_offsets[r]:cx_offsets[r + 1]]`` are the closing CNOTs.
+
+    Examples
+    --------
+    ``k = 2`` with controls on qubits ``[10, 11]``. Exact ladder
+    ``R(a0) CX(10) R(a1) CX(11) R(a2) CX(10) R(a3) CX(11)``:
+
+    >>> c, o = _ucr_cx_schedule(np.arange(4), np.array([10, 11]))
+    >>> c.tolist(), o.tolist()
+    ([10, 11, 10, 11], [0, 0, 1, 2, 3, 4])
+
+    Dropping steps 1 and 2: ``g(0) ^ g(3) = 0b00 ^ 0b10``, so the ``CX(10)`` pair cancels and the
+    circuit collapses to ``R(a0) CX(11) R(a3) CX(11)``:
+
+    >>> c, o = _ucr_cx_schedule(np.array([0, 3]), np.array([10, 11]))
+    >>> c.tolist(), o.tolist()
+    ([11, 11], [0, 0, 1, 2])
     """
+    # Accumulated CNOT mask before each kept rotation, padded with the empty mask on both ends.
     gray = kept_idx ^ (kept_idx >> 1)
     padded = np.concatenate(([0], gray, [0]))
+    # masks[i]: CNOTs needed to go from the mask of kept step i - 1 to that of kept step i
+    # (masks[0] = leading segment, masks[r] = closing segment).
     masks = padded[:-1] ^ padded[1:]
 
-    # bits[s, b] == 1 iff segment s contains a CNOT controlled on bit b (ascending bit order).
+    # Expand masks to a (r + 1, k) 0/1 matrix: bits[i, b] == 1 iff segment i has a CNOT on bit b.
     bits = (masks[:, None] >> np.arange(len(ctrl_map))) & 1
+    # Row-major boolean selection flattens segments in order (controls ascending within a segment).
     ctrls = np.broadcast_to(ctrl_map, bits.shape)[bits.astype(bool)]
+    # Segment i spans ctrls[cx_offsets[i]:cx_offsets[i + 1]] (one entry per set bit).
     cx_offsets = np.concatenate(([0], np.cumsum(bits.sum(axis=1))))
     return ctrls.astype(np.int32), cx_offsets.astype(np.int32)
 
@@ -381,7 +424,31 @@ def apply_ucr(  # noqa: PLR0913, PLR0917
     gate_fn: Callable[[Any, Qubit], Any],
     threshold: float = 0.0,
 ) -> None:
-    """Apply a uniformly controlled ``ry`` or ``rz`` rotation (with optional FABLE compression)."""
+    r"""Apply a uniformly controlled ``ry`` or ``rz`` rotation (with optional FABLE compression).
+
+    Realizes :math:`\sum_j \ket{j}\bra{j} \otimes R(\theta_j)` as an alternating chain of
+    single-axis rotations :math:`R(a_t)` on the target and CNOTs (target fixed, controls from
+    ``ctrl_qubit_indices``):
+
+    - For a fixed control state :math:`\ket{j}`, each CNOT acts on the target as :math:`X^{j_b}`, and
+      :math:`X R(\alpha) X = R(-\alpha)`. If the set of CNOT controls applied (an odd number of times)
+      before step :math:`t` is the bitmask :math:`s_t`, the step contributes
+      :math:`(-1)^{s_t \cdot j} a_t` with the bitwise dot product
+      :math:`s_t \cdot j = \mathrm{popcount}(s_t \,\&\, j)`; since all rotations share one axis, the
+      effective angle is :math:`\theta_j = \sum_t (-1)^{s_t \cdot j} a_t`.
+    - Visiting every mask :math:`s` once, this is :math:`\theta = H w` with :math:`H` the
+      (unnormalized) Walsh-Hadamard matrix and :math:`w_s` the angle used at mask :math:`s`. As
+      :math:`H^2 = 2^k I`, the required angles are the Walsh coefficients :math:`w = H\theta / 2^k`.
+    - Ordering the masks by the Gray code :math:`s_t = g(t) = t \oplus (t \gg 1)` makes consecutive
+      masks differ in exactly one bit (``ctz(t)``), so one CNOT per step suffices, plus one
+      closing CNOT on the top control since :math:`g(2^k - 1) = 2^{k-1}`: :math:`2^k` CNOTs total.
+
+    Example (``k = 2``): ``R(w_00) CX(c0) R(w_01) CX(c1) R(w_11) CX(c0) R(w_10) CX(c1)``.
+
+    With ``threshold > 0`` (concrete angles only), Walsh coefficients with
+    :math:`|w_s| \le` ``threshold`` are dropped and the CNOTs between the surviving steps collapse
+    to :math:`g(t_a) \oplus g(t_b)` (see :func:`_ucr_cx_schedule`).
+    """
     is_np = isinstance(angles, np.ndarray)
     k = len(ctrl_qubit_indices)
     if k == 0:
@@ -392,11 +459,15 @@ def apply_ucr(  # noqa: PLR0913, PLR0917
         return
 
     m = 1 << k
+    # Walsh coefficients w = H @ theta / m: walsh[s] is the rotation angle to apply while the
+    # accumulated CNOT mask on the target is s (sign pattern (-1)^(popcount(s & j)) on control state j).
     walsh = fwht(angles) / float(m)
 
+    # Visit the masks in Gray-code order g(t) = t ^ (t >> 1): consecutive masks differ in one bit,
+    # so a single CNOT (on control ctz(t)) moves from step t - 1 to step t.
     gray = np.arange(m, dtype=np.int64)
     gray ^= gray >> 1
-    gray_angles = walsh[gray]
+    gray_angles = walsh[gray]  # gray_angles[t] = angle of the t-th rotation in the circuit
 
     # FABLE compression (concrete angles only): drop near-zero Gray-code angles.
     if is_np and threshold > 0.0:
