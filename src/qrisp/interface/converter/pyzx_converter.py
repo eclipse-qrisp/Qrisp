@@ -232,104 +232,44 @@ def _symbol_clbit_layout(gates: list[Gate], declared_bits: int) -> dict[str, int
     return {symbol: offsets[register] + index for symbol, (register, index) in indexed_symbols.items()}
 
 
-def _circuit_signature(circuit: QuantumCircuit) -> tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...]:
-    """Make a short fingerprint of a circuit.
+def _unsupported_names(circuit: QuantumCircuit) -> list[str]:
+    """Return the sorted names of the operations without a native PyZX equivalent."""
+    return sorted({instr.op.name for instr in circuit.data if not _is_native_operation(instr.op)})
 
-    The transpiler uses this to check whether a round of transpilation changed
-    the circuit. If two rounds have the same fingerprint, nothing changed, so
-    the transpiler can stop instead of repeating forever.
 
-    The fingerprint records each instruction's gate name, parameters, qubits,
-    and classical bits.
-    """
-    return tuple(
-        (
-            instr.op.name,
-            repr(getattr(instr.op, "params", ())),
-            tuple(qubit.identifier for qubit in instr.qubits),
-            tuple(clbit.identifier for clbit in instr.clbits),
+def _raise_unsupported(names: list[str]) -> None:
+    """Raise a ``ValueError`` naming the operations that cannot be converted."""
+    classically_controlled = [name for name in names if name.startswith("c_if_")]
+    if classically_controlled:
+        raise ValueError(
+            f"Classically controlled gates ({', '.join(classically_controlled)}) cannot be converted to PyZX. "
+            "PyZX has no way to make a gate depend on a classical bit, so transpiling will not help."
         )
-        for instr in circuit.data
+    raise ValueError(
+        f"The following gates could not be decomposed into elementary instructions: {', '.join(names)}. "
+        "Use only gates the converter supports, or gates whose definition breaks down into them."
     )
 
 
-def _transpile(
-    qrisp_circuit: QuantumCircuit,
-    max_iterations: int = 100,
-    needs_transpile: Callable[[Operation], bool] | None = None,
-) -> QuantumCircuit:
+def _transpile(qrisp_circuit: QuantumCircuit) -> QuantumCircuit:
     """Break gates down until only gates the converter understands remain.
 
-    Some Qrisp gates have no direct PyZX equivalent. This function asks
-    Qrisp's transpiler to break them down, round after round, until only
-    supported gates are left. It stops with a ``ValueError`` if a gate cannot
-    be broken down, if a round changes nothing, or if ``max_iterations`` is
-    reached.
-
-    ``needs_transpile`` can override which gates are broken down.
+    Qrisp's transpiler inlines definitions recursively, so one call breaks
+    down everything that can be broken down. Any unsupported gate left after
+    that call has no definition, and a ``ValueError`` is raised.
     """
-
-    def _needs_transpile(op: Operation) -> bool:
-        """Say whether an operation must be broken down.
-
-        Uses the caller's ``needs_transpile`` function if one was given.
-        Otherwise, only operations without a native PyZX equivalent are broken
-        down.
-        """
-        if needs_transpile is not None:
-            return needs_transpile(op)
-        return not _is_native_operation(op)
-
-    def _unknown_names(circuit: QuantumCircuit) -> set[str]:
-        """Return the names of the operations that still need breaking down."""
-        return {instr.op.name for instr in circuit.data if _needs_transpile(instr.op)}
-
-    for _ in range(max_iterations):
-        unknown = _unknown_names(qrisp_circuit)
-        if not unknown:
-            return qrisp_circuit
-
-        classically_controlled = sorted(name for name in unknown if name.startswith("c_if_"))
-        if classically_controlled:
-            names = ", ".join(classically_controlled)
-            raise ValueError(
-                f"Classically controlled gates ({names}) cannot be converted to PyZX. "
-                "PyZX has no way to make a gate depend on a classical bit, so "
-                "transpiling will not help."
-            )
-
-        def _transpile_predicate(op: Operation) -> bool:
-            """Say whether an operation must be broken down.
-
-            This is the form Qrisp's transpiler expects.
-            """
-            return _needs_transpile(op)
-
-        try:
-            transpiled = qrisp_circuit.transpile(transpile_predicate=_transpile_predicate)
-        except (KeyError, TypeError, ValueError, AttributeError, RuntimeError, NotImplementedError) as exc:
-            raise ValueError(
-                f"Gates {unknown} could not be transpiled and are not supported by the Qrisp to PyZX converter."
-            ) from exc
-
-        if _circuit_signature(transpiled) == _circuit_signature(qrisp_circuit):
-            names = ", ".join(sorted(unknown))
-            raise ValueError(
-                f"The following gates could not be decomposed into elementary "
-                f"instructions: {names}. Try transpiling the circuit with "
-                f"Qrisp's transpile() method before calling to_pyzx(), or "
-                f"use only gates supported natively by the converter."
-            )
-
-        qrisp_circuit = transpiled
-
-    if not _unknown_names(qrisp_circuit):
+    unsupported = _unsupported_names(qrisp_circuit)
+    if not unsupported:
         return qrisp_circuit
+    if any(name.startswith("c_if_") for name in unsupported):
+        _raise_unsupported(unsupported)
 
-    names = ", ".join(sorted(_unknown_names(qrisp_circuit)))
-    raise ValueError(
-        f"Transpilation did not converge after {max_iterations} iterations. Remaining unsupported gates: {names}."
-    )
+    transpiled = qrisp_circuit.transpile(transpile_predicate=lambda op: not _is_native_operation(op))
+
+    unsupported = _unsupported_names(transpiled)
+    if unsupported:
+        _raise_unsupported(unsupported)
+    return transpiled
 
 
 def _emit_phase_gate(
@@ -565,10 +505,9 @@ def convert_to_pyzx(qrisp_circuit: QuantumCircuit, *, as_graph: bool = False) ->
     -----
     Requires PyZX >= 0.10.1.
 
-    Unknown gates are decomposed by Qrisp's transpiler before conversion.
-    The converter transpiles all unknown gates together, then checks if any
-    new unknown gates appeared.  This repeats until all gates are known
-    or transpilation makes no progress.
+    Unknown gates are decomposed by Qrisp's transpiler before conversion,
+    which inlines their definitions recursively. Gates that are still unknown
+    afterwards raise a ``ValueError``.
 
     Because PyZX does not track global phases, global-phase gates (``gphase``)
     are dropped. Conversions are therefore only equivalent up to global phase.

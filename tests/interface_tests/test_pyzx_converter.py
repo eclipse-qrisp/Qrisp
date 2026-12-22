@@ -28,7 +28,6 @@ from qrisp.interface.converter.pyzx_converter import (
     _import_pyzx,
     _phase,
     _standard_definition_signature,
-    _transpile,
     _ungadget,
     _zero_control_indices,
 )
@@ -438,17 +437,6 @@ def measure_unparseable_symbol() -> Circuit:
     c = Circuit(1, bit_amount=1)
     c.add_gate("Measurement", 0, result_symbol="result")
     return c
-
-
-def mock_unknown_circuit() -> QuantumCircuit:
-    """Qrisp circuit with a genuinely unknown mock operation (triggers an error during transpile)."""
-    op = MagicMock()
-    op.name = "some_gate"
-    op.params = []
-
-    qc = QuantumCircuit(1)
-    qc.data = [MagicMock(op=op, qubits=[MagicMock()])]
-    return qc
 
 
 def real_unknown_circuit() -> QuantumCircuit:
@@ -1040,11 +1028,10 @@ def test_measurement_and_reset_pyzx_to_qrisp() -> None:
 @pytest.mark.parametrize(
     "circuit_builder, match",
     [
-        (mock_unknown_circuit, "could not be transpiled and are not supported"),
         (real_unknown_circuit, "could not be decomposed into elementary"),
         (classically_controlled_circuit, "Classically controlled gates.*transpiling will not help"),
     ],
-    ids=["unknown_gate", "real_unknown_no_progress", "classically_controlled"],
+    ids=["unknown_gate", "classically_controlled"],
 )
 def test_convert_to_pyzx_raises(circuit_builder: Callable[[], QuantumCircuit], match: str) -> None:
     """Verify convert_to_pyzx raises ValueError for unsupported gates."""
@@ -1052,30 +1039,6 @@ def test_convert_to_pyzx_raises(circuit_builder: Callable[[], QuantumCircuit], m
 
     with pytest.raises(ValueError, match=match):
         qc.to_pyzx()
-
-
-@pytest.mark.parametrize(
-    "circuit_builder, kwargs, match",
-    [
-        (lambda: qrisp_gate_circuit("h"), {"needs_transpile": lambda op: False}, None),
-        (lambda: qrisp_gate_circuit("h"), {"max_iterations": 0}, None),
-        (real_unknown_circuit, {"max_iterations": 0}, "did not converge after 0 iterations"),
-    ],
-    ids=["custom_predicate", "native_iteration_limit", "non_convergence"],
-)
-def test_transpile(
-    circuit_builder: Callable[[], QuantumCircuit],
-    kwargs: dict,
-    match: str | None,
-) -> None:
-    """Transpilation uses predicates, respects the iteration limit, and reports non-convergence."""
-    qc = circuit_builder()
-
-    if match is None:
-        assert _transpile(qc, **kwargs) is qc
-    else:
-        with pytest.raises(ValueError, match=match):
-            _transpile(qc, **kwargs)
 
 
 @pytest.mark.parametrize(
