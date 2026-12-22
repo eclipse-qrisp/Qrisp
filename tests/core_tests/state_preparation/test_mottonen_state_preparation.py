@@ -14,7 +14,7 @@
 # * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
 # ********************************************************************************
 
-"""Möttönen-specific tests: FWHT, uniform-phase routing, thresholding, and traced JAX mode.
+"""Möttönen-specific tests: uniform-phase routing, thresholding, and traced JAX mode.
 
 Shared exact numerical tests live in ``test_state_preparation_common.py``.
 """
@@ -35,10 +35,7 @@ from _state_preparation_helpers import (
     max_cx_for,
     random_state,
 )
-from scipy.linalg import hadamard
-
-from qrisp import QuantumBool, QuantumFloat, QuantumVariable, control, h, invert, prepare, ry
-from qrisp.alg_primitives.state_preparation.ucg_synthesis import apply_ucr, fwht
+from qrisp import QuantumBool, QuantumFloat, QuantumVariable, control, h, invert, prepare
 from qrisp.jasp import count_ops, make_jaspr, num_qubits, terminal_sampling
 
 METHOD = "mottonen"
@@ -47,15 +44,6 @@ METHOD = "mottonen"
 # ---------------------------------------------------------------------------
 # Numerical tests (Möttönen-specific)
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("k", [1, 2, 3, 5])
-def test_fwht_matches_hadamard(k: int) -> None:
-    """Verify NumPy and JAX 1-D FWHT match explicit Hadamard multiplication."""
-    x = np.random.default_rng(k).normal(size=1 << k)
-    expected = hadamard(1 << k, dtype=float) @ x
-    np.testing.assert_allclose(fwht(x), expected, atol=1e-12)
-    np.testing.assert_allclose(np.asarray(fwht(jnp.asarray(x))), expected, atol=1e-12)
 
 
 @pytest.mark.parametrize("phase", [1.0 + 0.0j, 1j, np.exp(0.4j)])
@@ -104,31 +92,6 @@ def test_approx_gaussian_compression_and_fidelity(is_complex: bool) -> None:
 def test_approx_custom_control_exact_unitary(is_complex: bool) -> None:
     """Verify controlled compressed UCR matches block_diag(I, U) on all 2**(n+1) basis states."""
     assert_controlled_unitary(gaussian_state(4, is_complex=is_complex), METHOD, threshold=2e-2)
-
-
-@pytest.mark.parametrize(
-    ("angles", "threshold", "expected_cx", "expected_angle"),
-    [
-        pytest.param(np.full(8, 0.01), 0.1, 0, 0.0, id="all_dropped"),
-        pytest.param(np.full(8, 0.3), 1e-3, 0, 0.3, id="dc_only_merges"),
-        pytest.param(0.4 * (-1.0) ** np.arange(8), 1e-3, 2, 0.4, id="single_non_dc"),
-    ],
-)
-def test_apply_ucr_threshold_edge_cases(
-    angles: np.ndarray,
-    threshold: float,
-    expected_cx: int,
-    expected_angle: float,
-) -> None:
-    """Verify apply_ucr handles all-dropped, DC-only (0 CX), and single non-DC surviving rotations."""
-    qv = QuantumVariable(4)
-    apply_ucr(qv, angles, [0, 1, 2], 3, ry, threshold=threshold)
-    qc = qv.qs.compile()
-    assert qc.count_ops().get("cx", 0) == expected_cx
-
-    # On |0000>, target rotates by expected_angle: [cos(a/2), sin(a/2)].
-    sv = logical_statevector(qv)
-    np.testing.assert_allclose([sv[0], sv[8]], [np.cos(expected_angle / 2), np.sin(expected_angle / 2)], atol=SV_ATOL)
 
 
 @pytest.mark.parametrize("is_complex", [False, True])

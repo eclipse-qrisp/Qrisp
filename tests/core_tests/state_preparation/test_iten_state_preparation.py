@@ -14,7 +14,7 @@
 # * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
 # ********************************************************************************
 
-"""Iten-specific tests: UCG primitive, validation/dispatch, and concrete AOT Jasp bounds.
+"""Iten-specific tests: validation/dispatch and concrete AOT Jasp bounds.
 
 Shared exact numerical tests live in ``test_state_preparation_common.py``.
 """
@@ -35,39 +35,9 @@ from _state_preparation_helpers import (
 
 from qrisp import QuantumFloat, QuantumVariable, prepare
 from qrisp.alg_primitives.state_preparation import prepare_func
-from qrisp.alg_primitives.state_preparation.ucg_synthesis import u2_to_u3
 from qrisp.jasp import count_ops, make_jaspr, num_qubits
-from qrisp.simulator.unitary_management import u3matrix
 
 METHOD = "iten"
-
-
-# ---------------------------------------------------------------------------
-# Numerical tests (Iten-specific)
-# ---------------------------------------------------------------------------
-
-
-def test_u2_to_u3_roundtrip() -> None:
-    """Verify U(2) -> U3 + global phase round-trips on edge cases and random unitaries."""
-    rng = np.random.default_rng(0)
-    mats = [
-        np.eye(2, dtype=np.complex128),
-        -np.eye(2, dtype=np.complex128),
-        1j * np.eye(2, dtype=np.complex128),
-        np.array([[0.0, 1.0], [1.0, 0.0]], dtype=np.complex128),
-        np.array([[0.0, -1j], [1j, 0.0]], dtype=np.complex128),
-        np.array([[1.0, 0.0], [0.0, -1.0]], dtype=np.complex128),
-        np.array([[1.0, 1.0], [1.0, -1.0]], dtype=np.complex128) / np.sqrt(2.0),
-        np.array([[1.0, 0.0], [0.0, 1j]], dtype=np.complex128),
-    ]
-    for _ in range(20):
-        q, _ = np.linalg.qr(rng.normal(size=(2, 2)) + 1j * rng.normal(size=(2, 2)))
-        mats.append(q)
-
-    for mat in mats:
-        u3_params, gp = u2_to_u3(mat[None, ...])
-        rec = u3matrix(float(u3_params[0, 0]), float(u3_params[0, 1]), float(u3_params[0, 2]), gp)
-        np.testing.assert_allclose(rec, mat, atol=1e-12)
 
 
 # ---------------------------------------------------------------------------

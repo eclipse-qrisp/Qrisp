@@ -119,7 +119,7 @@ class TestStatePreparationQSwitch:
 
         with pytest.raises(
             ValueError,
-            match="method must be 'auto', 'iten', 'qiskit', or 'qswitch'",
+            match="method must be 'auto', 'iten', 'mottonen', 'qiskit', or 'qswitch'",
         ):
             qv.init_state(array, method="unknown_method")
 
