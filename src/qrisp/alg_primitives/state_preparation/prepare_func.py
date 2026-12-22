@@ -128,17 +128,20 @@ def prepare(
         Compilation method for state preparation. Possible values are:
 
         - ``'auto'``: selects the best native backend automatically —
-          :func:`prepare_mottonen` for real (or uniform-phase) states, traced
-          JAX arrays, and approximate synthesis (``threshold > 0``);
-          :func:`prepare_iten` for exact concrete complex states.
-        - ``'iten'``: Iten et al. (2016) ``UCGate`` up-to-diagonal synthesis
-          for exact concrete statevectors (at most ``2**n - n - 1`` CNOTs,
-          ``O(n)`` controlled T-gates when controlled).
-        - ``'mottonen'``: Möttönen et al. (2004) ``UCR_y`` / ``UCR_z``
-          synthesis. Supports concrete and traced arrays, optional FABLE
-          compression (``threshold > 0``), and uses 0 controlled T-gates when
-          controlled.
-        - ``'qiskit'``: requires concrete arrays (e.g. NumPy) and Qiskit.
+          ``'mottonen'`` for real (or uniform-phase) states, traced JAX arrays,
+          and approximate synthesis (``threshold > 0``); ``'iten'`` for exact
+          concrete complex states.
+        - ``'iten'``: `Iten et al. (2016) <https://arxiv.org/abs/1501.06911>`_
+          for exact concrete statevectors (0 ancillas, at most
+          :math:`2^n - n - 1` CNOTs, :math:`O(n)` controlled T-gates when
+          controlled).
+        - ``'mottonen'``: `Möttönen et al. (2004) <https://arxiv.org/abs/quant-ph/0407010>`_
+          (0 ancillas, at most :math:`2^n - 2` CNOTs for real states and
+          :math:`2(2^n - 2)` for complex states, 0 controlled T-gates when
+          controlled). Supports both concrete and traced arrays, as well as
+          optional compression (``threshold > 0``).
+        - ``'qiskit'``: delegates to Qiskit's ``StatePreparation`` (requires
+          concrete arrays and Qiskit).
         - ``'qswitch'``: supports traced arrays via ``q_switch`` in Jasp mode.
           Note that only power-of-two length validation is performed in Jasp mode.
 
@@ -146,9 +149,11 @@ def prepare(
 
     threshold : float, optional
         Approximation threshold for reducing gate count on concrete inputs
-        (supported for ``method="auto"`` and ``"mottonen"``). Internal rotation
-        angles with magnitude ``<= threshold`` are omitted, which cancels
-        redundant CNOTs at the cost of a small approximation error.
+        (supported for ``method="auto"`` and ``"mottonen"``). Internal
+        Walsh-Hadamard rotation angles with magnitude ``<= threshold`` are
+        omitted and adjacent CNOTs are cancelled by parity, following the
+        compression scheme of `Camps & Van Beeumen (2022)
+        <https://arxiv.org/abs/2205.00081>`_.
 
         Most effective for smooth or localized distributions (e.g. Gaussians,
         Lorentzians, PDE grids, smooth wavepackets), where values around
