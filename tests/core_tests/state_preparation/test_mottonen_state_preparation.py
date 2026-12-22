@@ -16,7 +16,8 @@
 
 """Möttönen-specific tests: uniform-phase routing, thresholding, and traced JAX mode.
 
-Shared exact numerical tests live in ``test_state_preparation_common.py``.
+Shared exact numerical tests live in ``test_state_preparation_common.py`` and
+generic validation/dispatch tests live in ``test_state_preparation.py``.
 """
 
 from __future__ import annotations
@@ -42,7 +43,7 @@ METHOD = "mottonen"
 
 
 # ---------------------------------------------------------------------------
-# Numerical tests (Möttönen-specific)
+# Numerical tests (Möttönen-specific, thresholding)
 # ---------------------------------------------------------------------------
 
 
@@ -102,38 +103,6 @@ def test_approx_reversed_via_auto(is_complex: bool) -> None:
     qv = QuantumVariable(n)
     prepare(qv, vec, reversed=True, method="auto", threshold=1e-2)
     assert abs(np.vdot(vec, logical_statevector(qv, reversed=True))) > 0.999
-
-
-# ---------------------------------------------------------------------------
-# Validation tests
-# ---------------------------------------------------------------------------
-
-
-def test_approx_threshold_validation_errors() -> None:
-    """Verify invalid threshold usage raises descriptive ValueErrors."""
-    vec = gaussian_state(3)
-    with pytest.raises(ValueError, match="non-negative"):
-        prepare(QuantumVariable(3), vec, threshold=-1e-3)
-    with pytest.raises(ValueError, match="method='auto' or 'mottonen'"):
-        prepare(QuantumVariable(3), vec, method="qiskit", threshold=1e-2)
-    with pytest.raises(ValueError, match="method='auto' or 'mottonen'"):
-        prepare(QuantumVariable(3), vec, method="iten", threshold=1e-2)
-
-    def traced_fn(v):
-        qv = QuantumFloat(3)
-        prepare(qv, v, threshold=1e-2)
-        return qv
-
-    with pytest.raises(ValueError, match="concrete statevectors"):
-        make_jaspr(traced_fn)(jnp.asarray(vec))
-
-    def traced_iten_fn(v):
-        qv = QuantumFloat(3)
-        prepare(qv, v, method="iten")
-        return qv
-
-    with pytest.raises(ValueError, match="concrete statevectors"):
-        make_jaspr(traced_iten_fn)(jnp.asarray(vec))
 
 
 # ---------------------------------------------------------------------------

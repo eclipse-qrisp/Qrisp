@@ -14,80 +14,26 @@
 # * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
 # ********************************************************************************
 
-"""Iten-specific tests: validation/dispatch and concrete AOT Jasp bounds.
+"""Iten-specific tests: concrete AOT Jasp bounds.
 
-Shared exact numerical tests live in ``test_state_preparation_common.py``.
+Shared exact numerical tests live in ``test_state_preparation_common.py`` and
+generic validation/dispatch tests live in ``test_state_preparation.py``.
 """
 
 from __future__ import annotations
 
 import jax.numpy as jnp
-import numpy as np
 import pytest
 from _state_preparation_helpers import (
     FORBIDDEN_RUNTIME_MATH,
-    SV_ATOL,
-    logical_statevector,
     make_jasp_prep,
     max_cx_for,
     random_state,
 )
 
-from qrisp import QuantumFloat, QuantumVariable, prepare
-from qrisp.alg_primitives.state_preparation import prepare_func
 from qrisp.jasp import count_ops, make_jaspr, num_qubits
 
 METHOD = "iten"
-
-
-# ---------------------------------------------------------------------------
-# Validation tests
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("bad_vec", "match"),
-    [
-        (np.array([1.0, 0.0]), "Statevector length must be 4"),
-        (np.zeros(4), "zero norm"),
-        (np.array([1.0, np.nan, 0.0, 0.0]), "non-finite"),
-        (np.array([1.0, np.inf, 0.0, 0.0]), "non-finite"),
-    ],
-)
-def test_validation_errors(bad_vec: np.ndarray, match: str) -> None:
-    """Verify descriptive ValueErrors are raised on malformed inputs."""
-    with pytest.raises(ValueError, match=match):
-        prepare(QuantumVariable(2), bad_vec, method=METHOD)
-
-
-def test_prepare_validation_method_and_traced_length() -> None:
-    """Verify invalid method names and non-power-of-two traced lengths raise ValueError."""
-    with pytest.raises(ValueError, match="method must be"):
-        prepare(QuantumVariable(2), [1.0, 0.0, 0.0, 0.0], method="unknown")
-
-    def traced_bad_len(v):
-        qv = QuantumFloat(2)
-        prepare(qv, v)
-        return qv
-
-    with pytest.raises(ValueError, match="power of two"):
-        make_jaspr(traced_bad_len)(jnp.ones(3))
-
-
-def test_auto_does_not_call_qiskit(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verify method='auto' has zero Qiskit dependency for both arrays and dicts."""
-    monkeypatch.setattr(prepare_func, "prepare_qiskit", lambda *a, **kw: pytest.fail("prepare_qiskit called"))
-
-    vec = random_state(3, is_complex=True, seed=5)
-    qv = QuantumVariable(3)
-    qv.init_state(vec)
-    np.testing.assert_allclose(logical_statevector(qv), vec, atol=SV_ATOL)
-
-    qf = QuantumFloat(3)
-    qf.init_state({1: 0.6, 5: 0.8j})
-    sv_fn = qf.qs.statevector("function")
-    assert abs(sv_fn({qf: 1}) - 0.6) < SV_ATOL
-    assert abs(sv_fn({qf: 5}) - 0.8j) < SV_ATOL
 
 
 # ---------------------------------------------------------------------------
