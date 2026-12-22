@@ -51,6 +51,8 @@ if TYPE_CHECKING:
     from qrisp import Clbit, Instruction, Operation, Qubit
 
 
+__all__ = ["convert_to_pyzx", "convert_from_pyzx"]
+
 # We rely on the circuit gate set PyZX added in 0.10 (``Reset``,
 # ``ConditionalGate``, and ``PhaseGadget``/``as_gadget``); ``Circuit.bits`` is
 # older than that. We require 0.10.1 because it's the first release with Python
