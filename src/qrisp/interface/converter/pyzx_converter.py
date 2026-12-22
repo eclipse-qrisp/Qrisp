@@ -27,11 +27,6 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-# ``packaging`` is not a direct Qrisp dependency, but it is always available as
-# a transitive dependency through matplotlib, which both Qrisp and PyZX depend
-# on. Importing it here therefore does not require adding it to pyproject.toml.
-from packaging.version import Version
-
 from qrisp.circuit import (
     ControlledOperation,
     HGate,
@@ -77,6 +72,11 @@ def _import_pyzx() -> ModuleType:
         import pyzx
     except ImportError as exc:
         raise ImportError("PyZX must be installed to be able to use the PyZX converter.") from exc
+
+    # Imported here rather than at module level: this module is loaded on every
+    # ``import qrisp``, and only the converter needs ``packaging``. It is always
+    # available, since matplotlib (a Qrisp dependency) depends on it.
+    from packaging.version import Version
 
     installed = Version(pyzx.__version__)
     if installed < Version(MIN_PYZX_VERSION):
