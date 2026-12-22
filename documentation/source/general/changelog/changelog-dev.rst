@@ -1246,6 +1246,11 @@ Development
   docstring examples to be doctest-compatible
   (`PR #1102 <https://github.com/eclipse-qrisp/Qrisp/pull/1102>`_).
 
+* The ``q_switch`` cutoff tests give fewer branches than the number could point
+  to on purpose, which shows a warning. The tests now fail if the warning
+  doesn't appear
+  (`PR #1119 <https://github.com/eclipse-qrisp/Qrisp/pull/1119>`_).
+
 Dependency Upgrades
 -------------------
 
