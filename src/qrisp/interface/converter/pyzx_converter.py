@@ -549,6 +549,10 @@ def _qrisp_gate_table(
         "CSX": (partial(_append_controlled_sx, qc), _handle_pyzx_gate),
         "CPhase": (qc.cp, _handle_pyzx_gate),
         "ParityPhase": (None, None),
+        # PyZX >= 0.10.9 has separate classes for these. Both are decomposed
+        # with ``to_basic_gates()``.
+        "PhaseGadget": (None, None),
+        "PauliExponential": (None, None),
         "XCX": (None, None),
         "SWAP": (qc.swap, _handle_pyzx_gate),
         "CSWAP": (

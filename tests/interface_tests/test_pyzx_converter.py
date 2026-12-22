@@ -52,7 +52,7 @@ class QrispGateSpec(NamedTuple):
 
 
 # Aliases accepted by Circuit.add_gate that resolve to a canonical gate class.
-PYZX_ALIASES = {"CP": "CPhase", "H": "HAD", "U": "U3", "TOF": "Tof"}
+PYZX_ALIASES = {"CP": "CPhase", "CX": "CNOT", "H": "HAD", "U": "U3", "TOF": "Tof"}
 
 SINGLE_QUBIT_PYZX_GATES = [
     ("NOT", 0),
@@ -176,6 +176,11 @@ PYZX_GATE_SPECS = {
         {},
     ),
 }
+# Added in PyZX 0.10.9.
+if hasattr(pyzx_gates, "PauliExponential"):
+    PYZX_GATE_SPECS["PauliExponential"] = PyzxGateSpec(
+        pyzx_gates.PauliExponential, ("XYZ", Fraction(1, 3), 0, 1, 2), {}
+    )
 
 # (number of qubits, QuantumCircuit method, positional args) per Qrisp gate.
 QRISP_GATE_SPECS = {
