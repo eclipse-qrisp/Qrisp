@@ -416,21 +416,12 @@ def _zero_control_indices(op: Operation) -> list[int]:
     """Return the positions of controls that activate on ``|0>``.
 
     These controls are handled by adding ``NOT`` gates before and after the
-    converted gate.
+    converted gate. Qrisp always stores ``ctrl_state`` as a string with one
+    character per control.
     """
-    controls = getattr(op, "controls", None)
-    ctrl_state = getattr(op, "ctrl_state", None)
-    if controls is None or ctrl_state is None:
+    if not isinstance(op, ControlledOperation):
         return []
-    if isinstance(ctrl_state, int):
-        if ctrl_state == -1:
-            return []
-        state = format(ctrl_state, f"0{len(controls)}b")[::-1]
-    else:
-        state = str(ctrl_state)
-    if len(state) != len(controls):
-        return []
-    return [index for index, bit in enumerate(state) if bit == "0"]
+    return [index for index, bit in enumerate(op.ctrl_state) if bit == "0"]
 
 
 def _emit_pyzx_gate(

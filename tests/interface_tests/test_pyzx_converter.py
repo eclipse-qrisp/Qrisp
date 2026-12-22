@@ -666,7 +666,6 @@ def test_inverted_control_is_converted(gate: Callable[[], Operation], native: st
         ("11", []),
         ("10", [1]),
         ("01", [0]),
-        ("1", []),
         (-1, []),
     ],
     ids=[
@@ -676,15 +675,19 @@ def test_inverted_control_is_converted(gate: Callable[[], Operation], native: st
         "string_all_ones",
         "string_high_zero",
         "string_low_zero",
-        "string_length_mismatch",
-        "integer_negative",
+        "default",
     ],
 )
 def test_zero_control_indices(ctrl_state: int | str, expected: list[int]) -> None:
     """Integer and string control states identify the controls that trigger on |0>."""
-    op = SimpleNamespace(ctrl_state=ctrl_state, controls=[object(), object()])
+    op = qrisp_ops.XGate().control(2, ctrl_state=ctrl_state)
 
     assert _zero_control_indices(op) == expected
+
+
+def test_zero_control_indices_uncontrolled() -> None:
+    """An operation without controls has no controls that trigger on |0>."""
+    assert _zero_control_indices(qrisp_ops.XGate()) == []
 
 
 @pytest.mark.parametrize(
