@@ -21,13 +21,13 @@ import numpy as np
 from qrisp import terminal_sampling
 
 
-def postselect_results(res_dict, num_ops=1):
-    """Filter a terminal_sampling dict to all-zero ancillas and renormalize."""
+def postselect_results(res_dict, num_ops=1, *, return_success_prob=False):
+    """Filter a measurement dict to all-zero ancillas and renormalize."""
     if not res_dict:
-        return {}
+        return ({}, 0.0) if return_success_prob else {}
     sample_key = next(iter(res_dict))
     if not isinstance(sample_key, tuple):
-        return res_dict
+        return (res_dict, sum(res_dict.values())) if return_success_prob else res_dict
 
     filtered = {}
     for key, prob in res_dict.items():
@@ -37,7 +37,8 @@ def postselect_results(res_dict, num_ops=1):
 
     success_prob = sum(filtered.values())
     assert success_prob > 0, "Post-selection onto all-zero ancillas had zero success probability."
-    return {k: p / success_prob for k, p in filtered.items()}
+    normalized = {k: p / success_prob for k, p in filtered.items()}
+    return (normalized, success_prob) if return_success_prob else normalized
 
 
 def sample_postselected(block_encoding, operand_prep):
