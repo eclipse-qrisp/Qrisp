@@ -1246,6 +1246,10 @@ Development
   docstring examples to be doctest-compatible
   (`PR #1102 <https://github.com/eclipse-qrisp/Qrisp/pull/1102>`_).
 
+* The ``q_switch`` cutoff tests now check for the expected warning, so it
+  doesn't show up in the test output
+  (`PR #1119 <https://github.com/eclipse-qrisp/Qrisp/pull/1119>`_).
+
 Dependency Upgrades
 -------------------
 
@@ -1305,3 +1309,4 @@ First Time Contributors 🎉
 * `JiriGuthJarkovsky <https://github.com/JiriGuthJarkovsky>`_
 * `Joswin-10 <https://github.com/Joswin-10>`_
 * `Mittalnew <https://github.com/Mittalnew>`_
+* `Ujjawal0711 <https://github.com/Ujjawal0711>`_
