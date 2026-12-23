@@ -620,6 +620,7 @@ class QiskitRuntimeBackend(QiskitBackend):
     _supports_ibm_runtime = True
 
     def __init__(self, api_token=None, backend=None, channel="ibm_cloud", mode="job", instance=None):
+        """Initialise the backend from an IBMBackend instance, a backend name, or the least busy backend."""
         try:
             from qiskit_ibm_runtime import QiskitRuntimeService, SamplerV2, Session
         except ImportError as exc:
