@@ -392,7 +392,6 @@ def _fable_core(
 
     # Walsh-domain angles hat(theta)_{p + N*q} = (H theta H)_{pq} / N^2 via 1-D FWHT in O(N^2 log N).
     oracle = [
-        (rot, _ucr_program(_fwht(theta.flatten(order="F")) / M.size, threshold, n))
-        for rot, theta in angle_layers
+        (rot, _ucr_program(_fwht(theta.flatten(order="F")) / M.size, threshold, n)) for rot, theta in angle_layers
     ]
     return _make_block_encoding(cls, N * gamma, n, oracle, hadamard_system=hadamard_system)
