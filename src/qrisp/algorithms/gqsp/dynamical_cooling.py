@@ -39,18 +39,21 @@ def dynamical_cooling(
     degree: int = 10,
     sharpness: float = 30.0,
 ) -> tuple[jnp.ndarray, QuantumVariable]:
-    """
-    Performs the dyanamical cooling algorithm by `Motlagh et al. <https://arxiv.org/abs/2404.05810>`_ on a given Hamiltonian. This method combines block encodings, iterative quantum phase estimation, and hybrid jasp compilation.
+    r"""
+    Performs the dynamical cooling algorithm by `Motlagh et al. <https://arxiv.org/abs/2404.05810>`_ on a given Hamiltonian.
+
+    This method combines block encodings, iterative quantum phase estimation, and hybrid jasp compilation.
 
     The steps of the algorithm are as follows:
-    1. Perform QPE to estimate the energy of the current state.
-    2. Calculate the coefficients for a step function that will separate the Hamiltonian's spectrum into low and high energy subspaces based on the estimated energy.
-    3. Apply the step function to the Hamiltonian to project the state into the low energy subspace.
-    4. Time evolve the transformed system under the perturbation operator which allows only transitions within the low energy subspace.
-    5. Measure the time evolved state and the new energy estimate via QPE.
-    6. Repeat from step 2 until number of cycles is reached.
 
-    For a more detailed discussion of the algorithm please refer to the tutorial page (INSERT LINK).
+    1. Perform **QPE** to estimate the energy of the current state.
+    2. **Calculate the coefficients** for a step function that will separate the Hamiltonian's spectrum into low and high energy subspaces based on the estimated energy.
+    3. **Apply the step function** to the Hamiltonian to project the state into the low energy subspace.
+    4. **Time evolve** the transformed system under the perturbation operator which allows only transitions within the low energy subspace.
+    5. Measure the time evolved state and the new energy estimate via **QPE**.
+    6. **Repeat** from step 2 until number of cycles is reached.
+
+    For a more detailed discussion of the algorithm please refer to the :doc:`tutorial page </general/tutorial/dynamical_cooling>`.
 
     Parameters
     ----------
@@ -78,62 +81,63 @@ def dynamical_cooling(
     tuple[jnp.ndarray, QuantumVariable]
         A tuple containing the array of energy steps and the final quantum variable after cooling.
 
-    Example
-    -------
-    Here we demonstrate how to use the `dynamical_cooling` function to cool a 3-qubit XY Hamiltonian.
+    Examples
+    --------
+    Here we demonstrate how to use the ``dynamical_cooling`` function to cool a 3-qubit XY Hamiltonian.
     These are not the optimal parameters for the algorithm, but they are sufficient to demonstrate the functionality.
-    For an in-depth discussion of the algorithm and a more detailed example, check out the tutorial page (INSERT LINK).
+    For an in-depth discussion of the algorithm and a more detailed example, check out the :doc:`tutorial page </general/tutorial/dynamical_cooling>`.
+
     ::
-    >>> # Create 3 Qubit XY Hamiltonian
-    >>> N = 3
-    >>> Jx = [1.0, 1.3]
-    >>> Jy = [1.0, 1.3]
-    >>> h_i = [0.4, 0.7, 1.1]
-    >>>
-    >>> H_op = (
-    ...     sum(Jx[i]*X(i)*X(i+1) for i in range(N-1)) +
-    ...     sum(Jy[i]*Y(i)*Y(i+1) for i in range(N-1)) +
-    ...     sum(h_i[i]*X(i) for i in range(N))
-    ...     )
-    >>>
-    >>> # We need to normalize H such that ||H|| <= 1
-    >>> norm_factor = sum(abs(j) for j in Jx) + sum(abs(j) for j in Jy) + sum(abs(hi) for hi in h_i)
-    >>> H_op = 1/norm_factor * H_op
-    >>> H = BlockEncoding.from_operator(H_op)
-    >>>
-    >>> # Create perturbation operator A
-    >>> A_op = sum(X(i) for i in range(N))
-    >>> A = BlockEncoding.from_operator(A_op)
-    >>>
-    >>> # Prepare QuantumVariable in state |000>
-    >>> def operand_prep():
-    ...     return QuantumVariable(3)
-    >>>
-    >>> # Algorithm parameters
-    >>> t = 1.0
-    >>> delta = 0.5
-    >>> cycles = 1
-    >>>
-    >>> # Create a jaspified main function to run the dynamical cooling algorithm
-    >>> @jaspify(terminal_sampling=True)
-    ... def main():
-    ...     energies, qv = dynamical_cooling(H, A, operand_prep, cycles, delta, t)
-    ...     return energies
-    >>>
-    >>> # Run the algorithm
-    >>> energies = main()
-    >>> print(energies)  # doctest: +SKIP
+
+        # Create 3 Qubit XY Hamiltonian
+        N = 3
+        Jx = [1.0, 1.3]
+        Jy = [1.0, 1.3]
+        h_i = [0.4, 0.7, 1.1]
+        H_op = (
+            sum(Jx[i]*X(i)*X(i+1) for i in range(N-1)) +
+            sum(Jy[i]*Y(i)*Y(i+1) for i in range(N-1)) +
+            sum(h_i[i]*X(i) for i in range(N))
+            )
+        # We need to normalize H such that ||H|| <= 1
+        norm_factor = sum(abs(j) for j in Jx) + sum(abs(j) for j in Jy) + sum(abs(hi) for hi in h_i)
+        H_op = 1/norm_factor * H_op
+        H = BlockEncoding.from_operator(H_op)
+
+        # Create perturbation operator A
+        A_op = sum(X(i) for i in range(N))
+        A = BlockEncoding.from_operator(A_op)
+
+        # Prepare QuantumVariable in state `|000>`
+        def operand_prep():
+            return QuantumVariable(3)
+
+        # Algorithm parameters
+        t = 1.0
+        delta = 0.5
+        cycles = 1
+
+        # Create a jaspified main function to run the dynamical cooling algorithm
+        @jaspify(terminal_sampling=True)
+        def main():
+            energies, qv = dynamical_cooling(H, A, operand_prep, cycles, delta, t)
+            return energies
+
+        # Run the algorithm
+        energies = main()
+        print(energies)
+        # [-0.08579731 -0.40524131]
     """
 
     A = np.sqrt(delta) / 2 * A
 
-    energy_steps, qv = perform_multistep_cooling(H, A, operand_prep, t, tolerance, degree, sharpness, cycles)
+    energy_steps, qv = _perform_multistep_cooling(H, A, operand_prep, t, tolerance, degree, sharpness, cycles)
 
     return energy_steps, qv
 
 
 @RUS(static_argnames=["degree", "tolerance", "sharpness", "cycles"])
-def perform_multistep_cooling(
+def _perform_multistep_cooling(
     H: BlockEncoding,
     A: BlockEncoding,
     operand_prep: Callable,
@@ -183,7 +187,7 @@ def perform_multistep_cooling(
         energies = energies.at[iteration].set(E)
 
         # Step 2: Calculate coefficients for step function
-        sign_coeffs = get_step_coeffs(threshold=E, degree=degree, sharpness=sharpness, tolerance=tolerance)
+        sign_coeffs = _get_step_coeffs(threshold=E, degree=degree, sharpness=sharpness, tolerance=tolerance)
 
         # Step 3: Apply step function to the Hamiltonian
         step_BE = H.poly(sign_coeffs, kind="Chebyshev")
@@ -227,7 +231,7 @@ def perform_multistep_cooling(
 
 
 @partial(jax.jit, static_argnames=["degree", "sharpness", "tolerance"])
-def get_step_coeffs(
+def _get_step_coeffs(
     threshold: float,
     degree: int,
     sharpness: float,

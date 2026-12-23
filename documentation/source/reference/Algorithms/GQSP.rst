@@ -22,6 +22,7 @@ Algorithms & Applications
     pseudo_inversion
     convolve
     fourier_series_loader
+    dynamical_cooling
 
 Utilities
 ---------
