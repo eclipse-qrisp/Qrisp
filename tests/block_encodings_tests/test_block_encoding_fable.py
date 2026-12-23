@@ -18,6 +18,7 @@
 
 import numpy as np
 import pytest
+from _helpers import assert_controlled_unitary, check_distribution, encoded_matrix
 from scipy.linalg import hadamard
 from scipy.sparse import csr_array
 
@@ -58,7 +59,7 @@ def _gate_count(BE, n, gate):
 
 @pytest.mark.parametrize("n", [1, 2, 3])
 @pytest.mark.parametrize("complex_values", [False, True])
-def test_fable_exact_block(encoded_matrix, n, complex_values):
+def test_fable_exact_block(n, complex_values):
     A = 3 * _random_dense(n, complex_values, seed=n)
     BE = BlockEncoding.from_array(A, method="fable")
     assert np.isclose(BE.alpha, 2**n * np.max(np.abs(A)))
@@ -67,7 +68,7 @@ def test_fable_exact_block(encoded_matrix, n, complex_values):
 
 @pytest.mark.parametrize("n", [2, 3])
 @pytest.mark.parametrize("complex_values", [False, True])
-def test_sfable_exact_block(encoded_matrix, n, complex_values):
+def test_sfable_exact_block(n, complex_values):
     A = _random_sparse(n, 2**n, seed=n).astype(complex if complex_values else float)
     if complex_values:
         A[0, 1] = 0.5j
@@ -77,14 +78,14 @@ def test_sfable_exact_block(encoded_matrix, n, complex_values):
     assert np.allclose(encoded_matrix(BE, n), A, atol=1e-9)
 
 
-def test_fable_custom_scale_and_sparse_input(encoded_matrix):
+def test_fable_custom_scale_and_sparse_input():
     A = _random_sparse(2, 6, seed=4)
     BE = BlockEncoding.from_array(csr_array(A), method="fable", scale=2.0)
     assert np.isclose(BE.alpha, 8.0)
     assert np.allclose(encoded_matrix(BE, 2), A, atol=1e-9)
 
 
-def test_fable_larger_operand(encoded_matrix):
+def test_fable_larger_operand():
     # Applied to an operand with an extra qubit, the block-encoding acts as I (x) A.
     A = _random_dense(1, seed=7)
     BE = BlockEncoding.from_array(A, method="fable")
@@ -94,7 +95,7 @@ def test_fable_larger_operand(encoded_matrix):
 @pytest.mark.filterwarnings("ignore:LS-FABLE encodes A with a relative error")
 @pytest.mark.parametrize("n", [2, 3])
 @pytest.mark.parametrize("scale", [1.0, 0.5])
-def test_lsfable_encodes_sine(encoded_matrix, n, scale):
+def test_lsfable_encodes_sine(n, scale):
     A = _random_sparse(n, 2**n, seed=10 + n)
     BE = BlockEncoding.from_array(A, method="lsfable", scale=scale)
     assert np.isclose(BE.alpha, 2**n * scale)
@@ -107,7 +108,7 @@ def test_lsfable_encodes_sine(encoded_matrix, n, scale):
 
 
 @pytest.mark.parametrize("structured", [False, True])
-def test_lsfable_automatic_scale(encoded_matrix, structured):
+def test_lsfable_automatic_scale(structured):
     # The default scale bounds the relative error (Frobenius norm) by 1%, also for a structured matrix
     # (periodic Laplacian) whose Walsh-transformed entries are large.
     n = 3
@@ -136,6 +137,38 @@ def test_near_real_input_is_treated_as_real():
     )
 
 
+def test_fable_float16_no_overflow():
+    A = np.array([[200.0, -200.0], [200.0, 200.0]], dtype=np.float16)
+    BE = BlockEncoding.from_array(A, method="fable")
+    assert np.isclose(BE.alpha, 400.0)
+    np.testing.assert_allclose(encoded_matrix(BE, 1), A.astype(np.float64), atol=1e-9)
+
+
+def test_sfable_complex_sparse_input():
+    A = _random_sparse(2, 6, seed=8).astype(np.complex128)
+    A[0, 1] = 0.5j
+    BE = BlockEncoding.from_array(csr_array(A), method="sfable")
+    np.testing.assert_allclose(encoded_matrix(BE, 2), A, atol=1e-9)
+
+
+@pytest.mark.parametrize("method", ["fable", "sfable", "lsfable"])
+def test_static_mode_execution(method):
+    # Verify that the unitary compiles, runs cleanly, and encodes A outside Jasp tracing.
+    A = np.array([[0.4, -0.2], [0.1, 0.3]])
+    BE = BlockEncoding.from_array(A, method=method)
+    operand = QuantumFloat(1)
+    ancillas = BE.create_ancillas()
+    BE.unitary(*ancillas, operand)
+    qc = operand.qs.compile()
+    assert qc.num_qubits() == 3
+    # Extract the operand block with all ancilla qubits fixed to |0>.
+    pos = qc.qubits.index(operand[0])
+    bit = 1 << (qc.num_qubits() - 1 - pos)
+    block = qc.get_unitary()[np.ix_([0, bit], [0, bit])] * BE.alpha
+    tol = 1e-2 if method == "lsfable" else 1e-9
+    np.testing.assert_allclose(block, A, atol=tol)
+
+
 # ---------------------------------------------------------------------------
 # Gate counts and compression
 # ---------------------------------------------------------------------------
@@ -149,7 +182,7 @@ def test_fable_rotation_counts(complex_values):
     assert _gate_count(BE, n, "rz") == (4**n if complex_values else 0)
 
 
-def test_fable_threshold_compression(encoded_matrix):
+def test_fable_threshold_compression():
     n = 3
     N = 2**n
     A = _random_dense(n, seed=2)
@@ -163,6 +196,13 @@ def test_fable_threshold_compression(encoded_matrix):
         error = np.linalg.norm(encoded_matrix(BE, n) - A, 2)
         assert error <= gamma * N**3 * threshold
     assert previous < 4**n
+
+
+def test_fable_threshold_drops_all_rotations():
+    A = _random_dense(2, complex_values=True, seed=9)
+    BE = BlockEncoding.from_array(A, method="fable", threshold=10.0)
+    assert _gate_count(BE, 2, "ry") == 0
+    assert _gate_count(BE, 2, "rz") == 0
 
 
 def test_sfable_compresses_sparse_matrix():
@@ -202,27 +242,35 @@ def test_jaspr_size_does_not_grow_with_matrix_data():
 # ---------------------------------------------------------------------------
 
 
-def test_fable_apply_rus_and_dagger(check_rus):
+def test_fable_apply_rus_and_dagger():
     A = np.array([[1.0, 0, -2, 0], [0, 0.5, 0, 0], [0, 0, 0, 1j], [2, 0, 0, 0.5]])
     BE = BlockEncoding.from_array(A, method="fable")
-    check_rus(BE, A)
-    check_rus(BE.dagger(), A.conj().T)
+    check_distribution(BE, A)
+    check_distribution(BE.dagger(), A.conj().T)
 
 
 @pytest.mark.parametrize("method", ["fable", "sfable"])
-def test_fable_poly(check_rus, method):
+def test_fable_poly(method):
     A = np.array([[0.4, 0.2, 0, 0], [0.2, -0.3, 0.1, 0], [0, 0.1, 0.5, 0.2], [0, 0, 0.2, -0.1]])
     coeffs = np.array([0.1, 0.3, 0.5])
     P = coeffs[0] * np.eye(4) + coeffs[1] * A + coeffs[2] * A @ A
     BE = BlockEncoding.from_array(A, method=method).poly(coeffs)
-    check_rus(BE, P)
+    check_distribution(BE, P)
 
 
-def test_fable_sum_with_other_block_encoding(check_rus):
+def test_fable_sum_with_other_block_encoding():
     A = np.array([[0.5, 0.2], [0.2, -0.1]])
     B = np.array([[0.0, 1.0], [1.0, 0.0]])
     BE = BlockEncoding.from_array(A, method="fable") + BlockEncoding.from_array(B)
-    check_rus(BE, A + B)
+    check_distribution(BE, A + B)
+
+
+@pytest.mark.parametrize("method", ["fable", "sfable", "lsfable"])
+def test_controlled_unitary_exact_and_no_ucr_toffolis(method):
+    # Verify @custom_control produces block_diag(I, U) with Toffolis only from the n=1 SWAP (0 from UCR).
+    A = np.array([[0.4, -0.2], [0.1, 0.3]]) if method == "lsfable" else _random_dense(1, complex_values=True, seed=3)
+    qc_c = assert_controlled_unitary(BlockEncoding.from_array(A, method=method), num_qubits=1)
+    assert qc_c.count_ops().get("ccx", 0) == 1
 
 
 # ---------------------------------------------------------------------------
@@ -263,13 +311,13 @@ def test_non_finite_inputs(method):
         BlockEncoding.from_array(np.eye(2), method=method, scale=np.nan)
 
 
-def test_list_input(encoded_matrix):
+def test_list_input():
     A = [[0.5, -0.2], [0.1, 0.3]]
     assert np.allclose(encoded_matrix(BlockEncoding.from_array(A, method="fable"), 1), np.array(A), atol=1e-9)
 
 
 @pytest.mark.filterwarnings("error:LS-FABLE")  # the sparse path must not warn about the error
-def test_lsfable_sparse_input_with_explicit_scale(encoded_matrix):
+def test_lsfable_sparse_input_with_explicit_scale():
     # Sparse input with an explicit scale skips computing HAH (and the error warning)
     # even when the scale is inaccurate, while encoding the same matrix.
     n = 3
@@ -279,18 +327,6 @@ def test_lsfable_sparse_input_with_explicit_scale(encoded_matrix):
         BE_dense = BlockEncoding.from_array(A, method="lsfable", scale=1.0)
     assert np.isclose(BE_sparse.alpha, 2**n * 1.0)
     assert np.allclose(encoded_matrix(BE_sparse, n), encoded_matrix(BE_dense, n), atol=1e-9)
-
-
-@pytest.mark.parametrize("method", ["fable", "sfable", "lsfable"])
-def test_static_mode_execution(method):
-    # Verify that the unitary compiles and runs cleanly outside Jasp tracing.
-    A = np.array([[0.4, -0.2], [0.1, 0.3]])
-    BE = BlockEncoding.from_array(A, method=method)
-    operand = QuantumFloat(1)
-    ancillas = BE.create_ancillas()
-    BE.unitary(*ancillas, operand)
-    qc = operand.qs.compile()
-    assert qc.num_qubits() == 3
 
 
 def test_lsfable_warning_points_to_caller():

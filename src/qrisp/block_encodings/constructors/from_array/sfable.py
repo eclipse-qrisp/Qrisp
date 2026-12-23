@@ -16,7 +16,7 @@
 
 """Builds a BlockEncoding of a sparse matrix with S-FABLE (Kuklinski & Rempfer, 2024)."""
 
-from typing import Optional
+from __future__ import annotations
 
 import numpy as np
 
@@ -30,7 +30,7 @@ def build_from_sfable(
     A: MatrixType,
     *,
     threshold: float = 0.0,
-    scale: Optional[float] = None,
+    scale: float | None = None,
 ) -> BlockEncoding:
     r"""Constructs a BlockEncoding of a sparse matrix using S-FABLE (Sparse FABLE).
 

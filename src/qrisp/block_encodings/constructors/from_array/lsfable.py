@@ -16,8 +16,9 @@
 
 """Builds an approximate BlockEncoding of a sparse matrix with LS-FABLE (Kuklinski & Rempfer, 2024)."""
 
+from __future__ import annotations
+
 import warnings
-from typing import Optional
 
 import numpy as np
 
@@ -41,7 +42,7 @@ def build_from_lsfable(
     A: MatrixType,
     *,
     threshold: float = 0.0,
-    scale: Optional[float] = None,
+    scale: float | None = None,
 ) -> BlockEncoding:
     r"""Constructs an approximate BlockEncoding of a sparse real matrix using LS-FABLE (Lazy S-FABLE).
 
