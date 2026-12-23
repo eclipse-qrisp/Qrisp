@@ -100,33 +100,28 @@ New Features
   * Raises ``ValueError`` for a non-positive shot count — including a
     dynamic one, which only becomes concrete once the backend runs.
 
-- **Method dispatch for** ``BlockEncoding.from_array`` **with FABLE, S-FABLE, and LS-FABLE**
+- **FABLE, S-FABLE, and LS-FABLE methods for** ``BlockEncoding.from_array``
   :meth:`~qrisp.block_encodings.BlockEncoding.from_array` now accepts a ``method``
-  keyword argument (defaulting to ``"auto"``, which selects Pauli decomposition
-  ``"pauli"``) together with method-specific keyword arguments, and adds three
-  FABLE-family matrix block-encoding methods supporting both dense NumPy arrays
-  and SciPy sparse matrices in static and Jasp modes (with constant Jaspr IR
-  size independent of matrix density):
+  argument (defaulting to ``"pauli"``) and supports three new methods that work
+  with both dense NumPy arrays and SciPy sparse matrices:
 
-  * :ref:`"pauli" <BlockEncoding.from_array-pauli>` constructs a block-encoding
-    via Pauli decomposition and LCU (also selected by ``method="auto"``).
-  * :ref:`"fable" <BlockEncoding.from_array-fable>` implements FABLE
-    (`arXiv:2205.00081 <https://arxiv.org/abs/2205.00081>`_) for arbitrary real
-    or complex :math:`2^n \times 2^n` matrices using :math:`n + 1` ancillas and
-    Gray-code uniformly controlled rotations with optional Walsh-domain
-    ``threshold`` compression.
-  * :ref:`"sfable" <BlockEncoding.from_array-sfable>` implements S-FABLE
-    (`arXiv:2401.04234 <https://arxiv.org/abs/2401.04234>`_) for unstructured
-    sparse matrices by applying FABLE to :math:`H^{\otimes n} A H^{\otimes n}`
-    and conjugating the system register with Hadamards.
-  * :ref:`"lsfable" <BlockEncoding.from_array-lsfable>` implements
-    LS-FABLE (`arXiv:2401.04234 <https://arxiv.org/abs/2401.04234>`_) for
-    sparse real matrices, reading at most :math:`\mathrm{nnz}(A) + 1` rotation
-    angles directly from :math:`A`. By default, ``scale`` is chosen
-    automatically to bound the relative Frobenius error by 1%; passing an
-    explicit ``scale`` for a sparse matrix skips computing
-    :math:`H^{\otimes n} A H^{\otimes n}` for
-    :math:`\mathcal{O}(\mathrm{nnz}\log\mathrm{nnz})` classical preprocessing.
+  * :ref:`"pauli" <BlockEncoding.from_array-pauli>` (default): suited for
+    matrices with relatively few Pauli terms, or when Hermitian structure
+    matters.
+  * :ref:`"fable" <BlockEncoding.from_array-fable>`
+    (`arXiv:2205.00081 <https://arxiv.org/abs/2205.00081>`_): suited for
+    **dense or structured** matrices (real or complex). Exact by default; pass
+    ``threshold > 0`` to trade a small error for far fewer gates on smooth or
+    structured matrices.
+  * :ref:`"sfable" <BlockEncoding.from_array-sfable>`
+    (`arXiv:2401.04234 <https://arxiv.org/abs/2401.04234>`_): tailored for
+    **unstructured sparse** matrices (real or complex) when you want an exact or
+    tunably compressed encoding.
+  * :ref:`"lsfable" <BlockEncoding.from_array-lsfable>`
+    (`arXiv:2401.04234 <https://arxiv.org/abs/2401.04234>`_): tailored for
+    **unstructured sparse real** matrices when you want a compact circuit (at
+    most :math:`\mathrm{nnz}(A) + 1` rotations) and can tolerate a small
+    approximation error (bounded to 1% by default).
 
   (`PR #1068 <https://github.com/eclipse-qrisp/Qrisp/pull/1068>`_).
 

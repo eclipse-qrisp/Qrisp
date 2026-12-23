@@ -26,7 +26,7 @@ from qrisp.block_encodings.constructors.from_array.lsfable import build_from_lsf
 from qrisp.block_encodings.constructors.from_array.pauli import MatrixType, build_from_pauli
 from qrisp.block_encodings.constructors.from_array.sfable import build_from_sfable
 
-ArrayMethod = Literal["auto", "pauli", "fable", "sfable", "lsfable"]
+ArrayMethod = Literal["pauli", "fable", "sfable", "lsfable"]
 
 _ARRAY_METHODS: dict[str, Callable[..., BlockEncoding]] = {
     "pauli": build_from_pauli,
@@ -34,11 +34,6 @@ _ARRAY_METHODS: dict[str, Callable[..., BlockEncoding]] = {
     "sfable": build_from_sfable,
     "lsfable": build_from_lsfable,
 }
-
-
-def _resolve_auto_method(A: MatrixType) -> str:
-    """Select the default block-encoding method for ``A`` (currently Pauli decomposition)."""
-    return "pauli"
 
 
 def _validate_method_kwargs(
@@ -71,7 +66,7 @@ def _validate_method_kwargs(
 def build_from_array(
     cls: type[BlockEncoding],
     A: MatrixType,
-    method: ArrayMethod = "auto",
+    method: ArrayMethod = "pauli",
     **kwargs: Any,
 ) -> BlockEncoding:
     r"""Constructs a BlockEncoding from a 2-D array.
@@ -83,12 +78,9 @@ def build_from_array(
     A : ndarray | csr_array | csr_matrix
         2-D array representing the matrix to block-encode. Exact shape, dtype,
         and structural requirements depend on the chosen ``method``.
-    method : {"auto", "pauli", "fable", "sfable", "lsfable"}, optional
-        The block-encoding method to use. Default is ``"auto"``, which currently
-        selects Pauli decomposition (``"pauli"``). Available methods:
+    method : {"pauli", "fable", "sfable", "lsfable"}, optional
+        The block-encoding method to use. Default is ``"pauli"``. Available methods:
 
-        - ``"auto"``: Automatically selects a block-encoding method
-          (currently :ref:`"pauli" <BlockEncoding.from_array-pauli>`).
         - :ref:`"pauli" <BlockEncoding.from_array-pauli>`: Pauli decomposition via LCU
           (supports Hermitian and non-Hermitian matrices).
         - :ref:`"fable" <BlockEncoding.from_array-fable>`: Fast Approximate BLock-Encoding (FABLE).
@@ -184,10 +176,9 @@ def build_from_array(
     4.0
 
     """
-    selected = _resolve_auto_method(A) if method == "auto" else method
-    builder = _ARRAY_METHODS.get(selected)
+    builder = _ARRAY_METHODS.get(method)
     if builder is None:
-        valid = ", ".join(repr(m) for m in ("auto", *_ARRAY_METHODS))
+        valid = ", ".join(repr(m) for m in _ARRAY_METHODS)
         raise ValueError(f"Unknown block-encoding method {method!r}. Expected one of: {valid}.")
-    _validate_method_kwargs(selected, builder, kwargs)
+    _validate_method_kwargs(method, builder, kwargs)
     return builder(cls, A, **kwargs)
