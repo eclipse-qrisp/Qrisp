@@ -18,10 +18,10 @@
 
 from typing import Optional
 
-from scipy.sparse import issparse
+import numpy as np
 
 from qrisp.block_encodings.block_encoding_base import BlockEncoding
-from qrisp.block_encodings.constructors.from_array.fable import _fable_core, _fwht, _validate
+from qrisp.block_encodings.constructors.from_array.fable import _fable_core, _fwht, _is_sparse, _validate
 from qrisp.block_encodings.constructors.from_array.pauli import MatrixType
 
 
@@ -119,6 +119,6 @@ def build_from_sfable(
 
     """
     A, N, _ = _validate(A, threshold)
-    A_dense = A.toarray() if issparse(A) else A
+    A_dense = A.toarray() if _is_sparse(A) else np.asarray(A)
     A_hat = _fwht(A_dense.flatten(order="F")).reshape((N, N), order="F") / N
     return _fable_core(cls, A_hat, threshold, scale, hadamard_system=True)

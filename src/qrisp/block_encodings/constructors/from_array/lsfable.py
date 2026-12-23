@@ -20,12 +20,12 @@ import warnings
 from typing import Optional
 
 import numpy as np
-from scipy.linalg import hadamard
-from scipy.sparse import issparse
 
 from qrisp.block_encodings.block_encoding_base import BlockEncoding
 from qrisp.block_encodings.constructors.from_array.fable import (
+    _fwht,
     _is_real,
+    _is_sparse,
     _make_block_encoding,
     _ucr_program_sparse,
     _validate,
@@ -165,16 +165,15 @@ def build_from_lsfable(
     rows, cols, data = _real_entries(A)
 
     if scale is None:
-        H = hadamard(N, dtype=float)
-        A_hat = (H @ np.real(A.toarray() if issparse(A) else A) @ H) / N
+        A_dense = A.toarray() if _is_sparse(A) else np.asarray(A)
+        A_hat = _fwht(np.real(A_dense).flatten(order="F")).reshape((N, N), order="F") / N
         scale = _auto_scale(A_hat)
     else:
         scale = float(scale)
         if not np.isfinite(scale) or scale <= 0:
             raise ValueError(f"scale must be finite and positive, but got {scale}.")
-        if not issparse(A):
-            H = hadamard(N, dtype=float)
-            A_hat = (H @ np.real(A) @ H) / N
+        if not _is_sparse(A):
+            A_hat = _fwht(np.real(np.asarray(A)).flatten(order="F")).reshape((N, N), order="F") / N
             error = float(np.linalg.norm(scale * np.sin(A_hat / scale) - A_hat) / np.linalg.norm(A_hat))
             if error > _MAX_RELATIVE_ERROR:
                 warnings.warn(
@@ -199,7 +198,7 @@ def build_from_lsfable(
 
 def _real_entries(A):
     """Return ``(rows, cols, values)`` of the nonzero entries of the real matrix ``A`` (dense or sparse)."""
-    if issparse(A):
+    if _is_sparse(A):
         A = A.tocoo()
         A.sum_duplicates()
         A.eliminate_zeros()
