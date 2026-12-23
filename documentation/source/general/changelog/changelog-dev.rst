@@ -228,6 +228,13 @@ Improvements
   ``qm.inpl_mult(X, inverse)``
   (`PR #918 <https://github.com/eclipse-qrisp/Qrisp/pull/918>`_).
 
+- Refactored the remaining methods of :ref:`QuantumVariable <QuantumVariable>`, adding type
+  hints and removing the process-wide registry of live variables (``QuantumVariable.live_qvs``),
+  along with ``QuantumVariable.__del__``. The ``auto_uncompute`` decorator now recognizes the
+  variables a function created by their creation time, and generated fallback names come from a
+  counter alone. Name collisions are still resolved per QuantumSession and when sessions are merged
+  (`PR #989 <https://github.com/eclipse-qrisp/Qrisp/pull/989>`_).
+
 - Fewer qubits for :func:`reflection <qrisp.reflection>`:
   :func:`reflection <qrisp.reflection>` no longer bundles its operations into a
   single gate. The bundling kept every ancilla of the ``state_function`` allocated
@@ -830,6 +837,9 @@ Compatibility
   new quantum adder interface that will provide a single, unified way to select
   an in-place adder
   (`PR #1028 <https://github.com/eclipse-qrisp/Qrisp/pull/1028>`_).
+  The QCLA deprecation warnings are suppressed in the test suite through a
+  ``filterwarnings`` entry in ``pyproject.toml``, so they no longer clutter
+  the CI logs.
 
 * :meth:`BlockEncoding.from_array <qrisp.block_encodings.BlockEncoding.from_array>`
   and :meth:`BlockEncoding.from_operator <qrisp.block_encodings.BlockEncoding.from_operator>`
@@ -862,13 +872,17 @@ New Tutorials/ Updated Documentation
 * Updated the :doc:`BigInteger tutorial </general/tutorial/BigInteger>`, which
   compiles the order-finding circuit of Shor's algorithm and counts its gates up
   to 2048 bits. The parallel resource estimation now draws odd moduli with a
-  coprime base, uses BigIntegers wide enough for the products before their
-  reduction, and passes precomputed multipliers and inverses to the in-place
-  multiplication. The 2048-bit counts are therefore correct, and they take
+  coprime base and uses BigIntegers wide enough for the products before their
+  reduction. The 2048-bit counts are therefore correct, and thanks to faster
+  ``BigInteger`` and Montgomery arithmetic
+  (`PR #827 <https://github.com/eclipse-qrisp/Qrisp/pull/827>`_,
+  `PR #918 <https://github.com/eclipse-qrisp/Qrisp/pull/918>`_,
+  `PR #1055 <https://github.com/eclipse-qrisp/Qrisp/pull/1055>`_) they take
   minutes instead of hours. The tutorial also counts the peak number of qubits,
   on the first multiplication, which reaches the peak of the whole circuit. The
   operator examples no longer overflow, and the code uses explicit imports
-  (`PR #1002 <https://github.com/eclipse-qrisp/Qrisp/pull/1002>`_).
+  (`PR #1002 <https://github.com/eclipse-qrisp/Qrisp/pull/1002>`_,
+  `PR #1057 <https://github.com/eclipse-qrisp/Qrisp/pull/1057>`_).
 
 * :doc:`CUDA-Q tutorial </general/tutorial/CUDAQ>` - Compiling and running
   Qrisp kernels on NVIDIA's CUDA-Q platform, from a Bell-state example to
@@ -1057,15 +1071,32 @@ API Changes
   ``QuantumVariable.creation_counter`` instead
   (`PR #882 <https://github.com/eclipse-qrisp/Qrisp/pull/882>`_).
 
+* ``QuantumVariable.live_qvs`` has been removed, and ``QuantumVariable.name_tracker`` is
+  now a ``collections.Counter``. Code that looked up QuantumVariables through ``live_qvs``
+  must keep its own references, or use the ``qv_list`` of the relevant QuantumSession
+  (`PR #989 <https://github.com/eclipse-qrisp/Qrisp/pull/989>`_).
+
 .. Add API changes above this line
 
 Development
 -----------
 
+* The test suite no longer uses the deprecated ``RGate`` and
+  ``QuantumCircuit.r``: tests now use ``PRXGate`` and ``QuantumCircuit.prx``,
+  and only the test of the ``QuantumCircuit.r`` deprecation warning still
+  calls ``r``
+  (`PR #1104 <https://github.com/eclipse-qrisp/Qrisp/pull/1104>`_).
+
 * Removed the obsolete ``src/qrisp/examples`` directory. These standalone
   scripts were not part of the installed package and duplicated examples that
   are maintained in the documentation
   (`PR #1033 <https://github.com/eclipse-qrisp/Qrisp/pull/1033>`_).
+* Removed the ``None`` check from ``QuantumVariable.__setitem__``. It was written as
+  ``isinstance(type(value), type(None))``, which is never true, so the early return for
+  ``qv[:] = None`` was never executed. It was removed deliberately instead of fixed, because
+  ``None`` can be a valid label, e.g. for ``QuantumVariable.custom([None, ...])``, so
+  ``qv[:] = None`` keeps being passed on to the encoder
+  (`PR #989 <https://github.com/eclipse-qrisp/Qrisp/pull/989>`_).
 
 * Added ``jaspr_to_static_register_jaspr``, which rewrites a Jaspr so that all
   qubits come from a single register of fixed size allocated at program start.
@@ -1213,6 +1244,15 @@ Development
 
 * Added ``AGENTS.md`` to ``.gitignore`` so that developers can keep their own
   agent conventions locally without committing them.
+
+* Extended the doctest workflow to ``qrisp.block_encodings`` and converted its
+  docstring examples to be doctest-compatible
+  (`PR #1101 <https://github.com/eclipse-qrisp/Qrisp/pull/1101>`_).
+
+* Extended the doctest workflow to ``qrisp.alg_primitives`` (excluding
+  ``arithmetic``, ``logic_synthesis``, and ``mcx_algs``) and converted its
+  docstring examples to be doctest-compatible
+  (`PR #1102 <https://github.com/eclipse-qrisp/Qrisp/pull/1102>`_).
 
 Dependency Upgrades
 -------------------

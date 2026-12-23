@@ -35,7 +35,6 @@ from qrisp.circuit.standard_operations import (  # Barrier,
     MCXGate,
     PGate,
     PRXGate,
-    RGate,
     RXGate,
     RXXGate,
     RYGate,
@@ -74,11 +73,11 @@ SINGLE_GATE_MAP = [
 # These are gates that map to the same PennyLane gate but with different parameters
 SINGLE_GATE_MAP_DIFF_PARAMS = [
     (
-        RGate,
+        PRXGate,
         qml.Rot,
         [np.pi / 2, np.pi / 3],
         [np.pi / 2 - np.pi / 3, np.pi / 2, np.pi / 3 - np.pi / 2],
-    ),  # RGate(theta, phi) -> qml.Rot(pi/2 - phi, theta, phi - pi/2)
+    ),  # PRXGate(theta, phi) -> qml.Rot(pi/2 - phi, theta, phi - pi/2)
     (
         GPhaseGate,
         qml.GlobalPhase,
@@ -180,7 +179,7 @@ def check_probs_measurement_equivalence(qrisp_qv, qml_res, atol=1e-5):
     "qrisp_gate_factory,qml_gate_factory,params_list",
     [
         (
-            RGate,
+            PRXGate,
             lambda t, p: qml.Rot(np.pi / 2 - p, t, p - np.pi / 2, wires=0),
             [(np.pi / 3, np.pi / 4), (1.2, 2.3), (0.0, 0.0)],
         ),
@@ -267,12 +266,12 @@ class TestSingleGateConversion:
         check_statevector_equivalence(qv, qml_res)
 
     @pytest.mark.parametrize("theta,phi", [(0.3, 0.5), (np.pi / 3, -1.2), (np.pi, 2.0)])
-    def test_inverse_r_gate_unitary(self, theta, phi):
-        """The inverse R gate converts to the conjugate transpose of R(theta, phi)."""
+    def test_inverse_prx_gate_unitary(self, theta, phi):
+        """The inverse PRX gate converts to the conjugate transpose of PRX(theta, phi)."""
         qc = QuantumCircuit(1)
-        qc.r(theta, phi, 0)
+        qc.prx(theta, phi, 0)
         tape = qml.tape.make_qscript(qml_converter(qc.inverse()))()
-        expected = RGate(theta, phi).get_unitary().conj().T
+        expected = PRXGate(theta, phi).get_unitary().conj().T
         assert np.allclose(qml.matrix(tape, wire_order=tape.wires), expected)
 
     def test_inner_wires(self):
@@ -370,7 +369,7 @@ class TestSingleGateConversion:
         qrisp_qs.append(RZGate(abstract_parameters[0]), qrisp_qv[0])
         qrisp_qs.append(PGate(1), qrisp_qv[0])
         qrisp_qs.append(RYGate(abstract_parameters[1] + abstract_parameters[2]), qrisp_qv[0])
-        qrisp_qs.append(RGate(abstract_parameters[2], abstract_parameters[0]), qrisp_qv[0])
+        qrisp_qs.append(PRXGate(abstract_parameters[2], abstract_parameters[0]), qrisp_qv[0])
 
         subs_dic = {
             abstract_parameters[0]: np.pi / 4,
@@ -540,7 +539,7 @@ class TestSingleGateConversion:
         qrisp_qs.append(SXGate().inverse(), qrisp_qv[0])
         qrisp_qs.append(TGate().inverse(), qrisp_qv[0])
         qrisp_qs.append(RXGate(0.5).inverse(), qrisp_qv[0])
-        qrisp_qs.append(RGate(0.3, 0.5).inverse(), qrisp_qv[0])
+        qrisp_qs.append(PRXGate(0.3, 0.5).inverse(), qrisp_qv[0])
 
         qml_converted_circuit = _create_qml_circuit(qrisp_qv)
         qml_res = qml_converted_circuit()

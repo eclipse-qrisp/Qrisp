@@ -98,10 +98,13 @@ def amplitude_amplification(
 
     >>> import numpy as np
     >>> from qrisp import QuantumBool, amplitude_amplification, ry, z
+    >>>
     >>> def state_function(qb):
     ...     ry(np.pi / 8, qb)
+    >>>
     >>> def oracle_function(qb):
     ...     z(qb)
+    >>>
     >>> qb = QuantumBool()
     >>> state_function(qb)
     >>> qb.qs.statevector(decimals=5)
@@ -227,10 +230,13 @@ def fixed_point_amplitude_amplification(  # noqa: PLR0913, PLR0917
 
     >>> import numpy as np
     >>> from qrisp import QuantumBool, fixed_point_amplitude_amplification, p, ry
+    >>>
     >>> def state_function(qb):
     ...     ry(np.pi / 8, qb)
+    >>>
     >>> def oracle_function(qb, phase):
     ...     p(phase, qb)
+    >>>
     >>> qb = QuantumBool()
     >>> state_function(qb)
     >>> fixed_point_amplitude_amplification([qb], state_function, oracle_function, p_min=0.03, delta=0.01)
