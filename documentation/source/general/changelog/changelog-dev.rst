@@ -112,15 +112,14 @@ Improvements
 ------------
 
 - **Native state preparation**
-  :func:`~qrisp.prepare` now defaults to native zero-ancilla backends
+  :func:`~qrisp.prepare` now defaults to native ancilla-free routines
   (``method="auto"``), removing the Qiskit dependency and fixing
   `Issue #1116 <https://github.com/eclipse-qrisp/Qrisp/issues/1116>`_:
 
   * ``method="mottonen"`` (Möttönen et al., 2004): concrete and traced JAX
     arrays, optional FABLE-style ``threshold`` compression for smooth concrete
-    states, and 0 controlled T-gates.
-  * ``method="iten"`` (Iten et al., 2016): exact concrete statevectors with at
-    most :math:`2^n - n - 1` CNOTs (:math:`O(n)` controlled T-gates).
+    states.
+  * ``method="iten"`` (Iten et al., 2016): exact concrete statevectors.
 
   ``method="auto"`` picks ``"mottonen"`` for real/uniform-phase states, traced
   arrays, and ``threshold > 0``, and ``"iten"`` otherwise. ``"qiskit"`` and
