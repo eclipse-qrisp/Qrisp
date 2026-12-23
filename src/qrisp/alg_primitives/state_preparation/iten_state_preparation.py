@@ -14,20 +14,19 @@
 # * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
 # ********************************************************************************
 
-"""Native quantum state preparation via Iten et al. (2016) up-to-diagonal synthesis.
+"""Native quantum state preparation via Iten et al. (2016).
 
-Synthesizes concrete normalized statevectors (real or complex) ahead-of-time in
-NumPy using uniformly controlled 2x2 gates (``UCGate``) decomposed up to a
-trailing diagonal:
+Synthesizes normalized statevectors using uniformly controlled ``u3`` gates, with 0 ancillas:
 
-- At most ``2**n - n - 1`` CNOTs, 0 ancillas, and exact analytical global phase.
-- When controlled, uses ``O(n)`` Toffolis (one ``mcx`` per layer); for 0
-  controlled T-gates or traced JAX inputs, use :func:`prepare_mottonen` (or
-  ``method='auto'`` in :func:`qrisp.prepare`).
-- Includes phase canonicalization, don't-care propagation, and redundant
-  control elimination.
+- **Inputs:** Concrete ``np.ndarray`` inputs (real or complex) synthesized
+  AOT in NumPy with zero runtime math ops in Jaspr. For traced JAX inputs or
+  threshold compression, use :func:`prepare_mottonen` (or ``method='auto'``).
+- **CNOTs:** At most ``2**n - n - 1``.
+- **Controlled:** Uses ``O(n)`` Toffolis (one ``mcx`` per layer).
+- **Optimizations:** Phase canonicalization, don't-care propagation, and
+  redundant control elimination.
 
-Reference: https://arxiv.org/pdf/1501.06911
+Reference: https://arxiv.org/abs/1501.06911
 """
 
 from __future__ import annotations

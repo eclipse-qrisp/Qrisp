@@ -17,17 +17,18 @@
 """Native quantum state preparation via Möttönen et al. (2004).
 
 Synthesizes normalized statevectors using uniformly controlled ``ry`` (and for
-non-real states, ``rz``) rotations with zero ancillas and zero controlled
-T-gates:
+general complex states, ``rz``) rotations, with 0 ancillas:
 
-- Concrete ``np.ndarray`` inputs run AOT in NumPy with zero runtime math ops in
-  Jaspr, uniform-phase factoring, don't-care propagation, redundant control
-  elimination, and optional FABLE-style Walsh thresholding (``threshold > 0``).
-- Traced ``jax.Array`` inputs run branchless flat Möttönen synthesis in JAX
-  using ``jrange`` and dynamic qubit indexing ``qv[ctrl_idx[t]]``, keeping
-  Jaspr size ``O(n^2)``.
-- CNOT bounds: at most ``2**n - 2`` for real (or uniform-phase) states and
+- **Inputs:** Concrete ``np.ndarray`` inputs synthesized AOT in NumPy with zero
+  runtime math ops in Jaspr; traced ``jax.Array`` inputs synthesized via
+  branchless flat Möttönen in JAX (Jaspr size ``O(n^2)``).
+- **CNOTs:** At most ``2**n - 2`` for real (or uniform-phase) states and
   ``2 * (2**n - 2)`` for general complex states.
+- **Controlled:** Uses no Toffolis (only CNOTs and controlled single-qubit
+  rotations).
+- **Optimizations:** Uniform-phase factoring, don't-care propagation, redundant
+  control elimination, and optional FABLE-style Walsh thresholding
+  (``threshold > 0`` on concrete inputs).
 
 Reference: https://arxiv.org/abs/quant-ph/0407010
 """
@@ -204,8 +205,7 @@ def prepare_mottonen(
 
     Intended to be called through :func:`qrisp.prepare`. Uses uniformly
     controlled ``ry`` rotations for real (or uniform-phase) states, and
-    ``ry`` + ``rz`` for general complex states. Always uses 0 ancillas and
-    0 controlled T-gates.
+    ``ry`` + ``rz`` for general complex states. Always uses 0 ancillas.
 
     Parameters
     ----------

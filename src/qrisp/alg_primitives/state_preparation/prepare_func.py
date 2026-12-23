@@ -140,13 +140,11 @@ def prepare(
           concrete complex states.
         - ``'iten'``: `Iten et al. (2016) <https://arxiv.org/abs/1501.06911>`_
           for exact concrete statevectors (0 ancillas, at most
-          :math:`2^n - n - 1` CNOTs, :math:`O(n)` controlled T-gates when
-          controlled).
+          :math:`2^n - n - 1` CNOTs).
         - ``'mottonen'``: `Möttönen et al. (2004) <https://arxiv.org/abs/quant-ph/0407010>`_
           (0 ancillas, at most :math:`2^n - 2` CNOTs for real states and
-          :math:`2(2^n - 2)` for complex states, 0 controlled T-gates when
-          controlled). Supports both concrete and traced arrays, as well as
-          optional compression (``threshold > 0``).
+          :math:`2(2^n - 2)` for complex states). Supports both concrete and
+          traced arrays, as well as optional compression (``threshold > 0``).
         - ``'qiskit'``: delegates to Qiskit's ``StatePreparation`` (requires
           concrete arrays and Qiskit).
         - ``'qswitch'``: supports traced arrays via ``q_switch`` in Jasp mode.
