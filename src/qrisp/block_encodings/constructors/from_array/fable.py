@@ -54,25 +54,15 @@ def build_from_fable(
     r"""Constructs a BlockEncoding of a matrix using FABLE (Fast Approximate BLock-Encoding).
 
     FABLE (`Camps & Van Beeumen, 2022 <https://arxiv.org/abs/2205.00081>`_) block-encodes an
-    arbitrary (real or complex) $N\times N$ matrix $A$, $N=2^n$, with $n+1$ ancilla qubits:
-    a flag qubit $a$ and a row register $r$. The circuit is
+    arbitrary real or complex $N\times N$ matrix $A$ ($N=2^n$) using $n+1$ ancilla qubits.
+    It is exact by default (``threshold=0``) and best suited for **dense or structured**
+    matrices (e.g., smooth kernels, Toeplitz, or symmetric matrices).
 
-    .. math::
-
-        U_A = (H^{\otimes n}_r)\,\mathrm{SWAP}_{r,s}\,O_A\,(H^{\otimes n}_r),
-        \qquad
-        O_A\ket{0}_a\ket{i}_r\ket{j}_s = \left(\frac{a_{ij}}{\gamma}\ket{0}
-        + \sqrt{1-\frac{|a_{ij}|^2}{\gamma^2}}\ket{1}\right)\ket{i}_r\ket{j}_s,
-
-    where $\gamma$ is the ``scale``. The oracle $O_A$ is a uniformly controlled $R_y$ rotation
-    with angles $2\arccos(a_{ij}/\gamma)$, followed (for complex data) by a uniformly
-    controlled $R_z$ rotation with angles $-2\arg(a_{ij})$. Each is implemented by $N^2$
-    single-qubit rotations and $N^2$ CNOT gates (Gray-code construction).
-
-    Compression: the rotation angles of the circuit are the Walsh-Hadamard transform
-    $\hat\theta$ of the oracle angles. All rotations with $|\hat\theta_k|\leq\delta$
-    (``threshold``) are removed, and the CNOT gates between the remaining rotations are merged.
-    This yields an approximate block-encoding.
+    Setting a small ``threshold > 0`` drops small circuit rotation angles and merges the
+    surrounding CNOTs, trading a small approximation error for substantially fewer gates on
+    smooth or structured matrices. For unstructured sparse matrices, prefer
+    :ref:`"sfable" <BlockEncoding.from_array-sfable>` or
+    :ref:`"lsfable" <BlockEncoding.from_array-lsfable>`.
 
     Parameters
     ----------
@@ -81,12 +71,14 @@ def build_from_fable(
     A : ndarray | csr_array | csr_matrix
         2-D array of shape ``(N, N)`` for a power of two ``N >= 2``.
     threshold : float, optional
-        Compression threshold $\delta\geq 0$ on the Walsh-domain full rotation angles.
-        The default is 0 (exact block-encoding; use a small value such as ``1e-12`` to prune
-        floating-point zeros on structured matrices).
+        Compression threshold $\delta\geq 0$. Larger values drop more rotation angles to reduce
+        gate count at the cost of a small approximation error. Default is ``0.0`` (exact
+        block-encoding; use a tiny value like ``1e-12`` to prune floating-point zeros on
+        structured matrices).
     scale : float, optional
-        Scale $\gamma$ with $\gamma\geq\max_{ij}|a_{ij}|$. The default is $\max_{ij}|a_{ij}|$,
-        which maximizes the success probability.
+        Scaling factor $\gamma\geq\max_{ij}|a_{ij}|$ controlling the subnormalization
+        $\alpha = N\gamma$. Defaults to $\max_{ij}|a_{ij}|$, which maximizes the success
+        probability.
 
     Returns
     -------
@@ -101,12 +93,30 @@ def build_from_fable(
 
     Notes
     -----
-    - **Normalization**: $\alpha = N\gamma$. For ``threshold`` $=\delta>0$ and real data, the
-      encoded matrix $\alpha\tilde A$ satisfies $\|A - \alpha\tilde A\|_2\leq\frac{1}{2}\gamma N^3\delta$
-      up to third order in $\delta$ (Theorem 2 in the paper, adjusted for full rotation angles).
-      In practice the error is typically orders of magnitude smaller.
-    - **Ancillas**: $n+1$ qubits. **Gates**: at most $N^2$ $R_y$ ($+N^2$ $R_z$ for complex data)
-      rotations and as many CNOT gates, $2n$ Hadamard gates and $n$ SWAP gates.
+    - **Circuit structure:** Using a flag qubit $a$ and an $n$-qubit row register $r$, the
+      circuit implements
+
+      .. math::
+
+          U_A = (H^{\otimes n}_r)\,\mathrm{SWAP}_{r,s}\,O_A\,(H^{\otimes n}_r),
+          \qquad
+          O_A\ket{0}_a\ket{i}_r\ket{j}_s = \left(\frac{a_{ij}}{\gamma}\ket{0}
+          + \sqrt{1-\frac{|a_{ij}|^2}{\gamma^2}}\ket{1}\right)\ket{i}_r\ket{j}_s.
+
+      For real data, $O_A$ is a uniformly controlled $R_y$ rotation with angles
+      $2\arccos(a_{ij}/\gamma)$. For complex data, it applies a uniformly controlled $R_y$
+      with angles $2\arccos(|a_{ij}|/\gamma)$ followed by a uniformly controlled $R_z$ with
+      angles $-2\arg(a_{ij})$.
+    - **Compression:** Rotation angles in the Gray-code circuit are the Walsh-Hadamard
+      transform $\hat\theta$ of the oracle angles. Rotations with $|\hat\theta_k|\leq\delta$
+      are dropped and adjacent CNOTs are cancelled by parity. For real data, the encoded matrix
+      $\alpha\tilde A$ satisfies $\|A - \alpha\tilde A\|_2\leq\frac{1}{2}\gamma N^3\delta$ up
+      to third order in $\delta$ (Theorem 2 of the paper, adjusted for full rotation angles);
+      in practice the error is typically orders of magnitude smaller.
+    - **Resources:** $n+1$ ancillas; at most $N^2$ $R_y$ rotations ($+N^2$ $R_z$ for complex
+      data), as many CNOT gates, $2n$ Hadamard gates, and $n$ SWAP gates. When controlled, the
+      UCR oracle uses no Toffolis.
+    - **Normalization:** $\alpha = N\gamma$.
 
     Examples
     --------

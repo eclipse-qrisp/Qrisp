@@ -46,28 +46,14 @@ def build_from_lsfable(
 ) -> BlockEncoding:
     r"""Constructs an approximate BlockEncoding of a sparse real matrix using LS-FABLE (Lazy S-FABLE).
 
-    LS-FABLE (`Kuklinski & Rempfer, 2024 <https://arxiv.org/abs/2401.04234>`_) uses the
-    :ref:`S-FABLE <BlockEncoding.from_array-sfable>` circuit, but linearizes the oracle angles,
-    $\arccos(x)\approx\pi/2 - x$, for the (small) entries $x$ of $\hat A/\gamma$,
-    $\hat A = H^{\otimes n}AH^{\otimes n}$. The Walsh-domain rotation angles of the oracle are
-    then given directly by the entries of $A$:
+    LS-FABLE (`Kuklinski & Rempfer, 2024 <https://arxiv.org/abs/2401.04234>`_) builds a compact
+    **approximate** block-encoding of a **sparse real** matrix using $n+1$ ancilla qubits and
+    at most $\mathrm{nnz}(A) + 1$ rotation gates — one per nonzero matrix entry.
 
-    .. math::
-
-        \hat\theta_{p + Nq} = \pi\,\delta_{p+Nq,0} - \frac{2 a_{pq}}{N\gamma}.
-
-    Hence, the circuit has at most $\mathrm{nnz}(A)+1$ rotations, read directly off $A$. The circuit
-    exactly block-encodes
-
-    .. math::
-
-        \gamma\, H^{\otimes n}\sin\!\left(\hat A/\gamma\right)H^{\otimes n}
-        \approx A,
-
-    (with $\sin$ applied entrywise) with subnormalization $\alpha = N\gamma$. Since
-    $|\sin(x)-x|\leq|x|^3/6$, the approximation is accurate if the entries of $\hat A/\gamma$ are
-    small. By default, $\gamma$ is chosen automatically as the smallest value that guarantees a
-    relative error of at most 1% (in the Frobenius norm).
+    Choose ``"lsfable"`` when you want the smallest circuit and can tolerate a small
+    approximation error (bounded to 1% by default via automatic ``scale`` selection). For exact
+    or complex encodings, use :ref:`"sfable" <BlockEncoding.from_array-sfable>` or
+    :ref:`"fable" <BlockEncoding.from_array-fable>`.
 
     Parameters
     ----------
@@ -76,16 +62,17 @@ def build_from_lsfable(
     A : ndarray | csr_array | csr_matrix
         Real 2-D array of shape ``(N, N)`` for a power of two ``N >= 2``.
     threshold : float, optional
-        Compression threshold $\delta\geq 0$ on the Walsh-domain full rotation angles $|\hat\theta|$.
-        The default is 0 (one rotation per nonzero entry of $A$, plus one if $a_{00} = 0$).
+        Compression threshold $\delta\geq 0$. Drops rotation angles with magnitude
+        $\leq\delta$. Default is ``0.0`` (one rotation per nonzero entry of $A$, plus one if
+        $a_{00} = 0$).
     scale : float, optional
-        Scale $\gamma>0$. Larger values reduce the approximation error and the success probability.
-        By default, $\gamma = \sqrt{\|\hat A^{\circ 3}\|_F / (0.06\,\|\hat A\|_F)}$ (with
-        $\hat A^{\circ 3}$ the entrywise cube), which bounds the relative error
-        $\|\gamma\sin(\hat A/\gamma)-\hat A\|_F/\|A\|_F$ by 1%. A given ``scale`` is used as is;
-        for dense inputs, a warning is emitted if the relative error exceeds 1%. For sparse inputs
-        with an explicit ``scale``, $\hat A$ is not computed, keeping classical preprocessing at
-        $O(\mathrm{nnz}(A)\log\mathrm{nnz}(A))$. The paper uses $\gamma = 1$.
+        Scaling factor $\gamma > 0$ trading off accuracy against success probability (larger
+        values reduce approximation error at the cost of a larger subnormalization
+        $\alpha = N\gamma$). By default, chosen automatically to keep the relative error below
+        1%. For sparse inputs with an explicit ``scale``, classical preprocessing stays in
+        $O(\mathrm{nnz}(A)\log\mathrm{nnz}(A))$ without forming the dense Hadamard transform.
+        For dense inputs with an explicit ``scale``, a warning is emitted if the relative error
+        exceeds 1%.
 
     Returns
     -------
@@ -100,10 +87,25 @@ def build_from_lsfable(
 
     Notes
     -----
-    - **Classical cost**: $O(\mathrm{nnz}(A)\log\mathrm{nnz}(A))$ time and $O(\mathrm{nnz}(A))$
-      memory when ``A`` is sparse and ``scale`` is provided; otherwise $\hat A$ is computed
-      classically to choose or verify ``scale``.
-    - **Ancillas**: $n+1$ qubits. **Gates**: at most $\mathrm{nnz}(A) + 1$ $R_y$ rotations.
+    - **Algorithm details:** LS-FABLE reuses the S-FABLE circuit but linearizes the oracle
+      angles $\arccos(x)\approx\pi/2 - x$ for the entries $x$ of $\hat A/\gamma$,
+      $\hat A = H^{\otimes n} A H^{\otimes n}$. The Walsh-domain rotation angles are then read
+      directly off $A$:
+
+      .. math::
+
+          \hat\theta_{p + Nq} = \pi\,\delta_{p+Nq,0} - \frac{2 a_{pq}}{N\gamma}.
+
+      The circuit exactly block-encodes
+      $\gamma\, H^{\otimes n}\sin(\hat A/\gamma)H^{\otimes n}\approx A$ (entrywise $\sin$)
+      with subnormalization $\alpha = N\gamma$. Since $|\sin(x)-x|\leq|x|^3/6$, the default
+      scale $\gamma = \sqrt{\|\hat A^{\circ 3}\|_F / (0.06\,\|\hat A\|_F)}$ (where
+      $\hat A^{\circ 3}$ is the entrywise cube) bounds the relative Frobenius error
+      $\|\gamma\sin(\hat A/\gamma)-\hat A\|_F/\|A\|_F$ by 1%. The paper uses $\gamma = 1$.
+    - **Classical cost:** $O(\mathrm{nnz}(A)\log\mathrm{nnz}(A))$ time and $O(\mathrm{nnz}(A))$
+      memory when ``A`` is sparse and ``scale`` is provided; otherwise $\hat A$ is computed via
+      FWHT to choose or verify ``scale``.
+    - **Resources:** $n+1$ ancillas; at most $\mathrm{nnz}(A) + 1$ $R_y$ rotations.
 
     Examples
     --------

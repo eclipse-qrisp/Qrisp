@@ -34,21 +34,16 @@ def build_from_sfable(
 ) -> BlockEncoding:
     r"""Constructs a BlockEncoding of a sparse matrix using S-FABLE (Sparse FABLE).
 
-    S-FABLE (`Kuklinski & Rempfer, 2024 <https://arxiv.org/abs/2401.04234>`_) block-encodes the
-    Hadamard-conjugated matrix $\hat A = H^{\otimes n} A H^{\otimes n}$ with
-    :ref:`FABLE <BlockEncoding.from_array-fable>` and undoes the transformation by $n$ additional
-    Hadamard gates on each side of the system register:
+    S-FABLE (`Kuklinski & Rempfer, 2024 <https://arxiv.org/abs/2401.04234>`_) is a variant of
+    :ref:`FABLE <BlockEncoding.from_array-fable>` tailored for **unstructured sparse** matrices
+    (real or complex), using the same $n+1$ ancilla qubits. It is exact by default
+    (``threshold=0``); with a small ``threshold > 0``, unstructured sparse matrices with $O(N)$
+    nonzero entries typically compress down to $O(N)$ rotations instead of $O(N^2)$.
 
-    .. math::
-
-        U^s_A = (H^{\otimes n}_s)\, U_{\hat A}\, (H^{\otimes n}_s).
-
-    If $A$ is sparse, $\hat A$ is sparse in the Walsh-Hadamard domain in which FABLE compresses,
-    so most rotations of the FABLE oracle of $\hat A$ can be removed with a small ``threshold``.
-    Empirically, an unstructured sparse matrix with $O(N)$ nonzero entries needs $O(N)$
-    rotations and $O(N\log N)$ CNOT gates. S-FABLE loses this advantage for structured matrices
-    (e.g. many equal entries or symmetries), where :ref:`"fable" <BlockEncoding.from_array-fable>`
-    usually compresses better.
+    For dense or structured matrices (such as banded or symmetric matrices), Hadamard
+    conjugation can destroy the structure that FABLE exploits — prefer
+    :ref:`"fable" <BlockEncoding.from_array-fable>` in those cases. For smaller approximate
+    circuits on sparse real matrices, see :ref:`"lsfable" <BlockEncoding.from_array-lsfable>`.
 
     Parameters
     ----------
@@ -57,10 +52,13 @@ def build_from_sfable(
     A : ndarray | csr_array | csr_matrix
         2-D array of shape ``(N, N)`` for a power of two ``N >= 2``.
     threshold : float, optional
-        Compression threshold $\delta\geq 0$ on the Walsh-domain full rotation angles of the FABLE
-        oracle of $\hat A$. The default is 0 (exact block-encoding).
+        Compression threshold $\delta\geq 0$. Larger values drop more rotation angles to reduce
+        gate count at the cost of a small approximation error. Default is ``0.0`` (exact
+        block-encoding).
     scale : float, optional
-        Scale $\gamma\geq\max_{ij}|\hat a_{ij}|$. The default is $\max_{ij}|\hat a_{ij}|$ (as in the paper).
+        Scaling factor $\gamma\geq\max_{ij}|\hat a_{ij}|$ controlling the subnormalization
+        $\alpha = N\gamma$. Defaults to $\max_{ij}|\hat a_{ij}|$, which maximizes the success
+        probability.
 
     Returns
     -------
@@ -75,9 +73,20 @@ def build_from_sfable(
 
     Notes
     -----
-    - **Normalization**: $\alpha = N\gamma$, by default $\alpha = N\max_{ij}|(H A H)_{ij}|$.
-    - **Ancillas**: $n+1$ qubits, as for FABLE.
-    - The paper considers real matrices; complex matrices are supported through the $R_z$ layer of FABLE.
+    - **Circuit structure:** S-FABLE applies FABLE to the Hadamard-conjugated matrix
+      $\hat A = H^{\otimes n} A H^{\otimes n}$ and undoes the transformation with $n$ Hadamard
+      gates on each side of the system register:
+
+      .. math::
+
+          U^s_A = (H^{\otimes n}_s)\, U_{\hat A}\, (H^{\otimes n}_s).
+
+      Sparsity in $A$ maps to sparsity in the Walsh-Hadamard domain where FABLE compresses,
+      yielding empirically $O(N)$ rotations and $O(N\log N)$ CNOT gates for unstructured matrices
+      with $O(N)$ nonzero entries.
+    - **Normalization:** $\alpha = N\gamma$, defaulting to $N\max_{ij}|(H A H)_{ij}|$.
+    - **Resources:** $n+1$ ancillas; complex matrices are supported via FABLE's $R_z$ layer
+      (the paper considers real matrices).
 
     Examples
     --------
