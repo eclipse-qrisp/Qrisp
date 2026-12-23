@@ -16,20 +16,32 @@
 
 """Builds a BlockEncoding of a matrix with FABLE (Camps & Van Beeumen, 2022)."""
 
-from typing import Optional
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any, Optional
 
 import jax.numpy as jnp
 import numpy as np
-from scipy.linalg import hadamard
 from scipy.sparse import issparse
 
 from qrisp.block_encodings.block_encoding_base import BlockEncoding
 from qrisp.block_encodings.constructors.from_array.pauli import MatrixType
 from qrisp.core import QuantumVariable
 from qrisp.core.gate_application_functions import cx, h, ry, rz, swap
-from qrisp.environments import conjugate, control
-from qrisp.jasp import jrange, qache
+from qrisp.environments import conjugate, custom_control, invert
+from qrisp.jasp import check_for_tracing_mode, jrange, qache
 from qrisp.qtypes import QuantumBool
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    import jax
+    from numpy.typing import NDArray
+
+    from qrisp.circuit import Qubit
+
+    _FloatArray = NDArray[np.float64] | jax.Array
+    _IntArray = NDArray[np.int32] | jax.Array
 
 
 def build_from_fable(
@@ -192,6 +204,27 @@ def _is_real(A) -> bool:
     return data.size == 0 or float(np.max(np.abs(np.imag(data)))) <= 1e-12 * float(np.max(np.abs(data)))
 
 
+def _fwht(values: np.ndarray) -> np.ndarray:
+    """Compute the unnormalized 1-D Fast Walsh-Hadamard Transform in O(m log m)."""
+    x = np.asarray(values, dtype=np.float64)
+    m = x.size
+    step = 1
+    while step < m:
+        x = x.reshape(-1, 2, step)
+        u, v = x[:, 0, :], x[:, 1, :]
+        x = np.stack([u + v, u - v], axis=1)
+        step <<= 1
+    return x.reshape(m)
+
+
+def _expand_cnot_masks(cnot_masks: np.ndarray, n: int) -> tuple[np.ndarray, np.ndarray]:
+    """Expand an array of ``n``-bit CNOT masks into flat ``(ctrls, offsets)`` arrays."""
+    bits = (cnot_masks[:, None] >> np.arange(n)) & 1
+    ctrls = np.broadcast_to(np.arange(n, dtype=np.int32), bits.shape)[bits.astype(bool)]
+    offsets = np.concatenate(([0], np.cumsum(bits.sum(axis=1)))).astype(np.int32)
+    return ctrls, offsets
+
+
 def _inv_gray(g: np.ndarray) -> np.ndarray:
     """Inverse Gray code: returns ``k`` such that ``k ^ (k >> 1) == g``."""
     k = g.copy()
@@ -202,16 +235,27 @@ def _inv_gray(g: np.ndarray) -> np.ndarray:
     return k
 
 
-def _ucr_program(walsh_angles: np.ndarray, threshold: float):
+def _build_ucr_schedule(masks: np.ndarray, angles: np.ndarray, n: int):
+    """Build ``(angles, row_ctrls, row_offsets, sys_ctrls, sys_offsets)`` from kept Gray masks."""
+    if len(angles) == 0:
+        empty = np.empty(0, dtype=np.int32)
+        zero = np.zeros(1, dtype=np.int32)
+        return np.empty(0, dtype=np.float64), empty, zero, empty, zero
+    cnot_masks = np.append(masks, 0) ^ np.insert(masks, 0, 0)
+    row_ctrls, row_offsets = _expand_cnot_masks(cnot_masks & ((1 << n) - 1), n)
+    sys_ctrls, sys_offsets = _expand_cnot_masks(cnot_masks >> n, n)
+    return angles, row_ctrls, row_offsets, sys_ctrls, sys_offsets
+
+
+def _ucr_program(walsh_angles: np.ndarray, threshold: float, n: int):
     r"""Gray-code circuit of a uniformly controlled rotation from dense Walsh-domain angles in O(N^2)."""
     gray = np.arange(len(walsh_angles), dtype=np.int64)
     gray ^= gray >> 1
     keep = np.abs(walsh_angles[gray]) > threshold
-    masks, angles = gray[keep], walsh_angles[gray][keep]
-    return angles, np.append(masks, 0) ^ np.insert(masks, 0, 0)
+    return _build_ucr_schedule(gray[keep], walsh_angles[gray][keep], n)
 
 
-def _ucr_program_sparse(masks: np.ndarray, angles: np.ndarray, threshold: float):
+def _ucr_program_sparse(masks: np.ndarray, angles: np.ndarray, threshold: float, n: int):
     r"""Gray-code circuit of a uniformly controlled rotation from sparse ``(masks, angles)`` in O(nnz log nnz)."""
     keep = np.abs(angles) > threshold
     masks = np.asarray(masks, dtype=np.int64)[keep]
@@ -219,7 +263,7 @@ def _ucr_program_sparse(masks: np.ndarray, angles: np.ndarray, threshold: float)
     if len(masks) > 1:
         order = np.argsort(_inv_gray(masks))
         masks, angles = masks[order], angles[order]
-    return angles, np.append(masks, 0) ^ np.insert(masks, 0, 0)
+    return _build_ucr_schedule(masks, angles, n)
 
 
 # ---------------------------------------------------------------------------
@@ -227,23 +271,69 @@ def _ucr_program_sparse(masks: np.ndarray, angles: np.ndarray, threshold: float)
 # ---------------------------------------------------------------------------
 
 
-def _apply_ucr(rotation, program, controls: list, target) -> None:
-    """Apply a uniformly controlled ``rotation`` (``ry`` or ``rz``) in both static and Jasp modes."""
-    angles, cnot_masks = program
-    if len(angles) == 0:
+@custom_control
+def _ucr_kernel(  # noqa: PLR0913, PLR0917
+    rotation: Callable[[Any, Qubit], Any],
+    angles: _FloatArray,
+    row_ctrls: _IntArray,
+    row_offsets: _IntArray,
+    sys_ctrls: _IntArray,
+    sys_offsets: _IntArray,
+    row: QuantumVariable,
+    system: QuantumVariable,
+    target: Qubit,
+    ctrl: Qubit | None = None,
+) -> None:
+    """Apply a closed-parity UCR over ``(row, system)`` with 0 Toffolis when controlled."""
+    r = int(angles.shape[0])
+
+    def _cx_segment(i: Any) -> None:
+        # CNOTs within a segment share the target and commute, so order is irrelevant
+        # (and each segment is self-inverse, which invert(_forward) relies on).
+        rs = row_offsets[i]
+        for j in jrange(row_offsets[i + 1] - rs):
+            cx(row[row_ctrls[rs + j]], target)
+        ss = sys_offsets[i]
+        for j in jrange(sys_offsets[i + 1] - ss):
+            cx(system[sys_ctrls[ss + j]], target)
+
+    def _forward(scale: float) -> None:
+        for i in jrange(r):
+            _cx_segment(i)
+            rotation(scale * angles[i], target)
+
+    if ctrl is None:
+        _forward(1.0)
+        _cx_segment(r)  # closing segment restores the CNOT parity
         return
 
-    angles_j, masks_j = jnp.asarray(angles), jnp.asarray(cnot_masks)
-    for t in jrange(len(angles)):
-        for b in range(len(controls)):
-            with control((masks_j[t] >> b) & 1 == 1):
-                cx(controls[b], target)
-        rotation(angles_j[t], target)
+    # Controlled path: F(0.5) -> cx(ctrl, target) -> F†(0.5) -> cx(ctrl, target).
+    _forward(0.5)
+    cx(ctrl, target)
+    with invert():
+        _forward(0.5)
+    cx(ctrl, target)
 
-    final_mask = int(cnot_masks[-1])
-    for b in range(len(controls)):
-        if (final_mask >> b) & 1:
-            cx(controls[b], target)
+
+def _apply_ucr(rotation, program, row, system, target) -> None:
+    """Apply a uniformly controlled ``rotation`` (``ry`` or ``rz``) in both static and Jasp modes."""
+    angles, row_ctrls, row_offsets, sys_ctrls, sys_offsets = program
+    if int(angles.shape[0]) == 0:
+        return
+
+    # Keep index tables as NumPy arrays outside tracing to avoid per-iteration JAX dispatch overhead.
+    xp = jnp if check_for_tracing_mode() else np
+    _ucr_kernel(
+        rotation,
+        xp.asarray(angles),
+        xp.asarray(row_ctrls),
+        xp.asarray(row_offsets),
+        xp.asarray(sys_ctrls),
+        xp.asarray(sys_offsets),
+        row,
+        system,
+        target,
+    )
 
 
 def _make_block_encoding(cls, alpha: float, n: int, oracle, hadamard_system: bool = False) -> BlockEncoding:
@@ -251,14 +341,12 @@ def _make_block_encoding(cls, alpha: float, n: int, oracle, hadamard_system: boo
 
     @qache
     def unitary(flag, row, system):
-        sys_reg = [system[i] for i in range(n)]
-        row_q = [row[i] for i in range(n)]
-        controls = row_q + sys_reg
-        with conjugate(h)(controls if hadamard_system else row):
+        h_targets = [row[i] for i in range(n)] + [system[i] for i in range(n)] if hadamard_system else row
+        with conjugate(h)(h_targets):
             for rotation, program in oracle:
-                _apply_ucr(rotation, program, controls, flag[0])
-            for i in range(n):
-                swap(row_q[i], sys_reg[i])
+                _apply_ucr(rotation, program, row, system, flag[0])
+            for i in jrange(n):
+                swap(row[i], system[i])
 
     return cls(alpha, [QuantumBool().template(), QuantumVariable(n).template()], unitary)
 
@@ -269,6 +357,8 @@ def _fable_core(
     """Core FABLE/S-FABLE builder assuming ``A_dense`` is already validated as finite (N, N)."""
     N = A_dense.shape[0]
     n = N.bit_length() - 1
+    # Promote low-precision matrices (e.g. float16) before computing norm/trig angles.
+    A_dense = np.asarray(A_dense, dtype=np.complex128 if np.iscomplexobj(A_dense) else np.float64)
     max_abs = float(np.max(np.abs(A_dense)))
     if max_abs == 0:
         raise ValueError("The matrix to be block-encoded is zero.")
@@ -282,7 +372,6 @@ def _fable_core(
     else:
         oracle = [(ry, 2 * np.arccos(np.clip(np.abs(M), 0, 1))), (rz, -2 * np.angle(M))]
 
-    # Walsh-domain angles hat(theta)_{p + N*q} = (H theta H)_{pq} / N^2
-    H = hadamard(N, dtype=float)
-    oracle = [(rot, _ucr_program((H @ theta @ H).flatten(order="F") / M.size, threshold)) for rot, theta in oracle]
+    # Walsh-domain angles hat(theta)_{p + N*q} = (H theta H)_{pq} / N^2 via 1-D FWHT in O(N^2 log N).
+    oracle = [(rot, _ucr_program(_fwht(theta.flatten(order="F")) / M.size, threshold, n)) for rot, theta in oracle]
     return _make_block_encoding(cls, N * gamma, n, oracle, hadamard_system=hadamard_system)

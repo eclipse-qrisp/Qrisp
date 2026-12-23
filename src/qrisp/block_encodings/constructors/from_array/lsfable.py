@@ -193,7 +193,7 @@ def build_from_lsfable(
     else:
         masks, angles = np.append(masks, 0), np.append(angles, np.pi)
 
-    oracle = [(ry, _ucr_program_sparse(masks, angles, threshold))]
+    oracle = [(ry, _ucr_program_sparse(masks, angles, threshold, n))]
     return _make_block_encoding(cls, N * scale, n, oracle, hadamard_system=True)
 
 
