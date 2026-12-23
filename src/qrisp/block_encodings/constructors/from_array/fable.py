@@ -211,7 +211,8 @@ def _is_real(A) -> bool:
 
 def _fwht(values: np.ndarray) -> np.ndarray:
     """Compute the unnormalized 1-D Fast Walsh-Hadamard Transform in O(m log m)."""
-    x = np.asarray(values, dtype=np.float64)
+    dtype = np.complex128 if np.iscomplexobj(values) else np.float64
+    x = np.asarray(values, dtype=dtype)
     m = x.size
     step = 1
     while step < m:
