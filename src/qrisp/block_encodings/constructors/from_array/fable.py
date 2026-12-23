@@ -18,11 +18,11 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, TypeGuard
 
 import jax.numpy as jnp
 import numpy as np
-from scipy.sparse import issparse
+from scipy.sparse import csr_array, csr_matrix, issparse
 
 from qrisp.block_encodings.block_encoding_base import BlockEncoding
 from qrisp.block_encodings.constructors.from_array.pauli import MatrixType
@@ -170,7 +170,7 @@ def build_from_fable(
 
     """
     A, _, _ = _validate(A, threshold)
-    A_dense = A.toarray() if issparse(A) else A
+    A_dense = A.toarray() if _is_sparse(A) else np.asarray(A)
     return _fable_core(cls, A_dense, threshold, scale, hadamard_system=False)
 
 
@@ -179,18 +179,23 @@ def build_from_fable(
 # ---------------------------------------------------------------------------
 
 
-def _validate(A: MatrixType, threshold: float):
+def _is_sparse(A: Any) -> TypeGuard[csr_array | csr_matrix]:
+    """Return whether ``A`` is a SciPy sparse array/matrix (narrowed for static type checkers)."""
+    return bool(issparse(A))
+
+
+def _validate(A: MatrixType, threshold: float) -> tuple[MatrixType, int, int]:
     """Validate that ``A`` is a finite square power-of-two matrix (N >= 2) and ``threshold >= 0``."""
     if not np.isfinite(threshold) or threshold < 0:
         raise ValueError(f"threshold must be finite and >= 0, but got {threshold}.")
-    if not issparse(A):
+    if not _is_sparse(A):
         A = np.asarray(A)
-    N = A.shape[0] if A.ndim > 0 else 0
-    if A.shape != (N, N):
+    if A.shape is None or len(A.shape) == 0 or A.shape != (A.shape[0], A.shape[0]):
         raise ValueError(f"Array must be square (N, N), but got shape {A.shape}.")
+    N = int(A.shape[0])
     if N <= 1 or N & (N - 1):
         raise ValueError(f"Size N={N} must be a power of two greater than or equal to 2.")
-    data = A.data if issparse(A) else A
+    data = A.data if _is_sparse(A) else np.asarray(A)
     if not np.all(np.isfinite(data)):
         raise ValueError("The matrix to be block-encoded must contain only finite entries.")
     return A, N, N.bit_length() - 1
@@ -200,7 +205,7 @@ def _is_real(A) -> bool:
     """Whether ``A`` is real up to rounding: imaginary parts below ``1e-12 * max|A|`` are treated as zero."""
     if np.isrealobj(A):
         return True
-    data = A.data if issparse(A) else A
+    data = A.data if _is_sparse(A) else np.asarray(A)
     return data.size == 0 or float(np.max(np.abs(np.imag(data)))) <= 1e-12 * float(np.max(np.abs(data)))
 
 
