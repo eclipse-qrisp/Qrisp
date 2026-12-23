@@ -112,15 +112,19 @@ Improvements
 ------------
 
 - **Native state preparation**
-  :func:`~qrisp.prepare` now uses a native ``method="iten"`` implementation by
-  default (``method="auto"``), removing the Qiskit dependency and fixing
-  `Issue #1116 <https://github.com/eclipse-qrisp/Qrisp/issues/1116>`_. It
-  requires no ancilla qubits, produces smaller circuits—especially for sparse,
-  product, and controlled state preparations—and supports both static arrays
-  and dynamic JAX arrays in Jasp mode. An optional ``threshold`` parameter also
-  enables approximate compression for smooth distributions (trading a small
-  infidelity for substantially fewer CNOTs). The previous ``"qiskit"`` and
-  ``"qswitch"`` backends remain available as explicit options.
+  :func:`~qrisp.prepare` now defaults to native zero-ancilla backends
+  (``method="auto"``), removing the Qiskit dependency and fixing
+  `Issue #1116 <https://github.com/eclipse-qrisp/Qrisp/issues/1116>`_:
+
+  * ``method="mottonen"`` (Möttönen et al., 2004): concrete and traced JAX
+    arrays, optional FABLE-style ``threshold`` compression for smooth concrete
+    states, and 0 controlled T-gates.
+  * ``method="iten"`` (Iten et al., 2016): exact concrete statevectors with at
+    most :math:`2^n - n - 1` CNOTs (:math:`O(n)` controlled T-gates).
+
+  ``method="auto"`` picks ``"mottonen"`` for real/uniform-phase states, traced
+  arrays, and ``threshold > 0``, and ``"iten"`` otherwise. ``"qiskit"`` and
+  ``"qswitch"`` remain available explicitly.
 
 - **Fewer qubits for block-encoding arithmetic**
   Adding and multiplying multiple :class:`~qrisp.block_encodings.BlockEncoding`

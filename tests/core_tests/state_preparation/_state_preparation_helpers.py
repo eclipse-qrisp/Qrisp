@@ -91,6 +91,7 @@ def assert_static_prep(
     method: str,
     max_cx: int | None = None,
     reversed: bool = False,
+    atol: float = SV_ATOL,
 ):
     """Prepare ``vec`` in static mode, assert exact statevector + 0 ancillas + optional CX bound."""
     arr = np.asarray(vec)
@@ -99,7 +100,7 @@ def assert_static_prep(
 
     qv = QuantumVariable(n)
     prepare(qv, vec, reversed=reversed, method=method)
-    np.testing.assert_allclose(logical_statevector(qv, reversed=reversed), expected, atol=SV_ATOL)
+    np.testing.assert_allclose(logical_statevector(qv, reversed=reversed), expected, atol=atol)
 
     qc = qv.qs.compile()
     assert len(qc.qubits) == n

@@ -37,7 +37,6 @@ from qrisp.alg_primitives.state_preparation.qiskit_state_preparation import (
 from qrisp.alg_primitives.state_preparation.qswitch_state_preparation import (
     prepare_qswitch,
 )
-from qrisp.alg_primitives.state_preparation.ucg_synthesis import EPS
 from qrisp.jasp import check_for_tracing_mode
 
 if TYPE_CHECKING:
@@ -61,8 +60,13 @@ def _coerce_and_validate_state(
     except TracerArrayConversionError:
         arr_jax = jnp.asarray(target_array).reshape(-1)
         _check_power_of_two(int(arr_jax.shape[0]))
-        norm = jnp.linalg.norm(arr_jax)
-        return arr_jax / jnp.where(norm > EPS, norm, 1.0)
+        dtype = jnp.complex128 if jnp.iscomplexobj(arr_jax) else jnp.float64
+        arr_jax = arr_jax.astype(dtype)
+        # Scale by max magnitude before taking the norm so small nonzero vectors don't underflow.
+        scale = jnp.max(jnp.abs(arr_jax))
+        scaled = arr_jax / jnp.where(scale > 0, scale, 1.0)
+        norm = jnp.linalg.norm(scaled)
+        return scaled / jnp.where(norm > 0, norm, 1.0)
 
     length = int(arr.size)
     if not check_for_tracing_mode():
@@ -71,12 +75,15 @@ def _coerce_and_validate_state(
             raise ValueError(f"Statevector length must be {expected} for {qv.size} qubits, got {length}.")
     else:
         _check_power_of_two(length)
+    dtype = np.complex128 if np.iscomplexobj(arr) else np.float64
+    arr = arr.astype(dtype, copy=False)
     if not np.all(np.isfinite(arr)):
         raise ValueError("The provided statevector contains non-finite entries.")
-    norm = float(np.linalg.norm(arr))
-    if np.isclose(norm, 0.0):
+    scale = float(np.max(np.abs(arr)))
+    if scale == 0.0:
         raise ValueError("The provided statevector has zero norm.")
-    return arr / norm
+    scaled = arr / scale
+    return scaled / float(np.linalg.norm(scaled))
 
 
 def prepare(

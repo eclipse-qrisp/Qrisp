@@ -125,7 +125,8 @@ def test_static_near_zero_amplitudes_and_list_input(method: str) -> None:
 
 def test_issue_1116_qiskit_near_zero_regression(method: str) -> None:
     """Regression test for issue #1116 where Qiskit's StatePreparation fails on near-zero entries."""
-    assert_static_prep([-0.5, 1e-8, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0], method)
+    # Tight atol so a sign flip on the 1e-8 entry (error ~2e-8) fails.
+    assert_static_prep([-0.5, 1e-8, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0], method, atol=1e-12)
 
 
 def test_static_control_and_invert(method: str) -> None:

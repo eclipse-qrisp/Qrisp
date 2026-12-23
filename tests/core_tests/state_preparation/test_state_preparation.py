@@ -31,7 +31,7 @@ from _state_preparation_helpers import (
 
 from qrisp import QuantumFloat, QuantumVariable, prepare
 from qrisp.alg_primitives.state_preparation import prepare_func
-from qrisp.jasp import make_jaspr
+from qrisp.jasp import make_jaspr, terminal_sampling
 
 
 # ---------------------------------------------------------------------------
@@ -196,3 +196,40 @@ def test_init_state_dict_quantum_float() -> None:
     assert np.abs(debugger({qf: 2.75}) - 0.5) < 1e-5
     assert np.abs(debugger({qf: -1.5}) + 0.5) < 1e-5
     assert np.abs(debugger({qf: 3}) - 0.5j) < 1e-5
+
+
+def test_float16_norm_overflow_regression() -> None:
+    """Verify float16 vectors whose unpromoted norm overflows still normalize and prepare accurately."""
+    vec = np.array([200.0, 200.0, 0.0, 0.0], dtype=np.float16)
+    expected = np.array([1.0 / np.sqrt(2.0), 1.0 / np.sqrt(2.0), 0.0, 0.0])
+    qv = QuantumVariable(2)
+    prepare(qv, vec, method="auto")
+    np.testing.assert_allclose(logical_statevector(qv), expected, atol=SV_ATOL)
+
+
+@pytest.mark.parametrize("method", ["auto", "qswitch"])
+def test_small_nonzero_captured_vector_regression(method: str) -> None:
+    """Verify small nonzero captured vectors like [1e-9, 1e-9] are normalized instead of rejected as zero."""
+    vec = np.array([1e-9, 1e-9])
+
+    @terminal_sampling(shots=200)
+    def main():
+        qv = QuantumVariable(1)
+        prepare(qv, vec, method=method)
+        return qv
+
+    probs = main()
+    assert set(probs.keys()) == {0, 1}
+
+
+def test_small_nonzero_traced_vector_regression() -> None:
+    """Verify small nonzero traced vectors like [1e-13, 1e-13] normalize to |+> instead of staying in |0>."""
+
+    @terminal_sampling(shots=200)
+    def main(vec):
+        qv = QuantumVariable(1)
+        prepare(qv, vec, method="auto")
+        return qv
+
+    probs = main(jnp.array([1e-13, 1e-13]))
+    assert set(probs.keys()) == {0, 1}
