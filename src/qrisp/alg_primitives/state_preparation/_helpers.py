@@ -28,6 +28,7 @@ from qrisp.core.gate_application_functions import gphase
 if TYPE_CHECKING:
     from qrisp.circuit import Qubit
 
+# Numerical tolerance for negligible angles and phases.
 EPS: float = 1e-12
 
 

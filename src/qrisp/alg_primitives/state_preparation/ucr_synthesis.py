@@ -111,8 +111,8 @@ def _build_ucr_schedule(
     gray ^= gray >> 1
     gray_angles = walsh[gray]
 
-    if is_concrete and threshold > 0.0:
-        kept_idx = np.flatnonzero(np.abs(gray_angles) > threshold)
+    if is_concrete:
+        kept_idx = np.flatnonzero(np.abs(gray_angles) > max(EPS, threshold))
         if kept_idx.size == 0:
             return None
     else:
