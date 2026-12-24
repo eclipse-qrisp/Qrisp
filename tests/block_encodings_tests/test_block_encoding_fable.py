@@ -44,6 +44,11 @@ def _random_sparse(n, nnz, seed=0):
     return A
 
 
+def _laplacian(n):
+    N = 2**n
+    return 2 * np.eye(N) - np.eye(N, k=1) - np.eye(N, k=-1)
+
+
 def _walsh(n):
     return hadamard(2**n) / np.sqrt(2**n)
 
@@ -63,7 +68,7 @@ def test_fable_exact_block(n, complex_values):
     A = 3 * _random_dense(n, complex_values, seed=n)
     BE = BlockEncoding.from_array(A, method="fable")
     assert np.isclose(BE.alpha, 2**n * np.max(np.abs(A)))
-    assert np.allclose(encoded_matrix(BE, n), A, atol=1e-9)
+    np.testing.assert_allclose(encoded_matrix(BE, n), A, atol=1e-9)
 
 
 @pytest.mark.parametrize("n", [2, 3])
@@ -75,21 +80,21 @@ def test_sfable_exact_block(n, complex_values):
     BE = BlockEncoding.from_array(A, method="sfable")
     Hn = _walsh(n)
     assert np.isclose(BE.alpha, 2**n * np.max(np.abs(Hn @ A @ Hn)))
-    assert np.allclose(encoded_matrix(BE, n), A, atol=1e-9)
+    np.testing.assert_allclose(encoded_matrix(BE, n), A, atol=1e-9)
 
 
 def test_fable_custom_scale_and_sparse_input():
     A = _random_sparse(2, 6, seed=4)
     BE = BlockEncoding.from_array(csr_array(A), method="fable", scale=2.0)
     assert np.isclose(BE.alpha, 8.0)
-    assert np.allclose(encoded_matrix(BE, 2), A, atol=1e-9)
+    np.testing.assert_allclose(encoded_matrix(BE, 2), A, atol=1e-9)
 
 
 def test_fable_larger_operand():
     # Applied to an operand with an extra qubit, the block-encoding acts as I (x) A.
     A = _random_dense(1, seed=7)
     BE = BlockEncoding.from_array(A, method="fable")
-    assert np.allclose(encoded_matrix(BE, 2), np.kron(np.eye(2), A), atol=1e-9)
+    np.testing.assert_allclose(encoded_matrix(BE, 2), np.kron(np.eye(2), A), atol=1e-9)
 
 
 @pytest.mark.filterwarnings("ignore:LS-FABLE encodes A with a relative error")
@@ -102,7 +107,7 @@ def test_lsfable_encodes_sine(n, scale):
     Hn = _walsh(n)
     expected = scale * Hn @ np.sin(Hn @ A @ Hn / scale) @ Hn
     B = encoded_matrix(BE, n)
-    assert np.allclose(B, expected, atol=1e-9)
+    np.testing.assert_allclose(B, expected, atol=1e-9)
     # LS-FABLE approximates A to third order in the entries of HAH / scale.
     assert np.max(np.abs(B - A)) <= scale * np.max(np.abs(Hn @ A @ Hn / scale)) ** 3 * 2**n
 
@@ -113,7 +118,7 @@ def test_lsfable_automatic_scale(structured):
     # (periodic Laplacian) whose Walsh-transformed entries are large.
     n = 3
     if structured:
-        A = 2 * np.eye(8) - np.eye(8, k=1) - np.eye(8, k=-1)
+        A = _laplacian(n)
         A[0, -1] = A[-1, 0] = -1
     else:
         A = _random_sparse(n, 2**n, seed=5)
@@ -121,10 +126,24 @@ def test_lsfable_automatic_scale(structured):
     assert np.linalg.norm(B - A) / np.linalg.norm(A) <= 0.01 + 1e-9
 
 
-def test_lsfable_warns_for_inaccurate_scale():
-    A = 2 * np.eye(8) - np.eye(8, k=1) - np.eye(8, k=-1)
-    with pytest.warns(UserWarning, match="relative error"):
+def test_lsfable_warning_points_to_caller():
+    A = _laplacian(3)
+    with pytest.warns(UserWarning, match="relative error") as record:
         BlockEncoding.from_array(A, method="lsfable", scale=1.0)
+    assert record[0].filename == __file__
+
+
+@pytest.mark.filterwarnings("error:LS-FABLE")  # the sparse path must not warn about the error
+def test_lsfable_sparse_input_with_explicit_scale():
+    # Sparse input with an explicit scale skips computing HAH (and the error warning)
+    # even when the scale is inaccurate, while encoding the same matrix.
+    n = 3
+    A = _laplacian(n)
+    BE_sparse = BlockEncoding.from_array(csr_array(A), method="lsfable", scale=1.0)
+    with pytest.warns(UserWarning, match="relative error"):
+        BE_dense = BlockEncoding.from_array(A, method="lsfable", scale=1.0)
+    assert np.isclose(BE_sparse.alpha, 2**n * 1.0)
+    np.testing.assert_allclose(encoded_matrix(BE_sparse, n), encoded_matrix(BE_dense, n), atol=1e-9)
 
 
 def test_near_real_input_is_treated_as_real():
@@ -149,6 +168,11 @@ def test_sfable_complex_sparse_input():
     A[0, 1] = 0.5j
     BE = BlockEncoding.from_array(csr_array(A), method="sfable")
     np.testing.assert_allclose(encoded_matrix(BE, 2), A, atol=1e-9)
+
+
+def test_list_input():
+    A = [[0.5, -0.2], [0.1, 0.3]]
+    np.testing.assert_allclose(encoded_matrix(BlockEncoding.from_array(A, method="fable"), 1), np.array(A), atol=1e-9)
 
 
 @pytest.mark.parametrize("method", ["fable", "sfable", "lsfable"])
@@ -242,7 +266,7 @@ def test_jaspr_size_does_not_grow_with_matrix_data():
 # ---------------------------------------------------------------------------
 
 
-def test_fable_apply_rus_and_dagger():
+def test_fable_apply_and_dagger():
     A = np.array([[1.0, 0, -2, 0], [0, 0.5, 0, 0], [0, 0, 0, 1j], [2, 0, 0, 0.5]])
     BE = BlockEncoding.from_array(A, method="fable")
     check_distribution(BE, A)
@@ -309,28 +333,3 @@ def test_non_finite_inputs(method):
         BlockEncoding.from_array(np.eye(2), method=method, scale=np.inf)
     with pytest.raises(ValueError, match="scale"):
         BlockEncoding.from_array(np.eye(2), method=method, scale=np.nan)
-
-
-def test_list_input():
-    A = [[0.5, -0.2], [0.1, 0.3]]
-    assert np.allclose(encoded_matrix(BlockEncoding.from_array(A, method="fable"), 1), np.array(A), atol=1e-9)
-
-
-@pytest.mark.filterwarnings("error:LS-FABLE")  # the sparse path must not warn about the error
-def test_lsfable_sparse_input_with_explicit_scale():
-    # Sparse input with an explicit scale skips computing HAH (and the error warning)
-    # even when the scale is inaccurate, while encoding the same matrix.
-    n = 3
-    A = 2 * np.eye(2**n) - np.eye(2**n, k=1) - np.eye(2**n, k=-1)
-    BE_sparse = BlockEncoding.from_array(csr_array(A), method="lsfable", scale=1.0)
-    with pytest.warns(UserWarning, match="relative error"):
-        BE_dense = BlockEncoding.from_array(A, method="lsfable", scale=1.0)
-    assert np.isclose(BE_sparse.alpha, 2**n * 1.0)
-    assert np.allclose(encoded_matrix(BE_sparse, n), encoded_matrix(BE_dense, n), atol=1e-9)
-
-
-def test_lsfable_warning_points_to_caller():
-    A = 2 * np.eye(8) - np.eye(8, k=1) - np.eye(8, k=-1)
-    with pytest.warns(UserWarning, match="relative error") as record:
-        BlockEncoding.from_array(A, method="lsfable", scale=1.0)
-    assert record[0].filename == __file__
