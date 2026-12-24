@@ -33,7 +33,7 @@ from qrisp.jasp import check_for_tracing_mode, jrange, qache
 from qrisp.qtypes import QuantumBool
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
     import jax
     from numpy.typing import NDArray
@@ -114,8 +114,8 @@ def build_from_fable(
       to third order in $\delta$ (Theorem 2 of the paper, adjusted for full rotation angles);
       in practice the error is typically orders of magnitude smaller.
     - **Resources:** $n+1$ ancillas; at most $N^2$ $R_y$ rotations ($+N^2$ $R_z$ for complex
-      data), as many CNOT gates, $2n$ Hadamard gates, and $n$ SWAP gates. When controlled, the
-      UCR oracle uses no Toffolis.
+      data), as many CNOT gates, $2n$ Hadamard gates, and $n$ SWAP gates.
+      When controlled, the UCR oracle uses only single-qubit rotations and CNOTs.
     - **Normalization:** $\alpha = N\gamma$.
 
     Examples
@@ -306,7 +306,7 @@ def _ucr_kernel(  # noqa: PLR0913, PLR0917
     target: Qubit,
     ctrl: Qubit | None = None,
 ) -> None:
-    """Apply a closed-parity UCR over ``(row, system)`` with 0 Toffolis when controlled."""
+    """Apply a closed-parity UCR over ``(row, system)`` using only rotations and CNOTs when controlled."""
     r = int(program.angles.shape[0])
 
     def _cx_segment(i: Any) -> None:
@@ -354,7 +354,13 @@ def _apply_ucr_program(
     _ucr_kernel(rotation, xp_program, row, system, target)
 
 
-def _make_block_encoding(cls, alpha: float, n: int, oracle, hadamard_system: bool = False) -> BlockEncoding:
+def _make_block_encoding(
+    cls,
+    alpha: float,
+    n: int,
+    oracle: Sequence[tuple[Callable[[Any, Qubit], Any], _UCRProgram]],
+    hadamard_system: bool = False,
+) -> BlockEncoding:
     r"""BlockEncoding with unitary $H_r\,\mathrm{SWAP}_{r,s}\,O_A\,H_r$, optionally conjugated by $H^{\otimes n}_s$."""
 
     @qache
