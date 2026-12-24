@@ -337,14 +337,14 @@ def _ucr_kernel(  # noqa: PLR0913, PLR0917
     cx(ctrl, target)
 
 
-def _apply_ucr(
+def _apply_ucr_program(
     rotation: Callable[[Any, Qubit], Any],
     program: _UCRProgram,
     row: QuantumVariable,
     system: QuantumVariable,
     target: Qubit,
 ) -> None:
-    """Apply a uniformly controlled ``rotation`` (``ry`` or ``rz``) in both static and Jasp modes."""
+    """Apply a uniformly controlled ``rotation`` (``ry`` or ``rz``) program in both static and Jasp modes."""
     if int(program.angles.shape[0]) == 0:
         return
 
@@ -362,7 +362,7 @@ def _make_block_encoding(cls, alpha: float, n: int, oracle, hadamard_system: boo
         h_targets = [row[i] for i in range(n)] + [system[i] for i in range(n)] if hadamard_system else row
         with conjugate(h)(h_targets):
             for rotation, program in oracle:
-                _apply_ucr(rotation, program, row, system, flag[0])
+                _apply_ucr_program(rotation, program, row, system, flag[0])
             for i in jrange(n):
                 swap(row[i], system[i])
 
