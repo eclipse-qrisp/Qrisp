@@ -1077,7 +1077,7 @@ class BlockEncoding:
         def from_array(
             cls,
             A: MatrixType,
-            method: Literal["auto", "pauli"] = "auto",
+            method: Literal["pauli"] = "pauli",
         ) -> BlockEncoding: ...
 
         @overload
@@ -1095,7 +1095,7 @@ class BlockEncoding:
         def from_array(
             cls,
             A: MatrixType,
-            method: ArrayMethod = "auto",
+            method: ArrayMethod = "pauli",
             **kwargs: Any,
         ) -> BlockEncoding:
             """Constructs a BlockEncoding from a 2-D array."""
