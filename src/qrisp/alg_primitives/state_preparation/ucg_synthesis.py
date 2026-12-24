@@ -164,7 +164,7 @@ def _ucg_kernel(
 
     def _steps(lo: int, n: int) -> None:
         for offset in jrange(n):
-            t = lo + offset  # pyright: ignore[reportOperatorIssue]
+            t = lo + offset
             _gate(t)
             cx(qv[ctrl_indices[t]], target)
 

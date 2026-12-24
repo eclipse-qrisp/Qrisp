@@ -143,8 +143,8 @@ def _ucr_kernel(
         # CNOTs within a segment share the target and commute, so order is irrelevant
         # (and each segment is self-inverse, which invert(_forward) relies on).
         start = schedule.cx_offsets[i]
-        for j in jrange(schedule.cx_offsets[i + 1] - start):  # pyright: ignore[reportOptionalOperand]
-            cx(qv[schedule.ctrls[start + j]], target)  # pyright: ignore[reportOperatorIssue]
+        for j in jrange(schedule.cx_offsets[i + 1] - start):
+            cx(qv[schedule.ctrls[start + j]], target)
 
     def _forward(scale: float) -> None:
         for i in jrange(r):
