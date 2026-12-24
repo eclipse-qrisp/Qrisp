@@ -41,11 +41,12 @@ import jax.numpy as jnp
 import numpy as np
 from numpy.typing import NDArray
 
-from qrisp.alg_primitives.state_preparation.ucg_synthesis import (
+from qrisp.alg_primitives.state_preparation._helpers import (
     EPS,
-    apply_ucr,
+    emit_gphase,
     reduce_controls,
 )
+from qrisp.alg_primitives.state_preparation.ucr_synthesis import apply_ucr
 from qrisp.core.gate_application_functions import gphase, ry, rz
 
 if TYPE_CHECKING:
@@ -61,13 +62,6 @@ if TYPE_CHECKING:
     _BoolArray = NDArray[np.bool_] | jax.Array
 
 
-def _emit_gphase(phase: float, qubit: Qubit) -> None:
-    """Wrap a concrete global phase to ``(-pi, pi]`` and emit ``gphase`` if non-negligible."""
-    gp_w = float(((phase + np.pi) % (2.0 * np.pi)) - np.pi)
-    if abs(gp_w) > EPS:
-        gphase(gp_w, qubit)
-
-
 def extract_uniform_phase_real(
     arr: NDArray[Any],
 ) -> tuple[NDArray[np.float64] | None, float]:
@@ -76,8 +70,8 @@ def extract_uniform_phase_real(
     tol = EPS * float(np.abs(arr[max_idx]))
     for phase in (0.0, float(np.angle(arr[max_idx]))):
         rotated = arr if phase == 0.0 else arr * np.exp(-1j * phase)
-        if np.all(np.abs(rotated.imag) <= tol):
-            return rotated.real.astype(np.float64, copy=False), phase
+        if np.all(np.abs(np.imag(rotated)) <= tol):
+            return np.asarray(np.real(rotated), dtype=np.float64), phase
     return None, 0.0
 
 
@@ -87,7 +81,6 @@ def _emit_ucr_layers(  # noqa: PLR0913, PLR0917
     layer_active: Sequence[_BoolArray],
     qmap: list[int],
     gate_fn: Callable[[Any, Qubit], Any],
-    is_concrete: bool,
     threshold: float,
 ) -> None:
     """Emit UCR layers top-down (MSB -> LSB), dropping redundant controls for concrete inputs."""
@@ -96,8 +89,9 @@ def _emit_ucr_layers(  # noqa: PLR0913, PLR0917
         target_bit = n - 1 - layer_idx
         ctrls = qmap[target_bit + 1 :]
         angles = layer_angles[layer_idx]
-        if is_concrete:
-            angles, ctrls = reduce_controls(angles, layer_active[layer_idx], ctrls)
+        active = layer_active[layer_idx]
+        if isinstance(angles, np.ndarray) and isinstance(active, np.ndarray):
+            angles, ctrls = reduce_controls(angles, active, ctrls)
         apply_ucr(qv, angles, ctrls, qmap[target_bit], gate_fn, threshold=threshold)
 
 
@@ -140,7 +134,7 @@ def _prepare_real(
         layer_active.append(active)
 
     # 2. Top-down pass (MSB -> LSB): prepare each qubit conditioned on higher bits.
-    _emit_ucr_layers(qv, layer_angles[::-1], layer_active[::-1], qmap, ry, is_concrete, threshold)
+    _emit_ucr_layers(qv, layer_angles[::-1], layer_active[::-1], qmap, ry, threshold)
 
 
 # https://arxiv.org/abs/quant-ph/0407010
@@ -187,10 +181,10 @@ def _prepare_complex(
         layer_active.append(curr_active)
 
     # 3. Top-down phase emission (MSB -> LSB) plus exact global phase.
-    _emit_ucr_layers(qv, layer_deltas[::-1], layer_active[::-1], qmap, rz, is_concrete, threshold)
+    _emit_ucr_layers(qv, layer_deltas[::-1], layer_active[::-1], qmap, rz, threshold)
 
     if is_concrete:
-        _emit_gphase(float(curr[0]), qv[qmap[0]])
+        emit_gphase(float(curr[0]), qv[qmap[0]])
     else:
         gphase(curr[0], qv[qmap[0]])
 
@@ -238,6 +232,6 @@ def prepare_mottonen(
     real_vec, global_phase = extract_uniform_phase_real(target_array)
     if real_vec is not None:
         _prepare_real(qv, real_vec, qmap, threshold=threshold)
-        _emit_gphase(global_phase, qv[qmap[0]])
+        emit_gphase(global_phase, qv[qmap[0]])
     else:
         _prepare_complex(qv, target_array, qmap, threshold=threshold)

@@ -36,25 +36,19 @@ from typing import TYPE_CHECKING
 import numpy as np
 from numpy.typing import NDArray
 
-from qrisp.alg_primitives.state_preparation.ucg_synthesis import (
+from qrisp.alg_primitives.state_preparation._helpers import (
     EPS,
-    apply_ucg,
-    decompose_ucg,
+    emit_gphase,
     reduce_controls,
 )
-from qrisp.core.gate_application_functions import gphase
+from qrisp.alg_primitives.state_preparation.ucg_synthesis import (
+    apply_ucg,
+    decompose_ucg,
+)
 
 if TYPE_CHECKING:
-    from qrisp.circuit import Qubit
     from qrisp.core import QuantumVariable
     from qrisp.typing import NDArrayLike
-
-
-def _emit_gphase(phase: float, qubit: Qubit) -> None:
-    """Wrap a concrete global phase to ``(-pi, pi]`` and emit ``gphase`` if non-negligible."""
-    gp_w = float(((phase + np.pi) % (2.0 * np.pi)) - np.pi)
-    if abs(gp_w) > EPS:
-        gphase(gp_w, qubit)
 
 
 def _build_pair_unitaries(
@@ -146,7 +140,7 @@ def _prepare_complex(
     for target_idx, ctrl_indices, u3_params in reversed(layers):
         apply_ucg(qv, u3_params, ctrl_indices, target_idx)
 
-    _emit_gphase(total_gphase, qv[qmap[0]])
+    emit_gphase(total_gphase, qv[qmap[0]])
 
 
 def prepare_iten(
