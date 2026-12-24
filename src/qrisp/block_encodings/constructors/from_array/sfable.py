@@ -123,7 +123,7 @@ def build_from_sfable(
     >>> for method in ["fable", "sfable"]:
     ...     BE_L = BlockEncoding.from_array(L, method=method)
     ...     print(method, BE_L.resources(QuantumFloat(4))["gate counts"]["ry"], BE_L.alpha)
-    fable 159 32.0
+    fable 128 32.0
     sfable 256 62.0
 
     """

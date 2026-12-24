@@ -147,8 +147,8 @@ def build_from_fable(
     True
 
     **Compression.** Smooth matrices have few large Walsh-domain angles, so a small ``threshold``
-    removes most rotations. For a $16\times 16$ Gaussian kernel matrix (256 rotations without
-    compression; 4 angles of this symmetric matrix vanish exactly):
+    removes most rotations. For a $16\times 16$ Gaussian kernel matrix (256 rotations in general;
+    128 vanish identically because this matrix is centrosymmetric):
 
     >>> N = 16
     >>> i, j = np.indices((N, N))
@@ -156,7 +156,7 @@ def build_from_fable(
     >>> for threshold in [0, 1e-3, 1e-2, 5e-2]:
     ...     BE_K = BlockEncoding.from_array(K, method="fable", threshold=threshold)
     ...     print(threshold, BE_K.resources(QuantumFloat(4))["gate counts"]["ry"])
-    0 252
+    0 128
     0.001 108
     0.01 72
     0.05 32
