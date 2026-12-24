@@ -23,7 +23,7 @@ import sympy
 from jax import lax
 from jax.extend.core import ClosedJaxpr
 
-from qrisp import QuantumVariable, cx, h, mcx, measure, prepare, rxx, ryy, rzz, x, xxyy
+from qrisp import QuantumCircuit, QuantumVariable, cx, h, mcx, measure, prepare, rxx, ryy, rzz, x, xxyy
 from qrisp.jasp import make_jaspr, qache, quantum_kernel
 from qrisp.jasp.interpreter_tools import decompose_composite_gates
 from qrisp.jasp.primitives import quantum_gate_p
@@ -123,15 +123,22 @@ def assert_same_unitary(jaspr_a, jaspr_b):
 # ---------------------------------------------------------------------------
 
 
-def test_decompose_state_preparation():
-    """prepare() inserts a state_init composite gate.  After decomposition,
-    no composite gates should remain and the output distribution should be
-    unchanged.
-    """
+def _make_composite_gate():
+    """Build a small 2-qubit composite gate with a non-uniform output distribution."""
+    qc = QuantumCircuit(2)
+    qc.ry(0.7, 0)
+    qc.cx(0, 1)
+    qc.ry(0.5, 1)
+    return qc.to_gate(name="custom_composite")
+
+
+def test_decompose_custom_composite_gate():
+    """Verify a manually constructed composite gate decomposes with unchanged distribution."""
+    comp_gate = _make_composite_gate()
 
     def main():
         qv = QuantumVariable(2)
-        prepare(qv, np.array([0.2, 0.4, 0.7, 0.5]))
+        qv.qs.append(comp_gate, [qv[0], qv[1]])
         return measure(qv)
 
     jaspr = make_jaspr(main)()
@@ -253,15 +260,13 @@ def test_call_graph_compression_preserved():
 
 
 def test_decompose_scan_body():
-    """Qrisp code called inside a jax.lax.scan body must also be decomposed.
-    A @quantum_kernel using prepare() introduces a composite gate inside the
-    scan body jaxpr.  decompose_composite_gates must recurse into it.
-    """
+    """Verify composite gates inside a ``jax.lax.scan`` body are decomposed."""
+    comp_gate = _make_composite_gate()
 
     @quantum_kernel
     def random_number():
         qv = QuantumVariable(2)
-        prepare(qv, np.array([0.3, 0.7, 0.2, 0.8]))
+        qv.qs.append(comp_gate, [qv[0], qv[1]])
         return measure(qv)
 
     def main():

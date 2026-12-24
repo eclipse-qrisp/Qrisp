@@ -22,7 +22,6 @@ import copy
 from collections import Counter
 from typing import TYPE_CHECKING, Any, ClassVar
 
-import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
 from jax import tree_util
@@ -661,7 +660,12 @@ class QuantumVariable:
 
         int_encoder(self, self.encoder(value))
 
-    def init_state(self, params: dict[Any, complex] | np.typing.ArrayLike, method="auto"):
+    def init_state(
+        self,
+        params: dict[Any, complex] | np.typing.ArrayLike,
+        method: str = "auto",
+        threshold: float = 0.0,
+    ):
         r"""Initialize an arbitrary quantum state on this quantum variable.
 
         This method supports two input formats:
@@ -690,23 +694,14 @@ class QuantumVariable:
             Either a dictionary ``{value: amplitude}`` or a length
             :math:`2^{n}` complex statevector.
 
-        method : {"auto", "qiskit", "qswitch"}, optional
-            Select the state-preparation backend.
-            The possible options are:
+        method : {"auto", "iten", "mottonen", "qiskit", "qswitch"}, optional
+            Select the state-preparation backend. Defaults to ``"auto"``.
+            See :ref:`prepare <prepare>` for details on the available methods.
 
-            - ``"auto"`` (default):
-                Use the Qiskit-based initializer outside Jasp mode and fall back
-                to the internal ``qswitch`` initializer in Jasp mode.
-
-            - ``"qiskit"``:
-                Force the Qiskit state-preparation circuit. Not available in
-                Jasp mode.
-
-            - ``"qswitch"``:
-                Use the :ref:`q_switch <q_switch>`-based implementation, which
-                is compatible with Jasp mode.
-
-            Defaults to ``"auto"``.
+        threshold : float, optional
+            Approximation threshold for reducing gate count on concrete inputs
+            (supported for ``method="auto"`` and ``"mottonen"``). Defaults to
+            ``0.0`` (exact synthesis). See :ref:`prepare <prepare>` for details.
 
 
 
@@ -765,7 +760,7 @@ class QuantumVariable:
         using ``qf.qs.statevector("function")`` as above.
 
         """
-        # Imports here to avoid circular dependencies
+        # Import here to avoid circular dependencies
         from qrisp.alg_primitives.state_preparation import (
             prepare,
         )
@@ -774,12 +769,10 @@ class QuantumVariable:
             target_array = np.zeros(1 << self.size, dtype=np.complex128)
             for key, amp in params.items():
                 target_array[self.encoder(key)] = amp
-
         else:
-            # Use JAX array to allow tracing; convert later if needed
-            target_array = jnp.asarray(params, dtype=jnp.complex128)
+            target_array = params
 
-        prepare(self, target_array, False, method=method)
+        prepare(self, target_array, False, method=method, threshold=threshold)
 
     def append(self, operation):
         self.qs.append(operation, self)

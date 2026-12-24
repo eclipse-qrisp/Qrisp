@@ -1,0 +1,175 @@
+# ********************************************************************************
+# * Copyright (c) 2026 the Qrisp authors
+# *
+# * This program and the accompanying materials are made available under the
+# * terms of the Eclipse Public License 2.0 which is available at
+# * http://www.eclipse.org/legal/epl-2.0.
+# *
+# * This Source Code may also be made available under the following Secondary
+# * Licenses when the conditions for such availability set forth in the Eclipse
+# * Public License, v. 2.0 are satisfied: GNU General Public License, version 2
+# * with the GNU Classpath Exception which is
+# * available at https://www.gnu.org/software/classpath/license.html.
+# *
+# * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
+# ********************************************************************************
+
+"""Native quantum state preparation via Iten et al. (2016).
+
+Synthesizes normalized statevectors using uniformly controlled ``u3`` gates, with 0 ancillas:
+
+- **Inputs:** Concrete ``np.ndarray`` inputs (real or complex) synthesized
+  AOT in NumPy with zero runtime math ops in Jaspr. For traced JAX inputs or
+  threshold compression, use :func:`prepare_mottonen` (or ``method='auto'``).
+- **CNOTs:** At most ``2**n - n - 1``.
+- **Controlled:** Uses ``O(n)`` Toffolis (one ``mcx`` per layer).
+- **Optimizations:** Phase canonicalization, don't-care propagation, and
+  redundant control elimination.
+
+Reference: https://arxiv.org/abs/1501.06911
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import numpy as np
+from numpy.typing import NDArray
+
+from qrisp.alg_primitives.state_preparation._helpers import (
+    EPS,
+    emit_gphase,
+    reduce_controls,
+)
+from qrisp.alg_primitives.state_preparation.ucg_synthesis import (
+    apply_ucg,
+    decompose_ucg,
+)
+
+if TYPE_CHECKING:
+    from qrisp.core import QuantumVariable
+    from qrisp.typing import NDArrayLike
+
+
+def _build_pair_unitaries(
+    state: NDArray[np.complex128],
+) -> tuple[NDArray[np.complex128], NDArray[np.bool_], NDArray[np.complex128]]:
+    """Build phase-canonicalized 2x2 preparation unitaries for adjacent amplitude pairs."""
+    a, b = state[0::2], state[1::2]
+    abs_a, abs_b = np.abs(a), np.abs(b)
+    r = np.hypot(abs_a, abs_b)
+    active = r > EPS
+
+    # Factor out each pair's common phase into the parent amplitude so separable
+    # product states produce identical 2x2 unitaries across controls.
+    use_a = abs_a > EPS
+    ref = np.where(use_a, a, b)
+    ref_abs = np.where(use_a, abs_a, abs_b)
+    phase_factor = np.where(active, ref / np.where(active, ref_abs, 1.0), 1.0)
+    parent = r * phase_factor
+
+    safe_parent = np.where(active, parent, 1.0)
+    c = np.where(active, a / safe_parent, 1.0)
+    s = np.where(active, b / safe_parent, 0.0)
+
+    U = np.empty((a.size, 2, 2), dtype=np.complex128)
+    U[:, 0, 0] = c
+    U[:, 1, 0] = s
+    U[:, 0, 1] = -np.conj(s)
+    U[:, 1, 1] = np.conj(c)
+    return U, active, parent
+
+
+def _expand_diag(
+    diag_red: NDArray[np.complex128],
+    kept_ctrls: list[int],
+    full_ctrls: list[int],
+) -> NDArray[np.complex128]:
+    """Broadcast a reduced diagonal back to the full ``2**len(full_ctrls)`` control space."""
+    if len(kept_ctrls) == len(full_ctrls):
+        return diag_red
+    kept_set = set(kept_ctrls)
+    out = diag_red
+    for b, c in enumerate(full_ctrls):
+        if c not in kept_set:
+            out = np.repeat(out.reshape(-1, 1 << b), 2, axis=0).reshape(-1)
+    return out
+
+
+# https://arxiv.org/pdf/1501.06911
+def _prepare_complex(
+    qv: QuantumVariable,
+    vec: NDArray[np.complex128],
+    qmap: list[int],
+) -> None:
+    r"""Synthesize a concrete complex statevector via Iten et al. (2016) (``<= 2**n - n - 1`` CNOTs).
+
+    Instead of preparing magnitudes and phases in two separate passes, each
+    layer prepares both at once using a single uniformly controlled 2x2 gate:
+
+    1. **Decompose bottom-up:** For each qubit from LSB to MSB, group adjacent
+       amplitude pairs ``(a, b)`` into 2x2 unitaries that map ``|0>`` to the
+       normalized pair, moving each pair's common phase into the parent vector.
+       Drop any redundant controls, then decompose the layer into a CNOT ladder
+       *up to a trailing diagonal*. Because the target qubit starts in ``|0>``,
+       that diagonal simply multiplies the parent amplitudes for the next layer
+       at zero gate cost. After the last qubit, the remaining scalar's angle
+       gives the leftover global phase.
+    2. **Emit gates top-down:** Apply the saved layers in reverse order (MSB to
+       LSB), followed by the accumulated global phase.
+    """
+    n = len(qmap)
+    state = np.asarray(vec, dtype=np.complex128)
+
+    layers: list[tuple[int, list[int], NDArray[np.float64]]] = []
+    total_gphase = 0.0
+
+    for j in range(n):
+        U, active, parent_amp = _build_pair_unitaries(state)
+        full_ctrls = qmap[j + 1 :]
+        U_red, ctrl_indices = reduce_controls(U, active, full_ctrls)
+        u3_params, layer_gp, diag_red = decompose_ucg(U_red)
+        diag0 = _expand_diag(diag_red[:, 0], ctrl_indices, full_ctrls)
+
+        total_gphase += layer_gp
+        layers.append((qmap[j], ctrl_indices, u3_params))
+        state = diag0 * parent_amp
+
+    total_gphase += float(np.angle(state[0]))
+
+    for target_idx, ctrl_indices, u3_params in reversed(layers):
+        apply_ucg(qv, u3_params, ctrl_indices, target_idx)
+
+    emit_gphase(total_gphase, qv[qmap[0]])
+
+
+def prepare_iten(
+    qv: QuantumVariable,
+    target_array: NDArrayLike,
+    reversed: bool = False,
+) -> None:
+    r"""Prepare a concrete, normalized state on ``qv`` using Iten et al. (2016) synthesis.
+
+    Intended to be called through :func:`qrisp.prepare` (which handles coercion,
+    validation, and normalization). Runs AOT in NumPy with zero runtime math ops
+    in Jaspr and at most ``2**n - n - 1`` CNOTs.
+
+    Parameters
+    ----------
+    qv : QuantumVariable
+        Quantum variable to prepare (assumed to start in :math:`\ket{0}^{\otimes n}`).
+    target_array : NDArrayLike
+        Concrete normalized 1-D target amplitude vector of length :math:`2^n`.
+    reversed : bool, optional
+        If ``True``, uses big-endian ordering (bit-reversed relative to Qrisp's
+        default little-endian convention). Default is ``False``.
+
+    """
+    if not isinstance(target_array, np.ndarray):
+        raise ValueError(
+            "method='iten' only supports concrete statevectors; use method='auto' or 'mottonen' for traced arrays."
+        )
+
+    n = int(target_array.shape[0]).bit_length() - 1
+    qmap = [n - 1 - b for b in range(n)] if reversed else list(range(n))
+    _prepare_complex(qv, target_array, qmap)

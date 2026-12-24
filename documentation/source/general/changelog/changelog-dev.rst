@@ -111,6 +111,20 @@ New Features
 Improvements
 ------------
 
+- **Native state preparation**
+  :func:`~qrisp.prepare` now defaults to native ancilla-free routines
+  (``method="auto"``), removing the Qiskit dependency and fixing
+  `Issue #1116 <https://github.com/eclipse-qrisp/Qrisp/issues/1116>`_:
+
+  * ``method="mottonen"`` (Möttönen et al., 2004): concrete and traced JAX
+    arrays, optional FABLE-style ``threshold`` compression for smooth concrete
+    states.
+  * ``method="iten"`` (Iten et al., 2016): exact concrete statevectors.
+
+  ``method="auto"`` picks ``"mottonen"`` for real/uniform-phase states, traced
+  arrays, and ``threshold > 0``, and ``"iten"`` otherwise. ``"qiskit"`` and
+  ``"qswitch"`` remain available explicitly.
+
 - **Fewer qubits for block-encoding arithmetic**
   Adding and multiplying multiple :class:`~qrisp.block_encodings.BlockEncoding`
   objects now requires significantly fewer ancilla qubits: instead of
