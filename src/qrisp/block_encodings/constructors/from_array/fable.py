@@ -54,13 +54,13 @@ def build_from_fable(
     r"""Constructs a BlockEncoding of a matrix using FABLE (Fast Approximate BLock-Encoding).
 
     FABLE (`Camps & Van Beeumen, 2022 <https://arxiv.org/abs/2205.00081>`_) block-encodes an
-    arbitrary real or complex $N\times N$ matrix $A$ ($N=2^n$) using $n+1$ ancilla qubits.
+    arbitrary real or complex $N\times N$ matrix $A$ ($N=2^n$).
     It is exact by default (``threshold=0``) and best suited for **dense or structured**
     matrices (e.g., smooth kernels, Toeplitz, or symmetric matrices).
 
-    Setting a small ``threshold > 0`` drops small circuit rotation angles and merges the
-    surrounding CNOTs, trading a small approximation error for substantially fewer gates on
-    smooth or structured matrices. For unstructured sparse matrices, prefer
+    Setting a small ``threshold > 0`` prunes small contributions in the encoding, trading a
+    small approximation error for substantially fewer gates on smooth or structured matrices.
+    For unstructured sparse matrices, prefer
     :ref:`"sfable" <BlockEncoding.from_array-sfable>` or
     :ref:`"lsfable" <BlockEncoding.from_array-lsfable>`.
 
@@ -71,10 +71,9 @@ def build_from_fable(
     A : ndarray | csr_array | csr_matrix
         2-D array of shape ``(N, N)`` for a power of two ``N >= 2``.
     threshold : float, optional
-        Compression threshold $\delta\geq 0$. Larger values drop more rotation angles to reduce
-        gate count at the cost of a small approximation error. Default is ``0.0`` (exact
-        block-encoding; use a tiny value like ``1e-12`` to prune floating-point zeros on
-        structured matrices).
+        Approximation threshold $\delta\geq 0$ trading accuracy for lower resource cost (larger
+        values prune more rotation angles). Default is ``0.0`` (exact block-encoding; use a tiny
+        value like ``1e-12`` to prune floating-point zeros on structured matrices).
     scale : float, optional
         Scaling factor $\gamma\geq\max_{ij}|a_{ij}|$ controlling the subnormalization
         $\alpha = N\gamma$. Defaults to $\max_{ij}|a_{ij}|$, which maximizes the success
@@ -93,8 +92,8 @@ def build_from_fable(
 
     Notes
     -----
-    - **Circuit structure:** Using a flag qubit $a$ and an $n$-qubit row register $r$, the
-      circuit implements
+    - **Algorithm details:** Using a flag qubit $a$ and an $n$-qubit row variable $r$, the
+      algorithm implements
 
       .. math::
 
@@ -107,15 +106,15 @@ def build_from_fable(
       $2\arccos(a_{ij}/\gamma)$. For complex data, it applies a uniformly controlled $R_y$
       with angles $2\arccos(|a_{ij}|/\gamma)$ followed by a uniformly controlled $R_z$ with
       angles $-2\arg(a_{ij})$.
-    - **Compression:** Rotation angles in the Gray-code circuit are the Walsh-Hadamard
+    - **Compression:** Rotation angles in the Gray-code decomposition are the Walsh-Hadamard
       transform $\hat\theta$ of the oracle angles. Rotations with $|\hat\theta_k|\leq\delta$
       are dropped and adjacent CNOTs are cancelled by parity. For real data, the encoded matrix
       $\alpha\tilde A$ satisfies $\|A - \alpha\tilde A\|_2\leq\frac{1}{2}\gamma N^3\delta$ up
       to third order in $\delta$ (Theorem 2 of the paper, adjusted for full rotation angles);
       in practice the error is typically orders of magnitude smaller.
-    - **Resources:** $n+1$ ancillas; at most $N^2$ $R_y$ rotations ($+N^2$ $R_z$ for complex
+    - **Resources:** $n+1$ ancilla qubits; at most $N^2$ $R_y$ rotations ($+N^2$ $R_z$ for complex
       data), as many CNOT gates, $2n$ Hadamard gates, and $n$ SWAP gates.
-      When controlled, the UCR oracle uses only single-qubit rotations and CNOTs.
+      When controlled, the oracle $O_A$ uses only single-qubit rotations and CNOTs.
     - **Normalization:** $\alpha = N\gamma$.
 
     Examples
@@ -252,7 +251,7 @@ def _inv_gray(g: np.ndarray) -> np.ndarray:
 
 
 class _UCRProgram(NamedTuple):
-    """Pre-expanded Gray-code UCR schedule split across ``row`` and ``system`` registers."""
+    """Pre-expanded Gray-code UCR schedule split across ``row`` and ``system`` variables."""
 
     angles: _FloatArray
     row_ctrls: _IntArray
@@ -274,7 +273,7 @@ def _build_ucr_schedule(masks: np.ndarray, angles: np.ndarray, n: int) -> _UCRPr
 
 
 def _ucr_program(walsh_angles: np.ndarray, threshold: float, n: int) -> _UCRProgram:
-    r"""Gray-code circuit of a uniformly controlled rotation from dense Walsh-domain angles in O(N^2)."""
+    r"""Gray-code schedule for a uniformly controlled rotation from dense Walsh-domain angles in O(N^2)."""
     gray = np.arange(len(walsh_angles), dtype=np.int64)
     gray ^= gray >> 1
     keep = np.abs(walsh_angles[gray]) > threshold
@@ -282,7 +281,7 @@ def _ucr_program(walsh_angles: np.ndarray, threshold: float, n: int) -> _UCRProg
 
 
 def _ucr_program_sparse(masks: np.ndarray, angles: np.ndarray, threshold: float, n: int) -> _UCRProgram:
-    r"""Gray-code circuit of a uniformly controlled rotation from sparse ``(masks, angles)`` in O(nnz log nnz)."""
+    r"""Gray-code schedule for a uniformly controlled rotation from sparse ``(masks, angles)`` in O(nnz log nnz)."""
     keep = np.abs(angles) > threshold
     masks = np.asarray(masks, dtype=np.int64)[keep]
     angles = np.asarray(angles, dtype=np.float64)[keep]

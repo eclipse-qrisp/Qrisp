@@ -36,14 +36,14 @@ def build_from_sfable(
 
     S-FABLE (`Kuklinski & Rempfer, 2024 <https://arxiv.org/abs/2401.04234>`_) is a variant of
     :ref:`FABLE <BlockEncoding.from_array-fable>` tailored for **unstructured sparse** matrices
-    (real or complex), using the same $n+1$ ancilla qubits. It is exact by default
+    (real or complex). It is exact by default
     (``threshold=0``); with a small ``threshold > 0``, unstructured sparse matrices with $O(N)$
     nonzero entries typically compress down to $O(N)$ rotations instead of $O(N^2)$.
 
     For dense or structured matrices (such as banded or symmetric matrices), Hadamard
     conjugation can destroy the structure that FABLE exploits — prefer
-    :ref:`"fable" <BlockEncoding.from_array-fable>` in those cases. For smaller approximate
-    circuits on sparse real matrices, see :ref:`"lsfable" <BlockEncoding.from_array-lsfable>`.
+    :ref:`"fable" <BlockEncoding.from_array-fable>` in those cases. For more compact approximate
+    encodings on sparse real matrices, see :ref:`"lsfable" <BlockEncoding.from_array-lsfable>`.
 
     Parameters
     ----------
@@ -52,9 +52,8 @@ def build_from_sfable(
     A : ndarray | csr_array | csr_matrix
         2-D array of shape ``(N, N)`` for a power of two ``N >= 2``.
     threshold : float, optional
-        Compression threshold $\delta\geq 0$. Larger values drop more rotation angles to reduce
-        gate count at the cost of a small approximation error. Default is ``0.0`` (exact
-        block-encoding).
+        Approximation threshold $\delta\geq 0$ trading accuracy for lower resource cost (larger
+        values prune more rotation angles). Default is ``0.0`` (exact block-encoding).
     scale : float, optional
         Scaling factor $\gamma\geq\max_{ij}|\hat a_{ij}|$ controlling the subnormalization
         $\alpha = N\gamma$. Defaults to $\max_{ij}|\hat a_{ij}|$, which maximizes the success
@@ -73,9 +72,9 @@ def build_from_sfable(
 
     Notes
     -----
-    - **Circuit structure:** S-FABLE applies FABLE to the Hadamard-conjugated matrix
+    - **Algorithm details:** S-FABLE applies FABLE to the Hadamard-conjugated matrix
       $\hat A = H^{\otimes n} A H^{\otimes n}$ and undoes the transformation with $n$ Hadamard
-      gates on each side of the system register:
+      gates on each side of the system variable:
 
       .. math::
 
@@ -85,7 +84,7 @@ def build_from_sfable(
       yielding empirically $O(N)$ rotations and $O(N\log N)$ CNOT gates for unstructured matrices
       with $O(N)$ nonzero entries.
     - **Normalization:** $\alpha = N\gamma$, defaulting to $N\max_{ij}|(H A H)_{ij}|$.
-    - **Resources:** $n+1$ ancillas; complex matrices are supported via FABLE's $R_z$ layer
+    - **Resources:** $n+1$ ancilla qubits; complex matrices are supported via FABLE's $R_z$ layer
       (the paper considers real matrices).
 
     Examples

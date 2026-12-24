@@ -47,10 +47,10 @@ def build_from_lsfable(
     r"""Constructs an approximate BlockEncoding of a sparse real matrix using LS-FABLE (Lazy S-FABLE).
 
     LS-FABLE (`Kuklinski & Rempfer, 2024 <https://arxiv.org/abs/2401.04234>`_) builds a compact
-    **approximate** block-encoding of a **sparse real** matrix using $n+1$ ancilla qubits and
-    at most $\mathrm{nnz}(A) + 1$ rotation gates — one per nonzero matrix entry.
+    **approximate** block-encoding of a **sparse real** matrix whose cost scales with the
+    number of nonzero entries (at most $\mathrm{nnz}(A) + 1$ rotations).
 
-    Choose ``"lsfable"`` when you want the smallest circuit and can tolerate a small
+    Choose ``"lsfable"`` when you want the lowest resource cost and can tolerate a small
     approximation error (bounded to 1% by default via automatic ``scale`` selection). For exact
     or complex encodings, use :ref:`"sfable" <BlockEncoding.from_array-sfable>` or
     :ref:`"fable" <BlockEncoding.from_array-fable>`.
@@ -87,7 +87,7 @@ def build_from_lsfable(
 
     Notes
     -----
-    - **Algorithm details:** LS-FABLE reuses the S-FABLE circuit but linearizes the oracle
+    - **Algorithm details:** LS-FABLE reuses the S-FABLE algorithm but linearizes the oracle
       angles $\arccos(x)\approx\pi/2 - x$ for the entries $x$ of $\hat A/\gamma$,
       $\hat A = H^{\otimes n} A H^{\otimes n}$. The Walsh-domain rotation angles are then read
       directly off $A$:
@@ -96,7 +96,7 @@ def build_from_lsfable(
 
           \hat\theta_{p + Nq} = \pi\,\delta_{p+Nq,0} - \frac{2 a_{pq}}{N\gamma}.
 
-      The circuit exactly block-encodes
+      The algorithm exactly block-encodes
       $\gamma\, H^{\otimes n}\sin(\hat A/\gamma)H^{\otimes n}\approx A$ (entrywise $\sin$)
       with subnormalization $\alpha = N\gamma$. Since $|\sin(x)-x|\leq|x|^3/6$, the default
       scale $\gamma = \sqrt{\|\hat A^{\circ 3}\|_F / (0.06\,\|\hat A\|_F)}$ (where
@@ -105,12 +105,12 @@ def build_from_lsfable(
     - **Classical cost:** $O(\mathrm{nnz}(A)\log\mathrm{nnz}(A))$ time and $O(\mathrm{nnz}(A))$
       memory when ``A`` is sparse and ``scale`` is provided; otherwise $\hat A$ is computed via
       FWHT to choose or verify ``scale``.
-    - **Resources:** $n+1$ ancillas; at most $\mathrm{nnz}(A) + 1$ $R_y$ rotations.
+    - **Resources:** $n+1$ ancilla qubits; at most $\mathrm{nnz}(A) + 1$ $R_y$ rotations.
 
     Examples
     --------
     **One rotation per nonzero entry.** Block-encode a sparse $8\times 8$ matrix with 5 nonzero
-    entries. The circuit has 6 rotations, and the scale is chosen automatically.
+    entries. The encoding uses 6 rotations, and the scale is chosen automatically.
 
     >>> import numpy as np
     >>> from qrisp import QuantumFloat
@@ -142,7 +142,7 @@ def build_from_lsfable(
 
     **Large sparse matrices.** For a SciPy sparse matrix and an explicit ``scale``, $\hat A$ is
     never computed: the classical preprocessing takes $O(\mathrm{nnz}\log\mathrm{nnz})$ time and
-    the circuit has $\mathrm{nnz}(A)+1$ rotations. In this mode, the approximation error is not
+    the encoding uses $\mathrm{nnz}(A)+1$ rotations. In this mode, the approximation error is not
     checked.
 
     >>> from scipy.sparse import random as sparse_random
