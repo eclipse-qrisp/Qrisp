@@ -16,22 +16,39 @@
 
 """Defines the QuantumVariable class, the quantum analogue of a classical variable."""
 
-import copy
-from typing import TYPE_CHECKING
+from __future__ import annotations
 
+import copy
+from collections import Counter
+from typing import TYPE_CHECKING, Any, ClassVar
+
+import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
 from jax import tree_util
 
+from qrisp.circuit import Qubit
+from qrisp.circuit.pass_management.passes.combine_single_qubit_gates import combine_single_qubit_gates
 from qrisp.core.compilation import qompiler
+from qrisp.misc import app_phase_function, bin_rep, check_if_fresh, custom_qv, get_measurement_from_qc, int_encoder
+from qrisp.misc.utility import redirect_qfunction
+from qrisp.permeability import uncompute
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Hashable, Sequence
+
+    from qrisp.circuit import QuantumCircuit
+    from qrisp.core.quantum_session import QuantumSession
+    from qrisp.interface import BackendLike
     from qrisp.interface.measurement_result import DecodedMeasurementResult
+    from qrisp.jasp import DynamicQubitArray, TracingQuantumSession
 
 
 class QuantumVariable:
-    """The QuantumVariable is the quantum equivalent of a regular variable in classical
-    programming languages. All :ref:`quantum types <QuantumTypes>` inherit from this
+    """
+    The quantum analogue of a regular variable in classical programming languages.
+
+    All :ref:`quantum types <QuantumTypes>` inherit from this
     class. The QuantumVariable allows many automizations and quality of life
     improvements such as hidden qubit management, de/encoding to human readable labels
     or typing.
@@ -209,12 +226,24 @@ class QuantumVariable:
 
     """
 
-    live_qvs = []
-    creation_counter = np.zeros(1)
-    name_tracker = {}
+    name: str
+    # Whether `name` is fixed and can't be renamed, mainly for static
+    # QuantumSessions.
+    # See `generate_name` `resolve_naming_collisions` in session_merging_tools.py.
+    is_fixed_name: bool
+    reg: Any  # pyright: ignore[reportExplicitAny, reportUninitializedInstanceVariable]
+    creation_time: int  # pyright: ignore[reportUninitializedInstanceVariable]
+    creation_counter: ClassVar[int] = 0
+    name_tracker: ClassVar[Counter[str]] = Counter()
+    qs: QuantumSession | TracingQuantumSession
+    static_attributes: list[str]
+    traced_attributes: list[str]
 
-    def __init__(self, size, qs=None, name=None):
-        r"""Constructs a QuantumVariable - possibly with a given name or in a given
+    def __init__(self, size: int, qs: QuantumSession | None = None, name: str | None = None):
+        r"""
+        Constructs a QuantumVariable.
+
+        Constructs a QuantumVariable, possibly with a given name or in a given
         QuantumSession.
 
         Parameters
@@ -230,109 +259,12 @@ class QuantumVariable:
             Qrisp will try to infer the name of the Python variable - otherwise a
             generic name is given.
 
+        Raises
+        ------
+        QuantumVariableNamingError
+            Name of qv is already used in this QuantumSession.
+
         """
-        # Store quantum session
-        from qrisp.core import QuantumSession, QuantumVariableNamingError
-        from qrisp.jasp import TracingQuantumSession, check_for_tracing_mode
-
-        if check_for_tracing_mode():
-            self.qs = TracingQuantumSession.get_instance()
-            if self.qs is None:
-                raise Exception("Tried to trace Qrisp code using make_jaxpr (use make_jaspr instead)")
-
-            self.qubit_cache = {}
-        elif qs is not None:
-            self.qs = qs
-        else:
-            self.qs = QuantumSession()
-
-        # self.size = size
-
-        self.user_given_name = False
-        self.reg = None
-
-        # If name is given, register variable in session manager
-        if name is not None:
-            self.user_given_name = True
-
-            if name[-1] == "*":
-                name = name[:-1]
-                self.user_given_name = False
-
-                try:
-                    self.name = name
-                    self.qs.register_qv(self, size)
-
-                except QuantumVariableNamingError:
-                    i = int(self.creation_counter[0])
-                    while True:
-                        try:
-                            self.name = name + "_" + str(i)
-                            self.qs.register_qv(self, size)
-                        except QuantumVariableNamingError:
-                            i += 1
-                            continue
-                        break
-
-            else:
-                self.name = name
-                self.qs.register_qv(self, size)
-
-        # Otherwise try to infer from code inspection
-        else:
-            from qrisp.misc import find_calling_line
-
-            if type(self) is QuantumVariable:
-                line = find_calling_line(1)
-            else:
-                line = find_calling_line(2)
-            split_line = line.split("=")
-            name_found = False
-
-            if len(split_line) >= 2:
-                python_var_name = split_line[0]
-
-                if split_line[1].replace(" ", "")[:7] == "Quantum":
-                    python_var_name = python_var_name.split(" ")[0]
-                    python_var_name = python_var_name.split(" ")[-1]
-
-                    # name = self.get_unique_name(python_var_name)
-                    name = python_var_name
-
-                    name_found = False
-                    i = 0
-                    while True:
-                        try:
-                            self.name = name
-                            self.qs.register_qv(self, size)
-                            name_found = True
-                            break
-                        except QuantumVariableNamingError:
-                            name = python_var_name + "_" + str(i)
-                            i += 1
-
-            # If this didn't work, generate a generic, unique name
-            if not name_found:
-                while True:
-                    try:
-                        self.name = self.get_unique_name()
-                        self.qs.register_qv(self, size)
-                        break
-                    except QuantumVariableNamingError:
-                        pass
-
-        # This attribute tracks the created QuantumVariables for the
-        # auto_uncompute decorator
-        # We use weak references as some qrisp modules rely on reference counting
-
-        try:
-            from qrisp.jasp.tracing_logic import flatten_qv, unflatten_qv
-
-            # Register as a PyTree with JAX
-            tree_util.register_pytree_node(type(self), flatten_qv, unflatten_qv)
-        except ValueError:
-            pass
-
         # The following lists are used to indicate to the
         # (un)flattening mechanism of Jax which attributes
         # of the QuantumVariable should be considered static
@@ -342,19 +274,41 @@ class QuantumVariable:
         # static.
         # For reference check:
         # https://docs.jax.dev/en/latest/custom_pytrees.html
-
-        # Specify the traced attributes (None for base type QuantumVariable)
+        # Specify the traced attributes (empty for base type QuantumVariable)
         self.traced_attributes = []
-        # Specify the static attributes (None for base type QuantumVariable)
+        # Specify the static attributes (empty for base type QuantumVariable)
         self.static_attributes = []
 
+        # Imported locally to avoid a circular import: qrisp.core.quantum_session
+        # imports QuantumVariable from this module at load time.
+        from qrisp.core.quantum_session import QuantumSession
+
+        # Imported locally to avoid a circular import: qrisp.jasp
+        # imports QuantumVariable from this module at load time.
+        from qrisp.jasp import TracingQuantumSession, check_for_tracing_mode
+
+        # Store quantum session
+        self.qs = TracingQuantumSession.get_instance() if check_for_tracing_mode() else qs or QuantumSession()
+
+        declaration_stack_level = 1 if type(self) is QuantumVariable else 2
+        (self.name, self.is_fixed_name) = self.qs.generate_name(name, self, declaration_stack_level)
+        self.qs.register_qv(self, size)
+
+        # Imported locally to avoid a circular import: qrisp.jasp.tracing_logic
+        # imports QuantumVariable from this module at load time.
+        from qrisp.jasp.tracing_logic import flatten_qv, unflatten_qv
+
+        try:
+            # Register as a PyTree with JAX
+            tree_util.register_pytree_node(type(self), flatten_qv, unflatten_qv)
+        except ValueError:
+            pass
+
     def __or__(self, other):
+        # Imported locally: the qrisp package imports this module before defining these names.
         from qrisp import cx, mcx, x
 
-        if len(self) > len(other):
-            or_res = self.duplicate()
-        else:
-            or_res = other.duplicate()
+        or_res = self.duplicate() if len(self) > len(other) else other.duplicate()
 
         for i in range(min(len(self), len(other))):
             mcx([self[i], other[i]], or_res[i], ctrl_state=0)
@@ -368,26 +322,24 @@ class QuantumVariable:
 
         return or_res
 
-    def __and__(self, other):
+    def __and__(self, other: QuantumVariable):
+        """Return a new QuantumVariable holding the qubit-wise AND of ``self`` and ``other``."""
+        # Imported locally: the qrisp package imports this module before defining these names.
         from qrisp import mcx
 
-        if len(self) > len(other):
-            and_res = self.duplicate()
-        else:
-            and_res = other.duplicate()
+        and_res = self.duplicate() if len(self) > len(other) else other.duplicate()
 
         for i in range(min(len(self), len(other))):
             mcx([self[i], other[i]], and_res[i])
 
         return and_res
 
-    def __xor__(self, other):
+    def __xor__(self, other: QuantumVariable):
+        """Return a new QuantumVariable holding the qubit-wise XOR of ``self`` and ``other``."""
+        # Imported locally: the qrisp package imports this module before defining these names.
         from qrisp import cx
 
-        if len(self) > len(other):
-            and_res = self.duplicate()
-        else:
-            and_res = other.duplicate()
+        and_res = self.duplicate() if len(self) > len(other) else other.duplicate()
 
         for i in range(min(len(self), len(other))):
             cx(self[i], and_res[i])
@@ -395,11 +347,15 @@ class QuantumVariable:
 
         return and_res
 
-    def __lshift__(self, other):
+    def __lshift__(self, other: Callable[..., QuantumVariable]):
+        """Return a variadic function that calls ``other`` and stores its result in ``self``.
+
+        This implements the quantum function injection pattern: ``(self << other)(*args)``
+        runs the out-of-place quantum function ``other`` in place on ``self``. See
+        https://www.qrisp.eu/reference/Core/Function%20Injection.html.
+        """
         if not callable(other):
             raise Exception("Tried to inject QuantumVariable into non-callable")
-
-        from qrisp.misc.utility import redirect_qfunction
 
         def return_function(*args, **kwargs):
             return redirect_qfunction(other)(*args, target=self, **kwargs)
@@ -461,24 +417,13 @@ class QuantumVariable:
         Exception: Tried to perform operation x on unallocated qubit qv_1.0.
 
         """
+        # Imported locally: qrisp.jasp imports QuantumVariable from this module.
         from qrisp.jasp import TracingQuantumSession
 
         if not isinstance(self.qs, TracingQuantumSession) and self.is_deleted():
             return
 
         self.qs.delete_qv(self, verify)
-
-        i = 0
-        while i < len(QuantumVariable.live_qvs):
-            if QuantumVariable.live_qvs[i]() is None:
-                QuantumVariable.live_qvs.pop(i)
-                continue
-
-            if QuantumVariable.live_qvs[i]().name == self.name:
-                QuantumVariable.live_qvs.pop(i)
-                break
-
-            i += 1
 
         if recompute:
             for qb in self.reg:
@@ -490,8 +435,17 @@ class QuantumVariable:
                 return True
         return False
 
-    def duplicate(self, name=None, qs=None, init=False, qubits=None):
-        r"""Duplicates the QuantumVariable in the sense that a new QuantumVariable is
+    def duplicate(
+        self,
+        name: str | None = None,
+        qs: QuantumSession | None = None,
+        init=False,
+        qubits: list[Qubit] | DynamicQubitArray | None = None,
+    ):
+        r"""
+        Duplicate a QuantumVariable.
+
+        Duplicates the QuantumVariable in the sense that a new QuantumVariable is
         created with same type and parameters but initialized in the $\ket{0}$ state.
 
         Parameters
@@ -502,9 +456,26 @@ class QuantumVariable:
         qs : QuantumSession, optional
             A QuantumSession, where the result should be registered. If not given, a new
             QuantumSession will be generated.
+            Passing a TracingQuantumSession is ignored gracefully, at run-time.
         init : bool, optional
             If set to True, the :meth:`init_from <qrisp.QuantumVariable.init_from>`
             method of the result will be called on self. The default is False.
+        qubits : list[Qubit] | DynamicQubitArray, optional
+            Qubits to initialize the duplicated quantum variable from.
+            If not provided ``self.size`` is used for qubits extraction.
+            The object is used as the duplicate's register as is (not copied), so passing
+            another QuantumVariable's ``reg`` makes both share it: deleting, extending
+            or reducing the duplicate also affects that QuantumVariable.
+
+        Raises
+        ------
+        Exception
+            If merging the duplicate's quantum session with ``qs`` fails.
+        TracingModeError
+            If ``init`` is True while tracing, since initializing from another
+            QuantumVariable is not supported in a ``TracingQuantumSession``.
+        Exception
+            If ``init`` is True and the provided ``qubits`` are not fresh.
 
         Returns
         -------
@@ -524,13 +495,14 @@ class QuantumVariable:
         4
 
         """
-        from qrisp.core import QuantumSession, QuantumVariableNamingError
-        from qrisp.jasp import TracingQuantumSession, check_for_tracing_mode
+        # Imported locally: qrisp.core.quantum_session and qrisp.jasp import QuantumVariable from this module.
+        from qrisp.core.quantum_session import QuantumSession
+        from qrisp.jasp import TracingModeError, TracingQuantumSession, check_for_tracing_mode
 
-        if check_for_tracing_mode():
-            new_qs = TracingQuantumSession.get_instance()
-        else:
-            new_qs = QuantumSession()
+        if init and check_for_tracing_mode():
+            raise TracingModeError("Tried to initialize a QuantumVariable from another in tracing mode")
+
+        new_qs = TracingQuantumSession.get_instance() if check_for_tracing_mode() else QuantumSession()
 
         duplicate = copy.copy(self)
 
@@ -540,39 +512,23 @@ class QuantumVariable:
         else:
             size = self.size
 
-        # Register duplicate variable in session
+        # Set name of duplicate variable.
+        # The name passed is never None, so no code introspection happens and
+        # the declaration stack level is irrelevant.
+        (duplicate.name, duplicate.is_fixed_name) = new_qs.generate_name(
+            name if name is not None else self.name,
+            duplicate,
+            declaration_stack_level=0,
+            is_duplicated_name=name is None,
+        )
 
-        if name is not None:
-            if name[-1] == "*":
-                self.user_given_name = False
-                name = name[:-1]
-            else:
-                duplicate.user_given_name = True
+        # Register duplicate variable in session.
+        new_qs.register_qv(duplicate, size)
 
-            duplicate.name = name
-            new_qs.register_qv(duplicate, size)
-
-        else:
-            duplicate.user_given_name = False
-
-            try:
-                duplicate.name = self.name + "_dupl"
-                new_qs.register_qv(duplicate, size)
-            except QuantumVariableNamingError:
-                i = 0
-                while True:
-                    try:
-                        duplicate.name = self.name + "_dupl" + str(i)
-                        new_qs.register_qv(duplicate, size)
-                        break
-                    except QuantumVariableNamingError:
-                        pass
-                    i += 1
-
+        # Imported locally: the qrisp package imports this module before defining these names.
         from qrisp import merge
 
         duplicate.qs = new_qs
-
         if qs is not None and isinstance(qs, QuantumSession):
             merge(qs, new_qs)
 
@@ -581,7 +537,7 @@ class QuantumVariable:
 
         return duplicate
 
-    def decoder(self, i):
+    def decoder(self, i: int):
         """The decoder method specifies how a QuantumVariable turns the outcomes of
         measurements into human-readable values. It recieves an integer ``i`` and
         returns a human-readable value.
@@ -613,14 +569,12 @@ class QuantumVariable:
         001, this outcome corresponds to the value 0.5.
 
         """
-        from qrisp.misc import bin_rep
-
         return bin_rep(i, self.size)[::-1]
 
     def jdecoder(self, i):
         return i
 
-    def encoder(self, value):
+    def encoder(self, value: Hashable):
         """The encoder reverses the decoder, it turns human-readable values into integers.
 
         If not overloaded, the encoder will perform a linear search on decoder inputs to
@@ -628,8 +582,8 @@ class QuantumVariable:
 
         Parameters
         ----------
-        label :
-            A human-readable value.
+        value : Hashable
+            A human-readable label.
 
         Raises
         ------
@@ -660,9 +614,8 @@ class QuantumVariable:
 
         raise Exception("Value " + str(value) + " not supported by encoder.")
 
-    def encode(self, value, permit_dirtyness=False):
-        """The encode method allows to quickly bring a QuantumVariable in a desired
-        computational basis state.
+    def encode(self, value: Hashable, permit_dirtyness=False):
+        """The encode method allows to quickly bring a QuantumVariable in a desired computational basis state.
 
         A shorthand for this method is given by the ``[:]`` operator.
 
@@ -671,7 +624,7 @@ class QuantumVariable:
 
         Parameters
         ----------
-        value :
+        value : Hashable
             A value supported by the encoder.
         permit_dirtyness : bool, optional
             Surpresses the error message when calling encode on dirty qubits.
@@ -696,17 +649,19 @@ class QuantumVariable:
         {2.5: 1.0}
 
         """
+        # Imported locally: qrisp.jasp imports QuantumVariable from this module.
         from qrisp.jasp import TracingQuantumSession
-        from qrisp.misc import check_if_fresh, int_encoder
 
-        if not isinstance(self.qs, TracingQuantumSession):
-            if not permit_dirtyness:
-                if not check_if_fresh(self.reg, self.qs):
-                    raise Exception("Tried to initialize qubits which are not fresh anymore.")
+        if (
+            not isinstance(self.qs, TracingQuantumSession)
+            and not permit_dirtyness
+            and not check_if_fresh(self.reg, self.qs)
+        ):
+            raise Exception("Tried to initialize qubits which are not fresh anymore.")
 
         int_encoder(self, self.encoder(value))
 
-    def init_state(self, params, method="auto"):
+    def init_state(self, params: dict[Any, complex] | np.typing.ArrayLike, method="auto"):
         r"""Initialize an arbitrary quantum state on this quantum variable.
 
         This method supports two input formats:
@@ -811,8 +766,6 @@ class QuantumVariable:
 
         """
         # Imports here to avoid circular dependencies
-        import jax.numpy as jnp
-
         from qrisp.alg_primitives.state_preparation import (
             prepare,
         )
@@ -831,7 +784,7 @@ class QuantumVariable:
     def append(self, operation):
         self.qs.append(operation, self)
 
-    def extend(self, amount, position=-1):
+    def extend(self, amount: int, position=-1):
         """This method is used to add more qubits to the QuantumVariable. Using the
         position keyword it is possible to specify the position where the qubits should
         be added. By default, the qubits are added at the end.
@@ -869,6 +822,7 @@ class QuantumVariable:
 
         """
         insertion_qubits = self.qs.request_qubits(amount)
+        # Imported locally: qrisp.jasp imports QuantumVariable from this module.
         from qrisp.jasp import check_for_tracing_mode
 
         if check_for_tracing_mode():
@@ -884,19 +838,18 @@ class QuantumVariable:
                 position = self.size
 
             for i in range(amount):
-                insertion_qubits[i].identifier = (
-                    self.name + "_ext_" + str(self.qs.qubit_index_counter[0]) + "." + str(self.size)
+                insertion_qubits[i].identifier = (  # pyright: ignore
+                    self.name + "_ext_" + str(self.qs.qubit_index_counter[0]) + "." + str(self.size)  # pyright: ignore
                 )
                 self.reg.insert(position + i, insertion_qubits[i])
 
-    def reduce(self, qubits, verify=False):
-        r"""Reduces the qubit count of the QuantumVariable by removing a specified set of
-        qubits.
+    def reduce(self, qubits: Qubit | list[Qubit], verify=False):
+        r"""Reduces the qubit count of the QuantumVariable by removing a specified set of qubits.
 
         Parameters
         ----------
-        qubits : list
-            The qubits to remove from the QuantumVariable.
+        qubits : qubit | list[Qubit]
+            The qubit(s) to remove from the QuantumVariable.
 
         verify : bool
             Boolean value which indicates wether Qrisp should verify that the reduced
@@ -904,6 +857,9 @@ class QuantumVariable:
 
         Raises
         ------
+        TracingModeError
+            Tried to reduce a QuantumVariable in tracing mode.
+
         Exception
             Qubits not present in QuantumVariable.
 
@@ -923,10 +879,14 @@ class QuantumVariable:
         [Qubit(qv.2), Qubit(qv.3), Qubit(qv.4)]
 
         """
-        try:
-            len(qubits)
-        except TypeError:
+        if isinstance(qubits, Qubit):
             qubits = [qubits]
+
+        # Imported locally: qrisp.jasp imports QuantumVariable from this module.
+        from qrisp.jasp import TracingModeError, TracingQuantumSession
+
+        if isinstance(self.qs, TracingQuantumSession):
+            raise TracingModeError("Tried to reduce a QuantumVariable in tracing mode")
 
         if not set(qubits).issubset(self.reg):
             raise Exception("Tried to reduce QuantumVariable by invalid qubits")
@@ -935,8 +895,8 @@ class QuantumVariable:
         for i in range(len(qubits)):
             for j in range(self.size):
                 if self.reg[j] == qubits[i]:
-                    self.reg[j].identifier = "reduced_" + str(self.qs.qubit_index_counter[0])
-                    self.qs.qubit_index_counter += 1
+                    self.reg[j].identifier = "reduced_" + str(self.qs.qubit_index_counter[0])  # pyright: ignore
+                    self.qs.qubit_index_counter += 1  # pyright: ignore
                     self.reg.pop(j)
                     break
 
@@ -946,16 +906,19 @@ class QuantumVariable:
     def get_measurement(
         self,
         plot=False,
-        backend=None,
-        shots=None,
+        backend: BackendLike | None = None,
+        shots: int | None = None,
         compile=True,
         compilation_kwargs={},
         subs_dic={},
-        circuit_preprocessor=None,
-        filename=None,
-        precompiled_qc=None,
+        circuit_preprocessor: Callable[[QuantumCircuit], QuantumCircuit] | None = None,
+        filename: str | None = None,
+        precompiled_qc: QuantumCircuit | None = None,
     ) -> "DecodedMeasurementResult":
-        r"""Method for quick access to the measurement results of the state of the variable.
+        r"""
+        Get the measurement results of the state of the variable.
+
+        Method for quick access to the measurement results of the state of the variable.
         Returns a :class:`~qrisp.interface.DecodedMeasurementResult`, which behaves like
         a dictionary of the type ``{value: p}`` where ``p`` is the measurement probability.
 
@@ -984,12 +947,22 @@ class QuantumVariable:
             after compilation and parameter substitution. The default is None.
         filename : string, optional
             The location of where to save a generated plot. The default is None.
+        precompiled_qc : QuantumCircuit, optional
+            A circuit that has already been compiled from the containing
+            QuantumSession. If given, it is used (as a copy) instead of compiling
+            the session, and ``compile`` and ``compilation_kwargs`` are ignored.
+            Parameter binding and ``circuit_preprocessor`` are still applied. The
+            circuit must contain the qubits of this QuantumVariable. The default
+            is None.
 
         Raises
         ------
         Exception
             If the containing QuantumSession is in a quantum environment, it is not
             possible to execute measurements.
+        TracingModeError
+            If the QuantumVariable is registered in a ``TracingQuantumSession`` (i.e. while tracing),
+            measurements are not supported.
 
         Returns
         -------
@@ -1007,18 +980,16 @@ class QuantumVariable:
         >>> qf = QuantumFloat(3,-1)
         >>> qf[:] = 1
         >>> h(qf[2])
-        >>> mes_results = qf.get_measurement(transpilation_kwargs = {"basis_gates" : ["cx", "u"]})  # noqa:501
+        >>> mes_results = qf.get_measurement(circuit_preprocessor=lambda qc: qc.transpile(basis_gates=["cx", "u"]))
         >>> print(mes_results)
         {1.0: 0.5, 3.0: 0.5}
 
         """
-        if backend is None:
-            if self.qs.backend is None:
-                from qrisp.default_backend import def_backend
+        # Imported locally: qrisp.jasp imports QuantumVariable from this module.
+        from qrisp.jasp import TracingModeError, TracingQuantumSession
 
-                backend = def_backend
-            else:
-                backend = self.qs.backend
+        if isinstance(self.qs, TracingQuantumSession):
+            raise TracingModeError("Tried to get measurement of a QuantumVariable in tracing mode")
 
         if len(self.qs.env_stack) != 0:
             raise Exception("Tried to get measurement within open environment")
@@ -1026,41 +997,42 @@ class QuantumVariable:
         if self.is_deleted():
             raise Exception("Tried to get measurement from deleted QuantumVariable")
 
-        if self.size == 0:
-            return {"": 1.0}
-
-        if precompiled_qc is None:
-            if compile:
-                qc = qompiler(self.qs, intended_measurements=self.reg, **compilation_kwargs)
-            else:
-                qc = self.qs.copy()
+        if backend is not None:
+            concrete_backend = backend
+        elif self.qs.backend is not None:
+            concrete_backend = self.qs.backend
         else:
-            qc = precompiled_qc.copy()
+            # Imported locally: qrisp.default_backend imports from qrisp.core, which is still loading this module.
+            from qrisp.default_backend import def_backend
+
+            concrete_backend = def_backend
+
+        if self.size == 0:
+            # TODO: Create a const DecodedMeasurmentResult that describes this construct.
+            return {"": 1.0}  # pyright: ignore[reportReturnType]
+
+        qc = (
+            precompiled_qc.copy()
+            if precompiled_qc is not None
+            else (
+                qompiler(self.qs, intended_measurements=self.reg, **compilation_kwargs) if compile else self.qs.copy()
+            )
+        )
 
         # Bind parameters
         if subs_dic:
             qc = qc.bind_parameters(subs_dic)
-            from qrisp.circuit.pass_management.passes.combine_single_qubit_gates import combine_single_qubit_gates
-
             qc = combine_single_qubit_gates(qc)
-
-        # Copy circuit in over to prevent modification
-        # from qrisp.quantum_network import QuantumNetworkClient
-
-        # if isinstance(backend, QuantumNetworkClient):
-        #     self.qs.data = []
-        #     shots = 1
 
         # Execute user specified circuit_preprocessor
         if circuit_preprocessor is not None:
             qc = circuit_preprocessor(qc)
 
-        # qc = qc.transpile()
-
+        # Imported locally: qrisp.interface.measurement_result imports from qrisp.core,
+        # which is still loading this module.
         from qrisp.interface.measurement_result import DecodedMeasurementResult
-        from qrisp.misc import get_measurement_from_qc
 
-        counts = get_measurement_from_qc(qc, self.reg, backend, shots)
+        counts = get_measurement_from_qc(qc, self.reg, concrete_backend, shots)
         result = DecodedMeasurementResult(counts, self.decoder)
 
         if plot:
@@ -1073,7 +1045,6 @@ class QuantumVariable:
                     raise Exception("Outcome value " + str(self.decoder(i)) + " is not hashable")
                 outcome_labels.append(temp)
             plot_histogram(outcome_labels, dict(result), filename)
-            plt.show()
 
         return result
 
@@ -1101,29 +1072,16 @@ class QuantumVariable:
     def __getitem__(self, key):
         return self.reg[key]
 
+    def __repr__(self):
+        """Return a short representation showing the type and name of this QuantumVariable."""
+        return "<" + str(type(self)).split(".")[-1][:-2] + " '" + self.name + "'>"
+
     def __str__(self):
+        """Return the measurement results, or the repr when in tracing mode."""
+        # Imported locally: qrisp.jasp imports QuantumVariable from this module.
         from qrisp.jasp import check_for_tracing_mode
 
-        if check_for_tracing_mode():
-            return self.__repr__()
-        else:
-            return str(self.get_measurement())
-
-    def __repr__(self):
-        return "<" + str(type(self)).split(".")[-1][:-2] + " '" + self.name + "'>"
-        return str(type(self)).split(".")[-1][:-2] + "(name = " + self.name + ")"
-        return str(self)
-
-    def __del__(self):
-        i = 0
-        while i < len(self.live_qvs):
-            if self.live_qvs[i]() is None or id(self) == id(self.live_qvs[i]()):
-                self.live_qvs.pop(i)
-                continue
-            i += 1
-
-    def __len__(self):
-        return self.size
+        return repr(self) if check_for_tracing_mode() else str(self.get_measurement())
 
     @property
     def size(self):
@@ -1132,14 +1090,106 @@ class QuantumVariable:
         else:
             return self.reg.size
 
+    def __len__(self):
+        """Return the number of qubits of this QuantumVariable."""
+        return self.size
+
     # Overload equality operator to use python syntax for if environments?
     # Not sure if the possible user confusion is worth it
-    def __eq__(self, other):
+    def __eq__(self, other: QuantumVariable | Hashable):  # pyright: ignore[reportIncompatibleMethodOverride]
+        r"""
+        Compare self with another QuantumVariable or a classical label against equality (==), returning a QuantumBool.
+
+        Parameters
+        ----------
+        other : QuantumVariable or Hashable
+            A QuantumVariable of the same size, or a classical label of this
+            QuantumVariable's type, to compare self with.
+
+        Returns
+        -------
+        QuantumBool
+            The result of the comparison.
+
+        Raises
+        ------
+        Exception
+            Tried to evaluate the comparison for QuantumVariables of differing size.
+        Exception
+            The classical comparand is not a valid label of this QuantumVariable.
+
+        Examples
+        --------
+        Comparing to another QuantumVariable:
+
+        >>> from qrisp import QuantumChar
+        >>> qch_a = QuantumChar()
+        >>> qch_b = QuantumChar()
+        >>> qch_a[:] = "b"
+        >>> qch_b[:] = "c"
+        >>> print(qch_a == qch_b)
+        {False: 1.0}
+
+        Comparing a QuantumVariable in the $\ket{+}$ state to a classical label. Both
+        outcomes have equal weight, so the result is True and False in equal parts:
+
+        >>> from qrisp import QuantumVariable, h
+        >>> qv = QuantumVariable(1)
+        >>> h(qv[0])
+        >>> print(qv == "0")
+        {False: 0.5, True: 0.5}
+
+        """
+        # Imported locally: qrisp.environments imports QuantumVariable from this module.
         from qrisp.environments import q_eq
 
         return q_eq(self, other)
 
-    def __ne__(self, other):
+    def __ne__(self, other: QuantumVariable | Hashable):  # pyright: ignore[reportIncompatibleMethodOverride]
+        r"""
+        Compare self with another QuantumVariable or a classical label against inequality (!=), returning a QuantumBool.
+
+        Parameters
+        ----------
+        other : QuantumVariable or Hashable
+            A QuantumVariable of the same size, or a classical label of this
+            QuantumVariable's type, to compare self with.
+
+        Returns
+        -------
+        QuantumBool
+            The result of the comparison.
+
+        Raises
+        ------
+        Exception
+            Tried to evaluate the comparison for QuantumVariables of differing size.
+        Exception
+            The classical comparand is not a valid label of this QuantumVariable.
+
+        Examples
+        --------
+        Comparing to another QuantumVariable:
+
+        >>> from qrisp import QuantumChar
+        >>> qch_a = QuantumChar()
+        >>> qch_b = QuantumChar()
+        >>> qch_a[:] = "b"
+        >>> qch_b[:] = "c"
+        >>> print(qch_a != qch_b)
+        {True: 1.0}
+
+        Comparing a QuantumVariable in the $\ket{+}$ state to a classical label. Both
+        outcomes have equal weight, so the result is True and False in equal parts:
+
+        >>> from qrisp import QuantumVariable, h
+        >>> qv = QuantumVariable(1)
+        >>> h(qv[0])
+        >>> print(qv != "0")
+        {False: 0.5, True: 0.5}
+
+        """
+        # Imported locally: qrisp.environments imports QuantumVariable from this module.
         from qrisp.environments import q_eq
 
         return q_eq(self, other, invert=True)
@@ -1151,9 +1201,6 @@ class QuantumVariable:
         if key != slice(None, None, None):
             raise Exception("Tried to encode value into QuantumVariable using non-trivial slicing.")
 
-        if isinstance(type(value), type(None)):
-            return
-
         if isinstance(value, dict):
             self.init_state(value)
             return
@@ -1164,7 +1211,7 @@ class QuantumVariable:
 
         self.encode(value)
 
-    def app_phase_function(self, phi):
+    def app_phase_function(self, phi: Callable[[Any], float]):
         r"""Applies a previously specified phase function to each computational basis state
         of the QuantumVariable using Gray-Synthesis.
 
@@ -1225,13 +1272,13 @@ class QuantumVariable:
 
 
         """
-        from qrisp.misc import app_phase_function
-
         app_phase_function([self], phi)
 
     def uncompute(self, do_it=True, recompute=False):
-        """Method for automatic uncomputation. Uses a generalized form of
-        `this algorithm <https://dl.acm.org/doi/10.1145/3453483.3454040>`_.
+        """Method for automatic uncomputation.
+
+        Uses a generalized form of
+        `this algorithm <https://dl.acm.org/doi/10.1145/3453483.3454040>`_ to perform uncomputation automatically.
 
         For more information check the
         :ref:`uncomputation documentation<uncomputation>`.
@@ -1247,6 +1294,12 @@ class QuantumVariable:
             recomputed, if it is required for the uncomputation of another
             QuantumVariable. For more information check
             :ref:`recomputation <recomputation>`. The default is False.
+
+        Raises
+        ------
+        TracingModeError
+            If the QuantumVariable is registered in a ``TracingQuantumSession`` (i.e. while tracing),
+            uncomputation is not supported.
 
         Examples
         --------
@@ -1305,64 +1358,62 @@ class QuantumVariable:
             ---------------------
             QuantumVariable a
 
-
         """
+        # Imported locally: qrisp.jasp imports QuantumVariable from this module.
+        from qrisp.jasp import TracingModeError, TracingQuantumSession
+
+        if isinstance(self.qs, TracingQuantumSession):
+            raise TracingModeError("Tried to uncompute a QuantumVariable in tracing mode")
+
         if self.is_deleted():
             raise Exception("Tried to uncompute deleted QuantumVariable")
 
         if do_it:
-            from qrisp.permeability import uncompute
-
             uncompute(self.qs, self.qs.uncomp_stack + [self], recompute)
             self.qs.uncomp_stack = []
         else:
             self.qs.uncomp_stack.append(self)
 
-    def get_unique_name(self, name=None):
+    def get_unique_name(self, name: str | None = None):
+        """Return ``name`` (or a type-based default) with a fresh numerical suffix.
+
+        The suffix comes from the class-wide ``name_tracker``, which only counts up, so
+        no two calls return the same name. Collisions with names that were chosen
+        explicitly or inferred from the code are handled by the QuantumSession:
+        ``generate_name`` retries until the name is free within the session, and
+        ``resolve_naming_collisions`` renames variables when sessions are merged.
+        """
         if name is None:
+            # Imported locally: the qrisp package imports this module before defining these names.
             from qrisp import QuantumBool, QuantumChar, QuantumFloat
 
-            if isinstance(self, QuantumBool):
-                name = "qbl"
-            elif isinstance(self, QuantumFloat):
-                name = "qf"
-            elif isinstance(self, QuantumChar):
-                name = "qch"
-            else:
-                name = "qv"
+            match self:
+                case QuantumBool():
+                    name = "qbl"
+                case QuantumFloat():
+                    name = "qf"
+                case QuantumChar():
+                    name = "qch"
+                case _:
+                    name = "qv"
 
-        while True:
-            try:
-                naming_number = self.name_tracker[name]
-                self.name_tracker[name] += 1
-                name = name + "_" + str(naming_number)
-            except KeyError:
-                self.name_tracker[name] = 1
-                name = name + "_0"
-
-            i = 0
-            while i < len(QuantumVariable.live_qvs):
-                qv = QuantumVariable.live_qvs[i]()
-                if qv is None:
-                    QuantumVariable.live_qvs.pop(i)
-                    continue
-                if qv.name == name:
-                    break
-                i += 1
-            else:
-                break
-
-        return name
+        suffix = self.name_tracker[name]
+        self.name_tracker[name] += 1
+        return f"{name}_{suffix}"
 
     def __iter__(self):
         if not isinstance(self.reg, list):
-            raise Exception("Tried to perform a static iteration on a dynamic QuantumVariable")
+            # Imported locally: qrisp.jasp imports QuantumVariable from this module.
+            from qrisp.jasp import TracingModeError
+
+            raise TracingModeError("Tried to perform a static iteration on a dynamic QuantumVariable")
         else:
             return self.reg.__iter__()
 
-    def init_from(self, other):
-        r"""Method to initiate a QuantumVariable based on the state of another. This method
-        does NOT copy the state. Much rather it performs the operation
+    def init_from(self, other: QuantumVariable):
+        r"""Initializes a QuantumVariable based on the state of another.
+
+        It does NOT copy the state. Much rather it performs the operation
 
 
         .. math::
@@ -1392,6 +1443,9 @@ class QuantumVariable:
         ------
         Exception
             Tried to initialize qubits which are not fresh anymore.
+        TracingModeError
+            If the QuantumVariable is registered in a ``TracingQuantumSession`` (i.e. while tracing),
+            initializing from another QuantumVariable is not supported.
 
         Examples
         --------
@@ -1426,7 +1480,11 @@ class QuantumVariable:
         if not type(self) == type(other):
             raise Exception("Tried to initialize " + str(type(self)) + " from " + str(type(other)))
 
-        from qrisp.misc import check_if_fresh
+        # Imported locally: qrisp.jasp imports QuantumVariable from this module.
+        from qrisp.jasp import TracingModeError, TracingQuantumSession
+
+        if isinstance(self.qs, TracingQuantumSession):
+            raise TracingModeError("Tried to initialize a QuantumVariable from another in tracing mode")
 
         if not check_if_fresh(self.reg, self.qs):
             raise Exception("Tried to initialize qubits which are not fresh anymore")
@@ -1434,7 +1492,7 @@ class QuantumVariable:
         self.qs.cx(other.reg, self.reg)
 
     @classmethod
-    def custom(self, label_list, decoder=None, qs=None, name=None):
+    def custom(cls, label_list: list[Any], decoder=None, qs=None, name=None):
         """Creates a QuantumVariable with customized outcome labels.
 
         Note that this is a class method, implying there is no need to create another
@@ -1473,8 +1531,6 @@ class QuantumVariable:
         (1, 2, 3): 0.125, 'undefined_label_6': 0.125, 'undefined_label_7': 0.125}
 
         """
-        from qrisp.misc import custom_qv
-
         return custom_qv(label_list, decoder=decoder, qs=qs, name=name)
 
     def ensure_reg(self):
@@ -1484,18 +1540,20 @@ class QuantumVariable:
         return self.jdecoder(self.reg.measure())
 
     def template(self):
+        # Imported locally: qrisp.jasp imports QuantumVariable from this module.
         from qrisp.jasp.tracing_logic import QuantumVariableTemplate
 
         return QuantumVariableTemplate(self)
 
 
-def plot_histogram(outcome_labels, counts, filename=None):
+def plot_histogram(outcome_labels: Sequence[Any], counts: dict[Any, float], filename=None):
+    """Plot ``counts`` as a bar chart over ``outcome_labels``, saving to ``filename`` if given, otherwise showing it."""
     res_list = []
 
     for k in range(len(outcome_labels)):
-        try:
-            res_list.append(counts[outcome_labels[k]])
-        except KeyError:
+        if (count := counts.get(outcome_labels[k])) is not None:
+            res_list.append(count)
+        else:
             res_list.append(0)
 
     plt.bar(outcome_labels, res_list, width=0.8)

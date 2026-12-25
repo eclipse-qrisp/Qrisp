@@ -26,7 +26,6 @@ from qrisp import (
     QuantumVariable,
     conjugate,
     control,
-    gate_wrap,
     gphase,
     h,
     invert,
@@ -39,7 +38,6 @@ from qrisp.jasp import jlen
 from qrisp.typing import FloatLike
 
 
-@gate_wrap(permeability=[], is_qfree=False)
 def reflection(
     qargs: QuantumVariable | QuantumArray | Sequence[QuantumVariable | QuantumArray],
     state_function: Callable | None = None,
@@ -48,13 +46,16 @@ def reflection(
     phase: FloatLike = np.pi,
     reflection_indices: list[int] | None = None,
 ):
-    r"""Applies a reflection around a state $\ket{\psi}$ of (multiple) QuantumVariables, i.e., applies the operator
+    r"""Applies a reflection around a state of (multiple) QuantumVariables.
+
+    Applies the operator
 
     .. math::
 
-        R = ((1-e^{i\phi})\ket{\psi}\bra{\psi}-\mathbb I) = U((1-e^{i\phi})\ket{0}\bra{0}-I)U^{\dagger},
+        R = ((1 - e^{i\phi})\ket{\psi}\bra{\psi} - \mathbb{I})
+          = U((1 - e^{i\phi})\ket{0}\bra{0} - \mathbb{I})U^{\dagger},
 
-    where $\ket{\psi} = U\ket{0}$.
+    where $\ket{\psi} = U\ket{0}$ is the state prepared by ``state_function`` (or $\ket{0}$ by default).
 
 
     Parameters
@@ -82,82 +83,70 @@ def reflection(
     We prepare a QuantumVariable in state $\ket{1}^{\otimes n}$, and reflect around the GHZ state $\frac{1}{\sqrt{2}}(\ket{0}^{\otimes n} + \ket{1}^{\otimes n})$.
     The resulting state is $\ket{0}^{\otimes n}$.
 
-    ::
-
-        from qrisp import QuantumVariable, QuantumArray, h, x, cx, reflection
-
-
-        def ghz(qv):
-            h(qv[0])
-
-            for i in range(1, qv.size):
-                cx(qv[0], qv[i])
-
-
-        # Prepare |1> state
-        qv = QuantumVariable(5)
-        x(qv)
-        print(qv)
-        # {'11111': 1.0}
-
-        # Reflection around GHZ state
-        reflection(qv, ghz)
-        print(qv)
-        # {'00000': 1.0}
+    >>> from qrisp import QuantumVariable, cx, h, reflection, x
+    >>>
+    >>> def ghz(qv):
+    ...     h(qv[0])
+    ...     for i in range(1, qv.size):
+    ...         cx(qv[0], qv[i])
+    >>>
+    >>> # Prepare |1> state
+    >>> qv = QuantumVariable(5)
+    >>> x(qv)
+    >>> print(qv)
+    {'11111': 1.0}
+    >>>
+    >>> # Reflection around GHZ state
+    >>> reflection(qv, ghz)
+    >>> print(qv)
+    {'00000': 1.0}
 
     The reflection can also be applied to lists of QuantumVariables and QuantumArrays:
 
-    ::
-
-        from qrisp import QuantumVariable, QuantumArray, h, x, cx, reflection, multi_measurement
-
-
-        def ghz(qv, qa):
-            h(qv[0])
-
-            for i in range(1, qv.size):
-                cx(qv[0], qv[i])
-
-            for var in qa:
-                for i in range(var.size):
-                    cx(qv[0], var[i])
-
-
-        # Prepare |1> state
-        qv = QuantumVariable(5)
-        qa = QuantumArray(QuantumVariable(3), shape=(3,))
-        x(qv)
-        x(qa)
-        print(multi_measurement([qv, qa]))
-        # {('11111', OutcomeArray(['111', '111', '111'], dtype=object)): 1.0}
-
-        # Reflection around GHZ state
-        reflection([qv, qa], ghz)
-        print(multi_measurement([qv, qa]))
-        # {('00000', OutcomeArray(['000', '000', '000'], dtype=object)): 1.0}
+    >>> from qrisp import QuantumArray, QuantumVariable, cx, h, multi_measurement, reflection, x
+    >>>
+    >>> def ghz(qv, qa):
+    ...     h(qv[0])
+    ...     for i in range(1, qv.size):
+    ...         cx(qv[0], qv[i])
+    ...     for var in qa:
+    ...         for i in range(var.size):
+    ...             cx(qv[0], var[i])
+    >>>
+    >>> # Prepare |1> state
+    >>> qv = QuantumVariable(5)
+    >>> qa = QuantumArray(QuantumVariable(3), shape=(3,))
+    >>> x(qv)
+    >>> x(qa)
+    >>> print(multi_measurement([qv, qa]))
+    {('11111', OutcomeArray(['111', '111', '111'], dtype=object)): 1.0}
+    >>>
+    >>> # Reflection around GHZ state
+    >>> reflection([qv, qa], ghz)
+    >>> print(multi_measurement([qv, qa]))
+    {('00000', OutcomeArray(['000', '000', '000'], dtype=object)): 1.0}
 
     Additional arguments can be passed to the state function:
 
-    ::
-
-        from qrisp import QuantumVariable, QuantumArray, h, x, cx, ry, reflection
-
-
-        def perturbed_ghz(qv, a, b):
-            h(qv[0])
-            ry(a, qv[1])
-            ry(b, qv[2])
-
-            for i in range(1, qv.size):
-                cx(qv[0], qv[i])
-
-
-        # Prepare |1> state
-        qv = QuantumVariable(5)
-        x(qv)
-        reflection(qv, perturbed_ghz, args=(0.1, 0.1))
-        print(qv)
-        # {'00000': 0.9900599999999998,'01000': 0.0024799999999999996,'00100': 0.0024799999999999996,'11011': 0.0024799999999999996,'10111': 0.0024799999999999996,'11111': 1.9999999999999998e-05}
+    >>> import numpy as np
+    >>> from qrisp import QuantumVariable, cx, h, reflection, ry, x
+    >>>
+    >>> def perturbed_ghz(qv, a, b):
+    ...     h(qv[0])
+    ...     ry(a, qv[1])
+    ...     ry(b, qv[2])
+    ...     for i in range(1, qv.size):
+    ...         cx(qv[0], qv[i])
+    >>>
+    >>> # Prepare |1> state
+    >>> qv = QuantumVariable(5)
+    >>> x(qv)
+    >>> reflection(qv, perturbed_ghz, args=(0.1, 0.1))
+    >>> res = qv.get_measurement()
+    >>> print(res)  # doctest: +SKIP
+    {'00000': 0.99006, '01000': 0.00248, '00100': 0.00248, '11011': 0.00248, '10111': 0.00248, '11111': 2e-05}
+    >>> bool(np.isclose(res["00000"], 0.99006, atol=0.02))
+    True
 
     """
     if args is None:

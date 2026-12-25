@@ -45,7 +45,7 @@ shifting away from low-level circuit manipulation and toward intuitive, high-lev
         +++
         **Getting familiar with Qrisp**
 
-    .. grid-item-card::
+        .. grid-item-card::
         :shadow: sm
         :text-align: center
 
@@ -59,10 +59,10 @@ shifting away from low-level circuit manipulation and toward intuitive, high-lev
 
         .. image:: ../../_static/hybrid_realtime.png
             :width: 180
-            :alt: Jasp Tutorial
+            :alt: Hybrid Realtime Tutorial
 
         +++
-        **How to think in Jasp**
+        **Hybrid real-time algorithm control with Jasp**
 
 .. grid:: 1 1 2 2
 
@@ -238,17 +238,17 @@ Explore the Jasp pipeline to build highly performant algorithms, and ensure your
 
         .. raw:: html
 
-            <a href="./JaspQAOAtutorial.html">
+            <a href="./CUDAQ.html">
             <div class="example-img-plot-overlay">
-            <p class="sd-card-text">Build an efficient custom QAOA implementation in Jasp using a JAX-traceable objective function for the MaxCut problem.</p>
+            <p class="sd-card-text">Compile Qrisp kernels to NVIDIA's CUDA-Q platform and run them, from a Bell state to hybrid quantum-classical workflows.</p>
             </div>
             </a>
 
-        .. image:: ../../_static/maxcut_jasp.png
-            :alt: MaxCut QAOA Tutorial
+        .. image:: ../../_static/cudaq_thumbnail_blue.png
+            :alt: CUDA-Q Tutorial
 
         +++
-        **Building a QAOA implementation in Jasp**
+        **Running Qrisp on CUDA-Q**
 
     .. grid-item-card::
         :shadow: sm
@@ -287,6 +287,26 @@ Explore the Jasp pipeline to build highly performant algorithms, and ensure your
 
         +++
         **Using BigInteger to compile Shor's at 2048 bit**
+
+.. grid:: 1 1 2 2
+
+    .. grid-item-card::
+        :shadow: sm
+        :text-align: center
+
+        .. raw:: html
+
+            <a href="./JaspQAOAtutorial.html">
+            <div class="example-img-plot-overlay">
+            <p class="sd-card-text">Build an efficient custom QAOA implementation in Jasp using a JAX-traceable objective function for the MaxCut problem.</p>
+            </div>
+            </a>
+
+        .. image:: ../../_static/maxcut_jasp.png
+            :alt: MaxCut QAOA Tutorial
+
+        +++
+        **Building a QAOA implementation in Jasp**
 
 
 Scientific Computing and Quantum Numerical Linear Algebra
@@ -373,6 +393,24 @@ This track demonstrates how to bridge the gap between complex scientific theory 
         +++
         **Solving systems of linear equations via HHL**
 
+    .. grid-item-card::
+        :shadow: sm
+        :text-align: center
+
+        .. raw:: html
+
+            <a href="./dynamical_cooling.html">
+            <div class="example-img-plot-overlay">
+            <p class="sd-card-text">Use block encodings to prepare the ground state of a Hamiltonian with dynamical cooling.</p>
+            </div>
+            </a>
+
+        .. image:: ../../_static/cooling.png
+            :alt: Dynamical Cooling Algorithm
+
+        +++
+        **Dynamical Cooling**
+
 
 You’ve now explored the breadth of what’s possible when you trade gate-level surgery for high-level logic.
 From your first QuantumVariable to fault-tolerant resource estimation, you have the roadmap to develop utility-scale applications that once seemed out of reach.
@@ -394,10 +432,12 @@ So, take these concepts, experiment, and start building the future of quantum co
    CD.ipynb
    Sudoku.ipynb
    QMCItutorial.ipynb
-   JaspQAOAtutorial.ipynb
+   CUDAQ.ipynb
    FT_compilation.ipynb
    BigInteger.ipynb
+   JaspQAOAtutorial.ipynb
    H2.ipynb
    BE_tutorial/index
    GQSP_filtering.ipynb
    HHL.ipynb
+   dynamical_cooling.ipynb
