@@ -28,6 +28,7 @@ import numpy as np
 from jax.tree_util import register_pytree_node_class
 from jax.typing import ArrayLike
 
+from qrisp.alg_primitives.amplitude_amplification import amplitude_amplification
 from qrisp.alg_primitives.reflection import reflection
 from qrisp.block_encodings.predicates import _is_static_scalar, _validate_scalar
 from qrisp.core import QuantumVariable
@@ -568,12 +569,12 @@ class BlockEncoding:
                 (op << operand_prep)(*args)
                 self.unitary(*ancs, op)
 
-            for _ in jrange(num_iters):
-                # Oracle: reflect around the good subspace (ancillas == |0>).
-                reflection(ancillas)
-                # Diffusion: reflect around the full prepared state A|0>_anc|0>_op.
-                with conjugate(prep_and_apply)(*ancillas, operand):
-                    reflection([*ancillas, operand])
+            # Oracle: reflect around the good subspace (ancillas == |0>).
+            def oracle(*qargs):
+                ancs = qargs[:num_ancs]
+                reflection(ancs)
+
+            amplitude_amplification([*ancillas, operand], prep_and_apply, oracle, iter=num_iters)
 
             bools = jnp.array([(measure(anc) == 0) for anc in ancillas])
             success_bool = jnp.all(bools)
