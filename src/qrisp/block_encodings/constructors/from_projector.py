@@ -21,6 +21,7 @@ from typing import Callable, Optional, Tuple, Union
 from qrisp.block_encodings.block_encoding_base import BlockEncoding
 from qrisp.core.gate_application_functions import mcx, x
 from qrisp.environments import invert
+from qrisp.jasp import qache
 from qrisp.qtypes import QuantumBool
 
 
@@ -64,55 +65,59 @@ def build_from_projector(
 
     Define a block-encoding for the projector $P=\ket{1}\bra{3}$.
 
-    ::
-
-        from qrisp import *
-        from qrisp.block_encodings import BlockEncoding
-
-        P = BlockEncoding.from_projector(1, 3)
-
-        # Prepare operand in superposition state
-        def operand_prep():
-            operand = QuantumFloat(2)
-            h(operand)
-            return operand
-
-        @terminal_sampling
-        def main():
-            operand = P.apply_rus(operand_prep)()
-            return operand
-
-        res_dict = main()
-        print(res_dict)
-        # {1.0: 1.0}
+    >>> import numpy as np
+    >>> from qrisp import QuantumFloat, h, terminal_sampling
+    >>> from qrisp.block_encodings import BlockEncoding
+    >>>
+    >>> P = BlockEncoding.from_projector(1, 3)
+    >>>
+    >>> # Prepare operand in superposition state
+    >>> def operand_prep():
+    ...     operand = QuantumFloat(2)
+    ...     h(operand)
+    ...     return operand
+    >>>
+    >>> @terminal_sampling
+    ... def main():
+    ...     operand = P.apply_rus(operand_prep)()
+    ...     return operand
+    >>>
+    >>> res_dict = main()
+    >>> print(res_dict)  # doctest: +SKIP
+    {1.0: 1.0}
+    >>> list(res_dict) == [1.0] and np.allclose(res_dict[1.0], 1.0)
+    True
 
     **Example 2: Custom states**
 
     Define a block-encoding for the projector $P=\ket{\psi}\bra{\psi}$ where $\ket{\psi}\propto\ket{0}+\ket{1}+\ket{2}+\ket{3}$.
 
-    ::
-
-        from qrisp import *
-        from qrisp.block_encodings import BlockEncoding
-
-        def prep_psi(qv):
-            h(qv)
-
-        P = BlockEncoding.from_projector(prep_psi)
-
-        # Prepare operand in |0> state
-        def operand_prep():
-            operand = QuantumFloat(2)
-            return operand
-
-        @terminal_sampling
-        def main():
-            operand = P.apply_rus(operand_prep)()
-            return operand
-
-        res_dict = main()
-        print(res_dict)
-        # {0.0: 0.25, 1.0: 0.25, 2.0: 0.25, 3.0: 0.25}
+    >>> import numpy as np
+    >>> from qrisp import QuantumFloat, h, terminal_sampling
+    >>> from qrisp.block_encodings import BlockEncoding
+    >>>
+    >>> def prep_psi(qv):
+    ...     h(qv)
+    >>>
+    >>> P = BlockEncoding.from_projector(prep_psi)
+    >>>
+    >>> # Prepare operand in |0> state
+    >>> def operand_prep():
+    ...     operand = QuantumFloat(2)
+    ...     return operand
+    >>>
+    >>> @terminal_sampling
+    ... def main():
+    ...     operand = P.apply_rus(operand_prep)()
+    ...     return operand
+    >>>
+    >>> res_dict = main()
+    >>> print(res_dict)  # doctest: +SKIP
+    {0.0: 0.25, 1.0: 0.25, 2.0: 0.25, 3.0: 0.25}
+    >>> sorted(res_dict)
+    [0.0, 1.0, 2.0, 3.0]
+    >>> np.allclose(list(res_dict.values()), 0.25)
+    True
 
     """
     if kernel or (right is None):
@@ -161,6 +166,7 @@ def build_from_projector(
             raise ValueError(f"Size mismatch: left has {num_left} elements, but right has {num_right}.")
     num_ops = max(num_left, num_right, num_ops)
 
+    @qache
     def unitary(*args):
         anc = args[0]
         operands = args[1:]
