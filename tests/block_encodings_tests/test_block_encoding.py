@@ -27,6 +27,7 @@ from qrisp import (
     QuantumFloat,
     QuantumVariable,
     control,
+    count_ops,
     cx,
     h,
     jaspify,
@@ -367,6 +368,68 @@ def test_block_encoding_apply_rus_value_error():
         operands = BE.apply_rus(wrong_operand_prep)()
 
     assert "Operation expected 1 operands, but got 2" in str(excinfo.value)
+
+    with pytest.raises(ValueError, match="Unknown apply_rus method"):
+        BE.apply_rus(lambda: QuantumFloat(2), method="unknown")
+
+
+def test_block_encoding_apply_rus_bbht_matches_standard():
+    """BBHT apply_rus matches standard RUS for parameterized and zero-ancilla encodings, and rejects num_ops > 1."""
+    H = X(0) * X(1) + 0.5 * Z(0) * Z(1)
+    BE = BlockEncoding.from_operator(H)
+
+    def operand_prep(phi):
+        qv = QuantumFloat(2)
+        ry(phi, qv[0])
+        return qv
+
+    @terminal_sampling
+    def run_std(phi):
+        return BE.apply_rus(operand_prep, method="standard")(phi)
+
+    @terminal_sampling
+    def run_bbht(phi):
+        return BE.apply_rus(operand_prep, method="bbht")(phi)
+
+    res_std = run_std(np.pi / 4)
+    res_bbht = run_bbht(np.pi / 4)
+    for k in range(4):
+        assert np.isclose(res_std.get(k, 0), res_bbht.get(k, 0), atol=1e-5)
+
+    # Multi-operand (num_ops > 1) is rejected for method="bbht"
+    BE_kron = BlockEncoding.from_operator(X(0)).kron(BlockEncoding.from_operator(Z(0)))
+    with pytest.raises(ValueError, match="single-operand"):
+        BE_kron.apply_rus(lambda: (QuantumFloat(1), QuantumFloat(1)), method="bbht")
+
+    # Zero-ancilla encoding falls through cleanly
+    BE_no_anc = BlockEncoding(1.0, [], lambda qv: x(qv[0]))
+
+    @terminal_sampling
+    def run_no_anc():
+        return BE_no_anc.apply_rus(lambda: QuantumFloat(1), method="bbht")()
+
+    assert np.isclose(run_no_anc().get(1.0, 0), 1.0)
+
+
+def test_block_encoding_apply_rus_bbht_low_success_probability():
+    """BBHT amplifies a low-probability block encoding accurately with far fewer unitary calls."""
+    theta = 0.05  # P(anc == 0) = sin^2(0.05) ~ 0.0025
+
+    def low_p_unitary(anc, op):
+        x(anc[0])
+        ry(2 * theta, anc[0])
+        x(op[0])
+
+    BE_low = BlockEncoding(1.0 / np.sin(theta), [QuantumBool()], low_p_unitary)
+
+    def run_bbht():
+        return measure(BE_low.apply_rus(lambda: QuantumFloat(1), method="bbht", seed=0)())
+
+    assert jaspify(run_bbht)() == 1.0
+
+    ops_bbht = count_ops(meas_behavior="sim")(run_bbht)()
+    # Standard RUS requires ~400 ry calls on average at p ~ 0.0025; BBHT needs O(1/sqrt(p)).
+    assert ops_bbht["ry"] < 150
 
 
 def test_block_encoding_ev():
