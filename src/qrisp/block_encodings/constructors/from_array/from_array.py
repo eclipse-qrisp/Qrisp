@@ -89,6 +89,8 @@ def _normalize_and_validate(A: npt.ArrayLike | sparray | spmatrix) -> npt.NDArra
         data = A_norm
 
     N = int(shape[0])
+    # Require power-of-two size instead of zero-padding so future support for native
+    # arbitrary-shape (incl. non-square) block encodings won't be a breaking change.
     if N <= 1 or N & (N - 1):
         raise ValueError(f"Size N={N} must be a power of two greater than or equal to 2.")
     if not np.all(np.isfinite(data)):
