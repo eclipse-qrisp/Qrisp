@@ -87,8 +87,9 @@ def build_from_fable(
     Raises
     ------
     ValueError
-        If ``A`` is not square, its size is not a power of two, it is zero or contains non-finite
-        entries, ``threshold`` is negative, or ``scale`` is invalid.
+        If ``A`` is not a 2-D square matrix of power-of-two size ``N >= 2``, if it is zero or
+        contains non-finite entries, if ``threshold`` is not finite and non-negative, or if
+        ``scale`` is not finite or smaller than $\max_{ij}|a_{ij}|$.
 
     Notes
     -----
@@ -178,7 +179,9 @@ def build_from_fable(
     True
 
     """
-    A, _, _ = _validate(A, threshold)
+    # Precondition: A is a normalized, finite, non-zero, square power-of-two (N >= 2)
+    # ndarray or csr_matrix validated by build_from_array.
+    _validate_threshold(threshold)
     A_dense = A.toarray() if _is_sparse(A) else np.asarray(A)
     return _fable_core(cls, A_dense, threshold, scale, hadamard_system=False)
 
@@ -193,23 +196,10 @@ def _is_sparse(A: Any) -> TypeGuard[csr_matrix]:
     return bool(issparse(A))
 
 
-def _validate(
-    A: npt.ArrayLike | sparray | spmatrix, threshold: float
-) -> tuple[npt.NDArray[Any] | csr_matrix, int, int]:
-    """Validate that ``A`` is a finite square power-of-two matrix (N >= 2) and ``threshold >= 0``."""
+def _validate_threshold(threshold: float) -> None:
+    """Validate that ``threshold`` is finite and non-negative."""
     if not np.isfinite(threshold) or threshold < 0:
         raise ValueError(f"threshold must be finite and >= 0, but got {threshold}.")
-    if not _is_sparse(A):
-        A = np.asarray(A)
-    if A.shape is None or len(A.shape) == 0 or A.shape != (A.shape[0], A.shape[0]):
-        raise ValueError(f"Array must be square (N, N), but got shape {A.shape}.")
-    N = int(A.shape[0])
-    if N <= 1 or N & (N - 1):
-        raise ValueError(f"Size N={N} must be a power of two greater than or equal to 2.")
-    data = A.data if _is_sparse(A) else np.asarray(A)
-    if not np.all(np.isfinite(data)):
-        raise ValueError("The matrix to be block-encoded must contain only finite entries.")
-    return A, N, N.bit_length() - 1
 
 
 def _is_real(A) -> bool:

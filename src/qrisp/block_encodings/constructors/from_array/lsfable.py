@@ -19,7 +19,7 @@
 from __future__ import annotations
 
 import warnings
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
@@ -30,13 +30,13 @@ from qrisp.block_encodings.constructors.from_array.fable import (
     _is_sparse,
     _make_block_encoding,
     _ucr_program_sparse,
-    _validate,
+    _validate_threshold,
 )
 from qrisp.core.gate_application_functions import ry
 
 if TYPE_CHECKING:
     import numpy.typing as npt
-    from scipy.sparse import sparray, spmatrix
+    from scipy.sparse import csr_matrix, sparray, spmatrix
 
 _MAX_RELATIVE_ERROR = 1e-2
 
@@ -86,8 +86,9 @@ def build_from_lsfable(
     Raises
     ------
     ValueError
-        If ``A`` is not square, its size is not a power of two, it is zero, complex, or contains
-        non-finite entries, ``threshold`` is negative, or ``scale`` is not finite and positive.
+        If ``A`` is not a 2-D square matrix of power-of-two size ``N >= 2``, if it is zero,
+        complex, or contains non-finite entries, if ``threshold`` is not finite and non-negative,
+        or if ``scale`` is not finite and positive.
 
     Notes
     -----
@@ -168,19 +169,25 @@ def build_from_lsfable(
     103.03
 
     """
-    A, N, n = _validate(A, threshold)
-    rows, cols, data = _real_entries(A)
+    # Precondition: A is a normalized, finite, non-zero, square power-of-two (N >= 2)
+    # ndarray or csr_matrix validated by build_from_array.
+    _validate_threshold(threshold)
+    A_norm = cast("npt.NDArray[Any] | csr_matrix", A)
+    assert A_norm.shape is not None
+    N = int(A_norm.shape[0])
+    n = N.bit_length() - 1
+    rows, cols, data = _real_entries(A_norm)
 
     if scale is None:
-        A_dense = A.toarray() if _is_sparse(A) else np.asarray(A)
+        A_dense = A_norm.toarray() if _is_sparse(A_norm) else np.asarray(A_norm)
         A_hat = _fwht(np.real(A_dense).flatten(order="F")).reshape((N, N), order="F") / N
         scale = _auto_scale(A_hat)
     else:
         scale = float(scale)
         if not np.isfinite(scale) or scale <= 0:
             raise ValueError(f"scale must be finite and positive, but got {scale}.")
-        if not _is_sparse(A):
-            A_hat = _fwht(np.real(np.asarray(A)).flatten(order="F")).reshape((N, N), order="F") / N
+        if not _is_sparse(A_norm):
+            A_hat = _fwht(np.real(np.asarray(A_norm)).flatten(order="F")).reshape((N, N), order="F") / N
             error = float(np.linalg.norm(scale * np.sin(A_hat / scale) - A_hat) / np.linalg.norm(A_hat))
             if error > _MAX_RELATIVE_ERROR:
                 warnings.warn(

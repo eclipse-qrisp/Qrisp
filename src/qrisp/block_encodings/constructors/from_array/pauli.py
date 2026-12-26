@@ -18,10 +18,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
-import numpy as np
-from scipy.sparse import csr_matrix, issparse
+from typing import TYPE_CHECKING, Any, cast
 
 from qrisp.block_encodings.block_encoding_base import BlockEncoding
 from qrisp.block_encodings.constructors.from_operator import build_from_operator
@@ -29,7 +26,7 @@ from qrisp.operators import QubitOperator
 
 if TYPE_CHECKING:
     import numpy.typing as npt
-    from scipy.sparse import sparray, spmatrix
+    from scipy.sparse import csr_matrix, sparray, spmatrix
 
 
 def build_from_pauli(cls: type[BlockEncoding], A: npt.ArrayLike | sparray | spmatrix) -> BlockEncoding:
@@ -51,7 +48,7 @@ def build_from_pauli(cls: type[BlockEncoding], A: npt.ArrayLike | sparray | spma
     cls : type[BlockEncoding]
         The class on which this constructor is invoked.
     A : array_like | scipy.sparse array or matrix
-        2-D array of shape ``(N, N)`` for a power of two ``N``.
+        2-D array of shape ``(N, N)`` for a power of two ``N >= 2``.
 
     Returns
     -------
@@ -61,9 +58,8 @@ def build_from_pauli(cls: type[BlockEncoding], A: npt.ArrayLike | sparray | spma
     Raises
     ------
     ValueError
-        If ``A`` is not a 2-D square matrix.
-    ValueError
-        If the dimension of ``A`` is not a power of two.
+        If ``A`` is not a 2-D square matrix of power-of-two size ``N >= 2``, or if it is zero or
+        contains non-finite entries.
 
     Notes
     -----
@@ -102,16 +98,8 @@ def build_from_pauli(cls: type[BlockEncoding], A: npt.ArrayLike | sparray | spma
     True
 
     """
-    A_norm = A if isinstance(A, csr_matrix) else csr_matrix(A) if issparse(A) else np.asarray(A)
-    shape = A_norm.shape
-    N = shape[0] if shape is not None and len(shape) > 0 else 0
-    # 1. Check if the array is 2D and square
-    if shape != (N, N):
-        raise ValueError(f"Array must be square (N, N), but got {shape}.")
-
-    # 2. Check if N is a power of two
-    if not (N > 0 and (N & (N - 1)) == 0):
-        raise ValueError(f"Size N={N} must be a power of two.")
-
+    # Precondition: A is a normalized, finite, non-zero, square power-of-two (N >= 2)
+    # ndarray or csr_matrix validated by build_from_array.
+    A_norm = cast("npt.NDArray[Any] | csr_matrix", A)
     op = QubitOperator.from_matrix(A_norm, reverse_endianness=True)
     return build_from_operator(cls, op)

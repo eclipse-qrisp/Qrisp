@@ -193,12 +193,15 @@ def test_block_encoding_from_array_dagger():
     [
         np.array([1, 2, 3, 4]),  # 1-D
         coo_array([1.0]),  # 1-D sparse array (must not be promoted to (1, 1))
+        np.array([[1.0]]),  # N < 2
         np.zeros((2, 4)),  # non-square
         np.zeros((3, 3)),  # non-power-of-two
+        np.zeros((2, 2)),  # zero matrix
+        np.array([[np.nan, 0.0], [0.0, 1.0]]),  # non-finite entry
     ],
 )
 def test_block_encoding_from_array_value_error(bad_array):
-    """Verify BlockEncoding.from_array rejects non-2D, non-square, and non-power-of-two arrays."""
+    """Verify BlockEncoding.from_array rejects invalid shapes, zero, and non-finite arrays."""
     with pytest.raises(ValueError):
         BlockEncoding.from_array(bad_array)
 

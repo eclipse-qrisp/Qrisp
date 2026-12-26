@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from qrisp.block_encodings.block_encoding_base import BlockEncoding
-from qrisp.block_encodings.constructors.from_array.fable import _fable_core, _fwht, _is_sparse, _validate
+from qrisp.block_encodings.constructors.from_array.fable import _fable_core, _fwht, _is_sparse, _validate_threshold
 
 if TYPE_CHECKING:
     import numpy.typing as npt
@@ -72,8 +72,9 @@ def build_from_sfable(
     Raises
     ------
     ValueError
-        If ``A`` is not square, its size is not a power of two, it is zero or contains non-finite
-        entries, ``threshold`` is negative, or ``scale`` is invalid.
+        If ``A`` is not a 2-D square matrix of power-of-two size ``N >= 2``, if it is zero or
+        contains non-finite entries, if ``threshold`` is not finite and non-negative, or if
+        ``scale`` is not finite or smaller than $\max_{ij}|\hat a_{ij}|$.
 
     Notes
     -----
@@ -131,7 +132,10 @@ def build_from_sfable(
     sfable 256 62.0
 
     """
-    A, N, _ = _validate(A, threshold)
+    # Precondition: A is a normalized, finite, non-zero, square power-of-two (N >= 2)
+    # ndarray or csr_matrix validated by build_from_array.
+    _validate_threshold(threshold)
     A_dense = A.toarray() if _is_sparse(A) else np.asarray(A)
+    N = A_dense.shape[0]
     A_hat = _fwht(A_dense.flatten(order="F")).reshape((N, N), order="F") / N
     return _fable_core(cls, A_hat, threshold, scale, hadamard_system=True)

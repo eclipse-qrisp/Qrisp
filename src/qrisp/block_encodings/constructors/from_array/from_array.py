@@ -72,14 +72,29 @@ def _validate_method_kwargs(
         )
 
 
-def _normalize_matrix(A: npt.ArrayLike | sparray | spmatrix) -> npt.NDArray[Any] | csr_matrix:
-    """Normalize a dense array-like or SciPy sparse input to an ``ndarray`` or ``csr_matrix``."""
+def _normalize_and_validate(A: npt.ArrayLike | sparray | spmatrix) -> npt.NDArray[Any] | csr_matrix:
+    """Normalize input to an ``ndarray`` or ``csr_matrix`` and validate shared matrix preconditions."""
     if issparse(A):
         shape = getattr(A, "shape", None)
         if shape is None or len(shape) == 0 or shape != (shape[0], shape[0]):
             raise ValueError(f"Array must be square (N, N), but got shape {shape}.")
-        return A if isinstance(A, csr_matrix) else csr_matrix(A)
-    return np.asarray(A)
+        A_norm: npt.NDArray[Any] | csr_matrix = A if isinstance(A, csr_matrix) else csr_matrix(A)
+        data = A_norm.data
+    else:
+        A_norm = np.asarray(A)
+        shape = A_norm.shape
+        if len(shape) == 0 or shape != (shape[0], shape[0]):
+            raise ValueError(f"Array must be square (N, N), but got shape {shape}.")
+        data = A_norm
+
+    N = int(shape[0])
+    if N <= 1 or N & (N - 1):
+        raise ValueError(f"Size N={N} must be a power of two greater than or equal to 2.")
+    if not np.all(np.isfinite(data)):
+        raise ValueError("The matrix to be block-encoded must contain only finite entries.")
+    if data.size == 0 or np.all(data == 0):
+        raise ValueError("The matrix to be block-encoded is zero.")
+    return A_norm
 
 
 def build_from_array(
@@ -95,8 +110,9 @@ def build_from_array(
     cls : type[BlockEncoding]
         The class on which this constructor is invoked.
     A : array_like | scipy.sparse array or matrix
-        2-D array representing the matrix to block-encode. Exact shape, dtype,
-        and structural requirements depend on the chosen ``method``.
+        2-D square matrix of shape ``(N, N)`` with power-of-two ``N >= 2``, finite entries,
+        and at least one nonzero entry. Additional dtype or structural requirements depend
+        on the chosen ``method``.
     method : {"pauli", "fable", "sfable", "lsfable"}, optional
         The block-encoding method to use. Default is ``"pauli"``. Available methods:
 
@@ -119,8 +135,10 @@ def build_from_array(
     Raises
     ------
     ValueError
-        If ``method`` is not recognized, or if ``A`` or any method-specific
-        option is invalid for the selected method.
+        If ``method`` is not recognized, if ``A`` is not a 2-D square matrix of
+        power-of-two size ``N >= 2``, if ``A`` is zero or contains non-finite
+        entries, or if any method-specific constraint or option is invalid
+        (see the documentation of the selected method).
     TypeError
         If an unsupported keyword argument is passed for the selected method.
 
@@ -200,4 +218,4 @@ def build_from_array(
         valid = ", ".join(repr(m) for m in _ARRAY_METHODS)
         raise ValueError(f"Unknown block-encoding method {method!r}. Expected one of: {valid}.")
     _validate_method_kwargs(method, builder, kwargs)
-    return builder(cls, _normalize_matrix(A), **kwargs)
+    return builder(cls, _normalize_and_validate(A), **kwargs)
