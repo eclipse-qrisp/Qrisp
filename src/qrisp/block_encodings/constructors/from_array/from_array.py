@@ -119,8 +119,7 @@ def build_from_array(
     method : {"pauli", "fable", "sfable", "lsfable"}, optional
         The block-encoding method to use. Default is ``"pauli"``. Available methods:
 
-        - :ref:`"pauli" <BlockEncoding.from_array-pauli>`: Pauli decomposition via LCU
-          (supports Hermitian and non-Hermitian matrices).
+        - :ref:`"pauli" <BlockEncoding.from_array-pauli>`: LCU via Pauli decomposition.
         - :ref:`"fable" <BlockEncoding.from_array-fable>`: Fast Approximate BLock-Encoding (FABLE).
         - :ref:`"sfable" <BlockEncoding.from_array-sfable>`: Sparse FABLE (S-FABLE).
         - :ref:`"lsfable" <BlockEncoding.from_array-lsfable>`: Lazy Sparse FABLE (LS-FABLE).
