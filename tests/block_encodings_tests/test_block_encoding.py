@@ -219,6 +219,20 @@ def test_block_encoding_from_array_sparse_and_list_inputs(converter):
     _assert_block_encoding_matches_matrix(B, M, np.array([1.0, -0.5]))
 
 
+@pytest.mark.parametrize("sparse_cls", [csr_array, csr_matrix])
+def test_block_encoding_from_array_duplicate_csr_entries(sparse_cls):
+    """Verify duplicate CSR entries are summed without mutating the caller's matrix."""
+    A = sparse_cls(([0.1, 0.2, 0.3], [0, 0, 1], [0, 2, 3]), shape=(2, 2))
+    raw_data = A.data.copy()
+    B = BlockEncoding.from_array(A, method="pauli")
+    np.testing.assert_array_equal(A.data, raw_data)
+    _assert_block_encoding_matches_matrix(B, np.diag([0.3, 0.3]), np.array([1.0, -0.5]))
+
+    A_zero = sparse_cls(([1.0, -1.0], [0, 0], [0, 2, 2]), shape=(2, 2))
+    with pytest.raises(ValueError, match="zero"):
+        BlockEncoding.from_array(A_zero, method="pauli")
+
+
 def test_block_encoding_from_array_dispatch_errors():
     A = np.eye(2)
     with pytest.raises(ValueError, match="Unknown block-encoding method"):

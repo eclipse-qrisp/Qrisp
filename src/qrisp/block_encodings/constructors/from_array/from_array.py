@@ -78,7 +78,8 @@ def _normalize_and_validate(A: npt.ArrayLike | sparray | spmatrix) -> npt.NDArra
         shape = getattr(A, "shape", None)
         if shape is None or len(shape) == 0 or shape != (shape[0], shape[0]):
             raise ValueError(f"Array must be square (N, N), but got shape {shape}.")
-        A_norm: npt.NDArray[Any] | csr_matrix = A if isinstance(A, csr_matrix) else csr_matrix(A)
+        A_norm: npt.NDArray[Any] | csr_matrix = csr_matrix(A, copy=True)
+        A_norm.sum_duplicates()
         data = A_norm.data
     else:
         A_norm = np.asarray(A)
