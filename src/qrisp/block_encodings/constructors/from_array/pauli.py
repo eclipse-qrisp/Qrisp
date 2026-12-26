@@ -35,10 +35,16 @@ if TYPE_CHECKING:
 def build_from_pauli(cls: type[BlockEncoding], A: npt.ArrayLike | sparray | spmatrix) -> BlockEncoding:
     r"""Constructs a BlockEncoding from a 2-D array via Pauli decomposition.
 
-    Decomposes $A$ into a linear combination of Pauli strings
-    $A = \sum_i \alpha_i P_i$ using
-    :meth:`QubitOperator.from_matrix <qrisp.operators.qubit.QubitOperator.from_matrix>`
-    and constructs the resulting LCU block-encoding via :meth:`BlockEncoding.from_operator`.
+    Decomposes an arbitrary real or complex $N \times N$ matrix $A$ ($N = 2^n$) into a linear
+    combination of Pauli strings $A = \sum_i \alpha_i P_i$ and builds an exact LCU
+    block-encoding.
+
+    It works well for matrices with relatively few Pauli terms compared to $N^2$ (such as
+    structured Hamiltonians, where the term count grows polynomially in $n$). For general
+    dense or unstructured sparse matrices where the Pauli expansion has many terms, consider
+    :ref:`"fable" <BlockEncoding.from_array-fable>`,
+    :ref:`"sfable" <BlockEncoding.from_array-sfable>`, or
+    :ref:`"lsfable" <BlockEncoding.from_array-lsfable>`.
 
     Parameters
     ----------
