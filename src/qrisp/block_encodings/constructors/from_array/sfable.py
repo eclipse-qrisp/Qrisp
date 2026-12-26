@@ -88,9 +88,9 @@ def build_from_sfable(
       Sparsity in $A$ maps to sparsity in the Walsh-Hadamard domain where FABLE compresses,
       yielding empirically $O(N)$ rotations and $O(N\log N)$ CNOT gates for unstructured matrices
       with $O(N)$ nonzero entries.
-    - **Normalization:** $\alpha = N\gamma$, defaulting to $N\max_{ij}|(H A H)_{ij}|$.
     - **Resources:** $n+1$ ancilla qubits; complex matrices are supported via FABLE's $R_z$ layer
       (the paper considers real matrices).
+    - **Normalization:** $\alpha = N\gamma$, defaulting to $N\max_{ij}|(H A H)_{ij}|$.
 
     Examples
     --------

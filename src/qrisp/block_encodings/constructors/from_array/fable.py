@@ -115,7 +115,7 @@ def build_from_fable(
     - **Resources:** $n+1$ ancilla qubits; at most $N^2$ $R_y$ rotations ($+N^2$ $R_z$ for complex
       data), as many CNOT gates, $2n$ Hadamard gates, and $n$ SWAP gates.
       When controlled, the oracle $O_A$ uses only single-qubit rotations and CNOTs.
-    - **Normalization:** $\alpha = N\gamma$.
+    - **Normalization:** $\alpha = N\gamma$, defaulting to $\alpha = N \max|a_{ij}|$.
 
     Examples
     --------
