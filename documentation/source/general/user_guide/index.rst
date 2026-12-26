@@ -50,10 +50,10 @@ Part I: Core Qrisp Programming
      - :doc:`Modeling Your Own Problem <ch7_modeling_your_problem>`
      - A reusable four-step blueprint for turning your own problem into Qrisp code, plus a roadmap to Qrisp's applied tutorials.
 
-Part II: Operators & Quantum Linear Algebra *(Optional)*
---------------------------------------------------------
+Part II: Advanced & Domain Abstractions *(Optional)*
+----------------------------------------------------
 
-Interested in physics, quantum chemistry, or scientific computing? These two short chapters introduce Qrisp's high-level abstractions for Hamiltonians and matrix algebra before pointing you to the dedicated in-depth tutorials.
+Interested in physics, quantum chemistry, quantum linear algebra, or scaling up with Jasp? These short chapters introduce Qrisp's specialized high-level abstractions before pointing you to the dedicated in-depth tutorials.
 
 .. list-table::
    :widths: 15 35 50
@@ -68,6 +68,9 @@ Interested in physics, quantum chemistry, or scientific computing? These two sho
    * - **Chapter 9** *(Optional)*
      - :doc:`Block Encodings <ch9_block_encodings>`
      - ``BlockEncoding`` constructors, NumPy-like matrix arithmetic, GQSP transformations (``.poly``, ``.inv``, ``.sim``), ``.apply_rus()``, and ``.resources()``.
+   * - **Chapter 10** *(Optional)*
+     - :doc:`Introduction to Jasp <ch10_jasp>`
+     - Tracing with ``@jaspify`` and ``@terminal_sampling``, real-time hybrid control flow (``jrange``, ``@RUS``), ``<<`` uncomputation, and large-scale resource estimation (``num_qubits``, ``count_ops``).
 
 .. toctree::
    :maxdepth: 2
@@ -83,3 +86,4 @@ Interested in physics, quantum chemistry, or scientific computing? These two sho
    ch7_modeling_your_problem.ipynb
    ch8_operators.ipynb
    ch9_block_encodings.ipynb
+   ch10_jasp.ipynb
