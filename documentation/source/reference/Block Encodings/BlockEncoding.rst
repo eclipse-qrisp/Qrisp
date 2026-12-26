@@ -124,6 +124,8 @@ Algorithms & Applications
      - Returns a BlockEncoding representing a polynomial transformation of the operator.
    * - :func:`~qrisp.block_encodings.BlockEncoding.pseudo_inv`
      - Returns a BlockEncoding approximating the threshold matrix pseudoinverse of the operator.
+   * - :func:`~qrisp.block_encodings.BlockEncoding.qpe`
+     - Returns a function for performing Quantum Phase Estimation on the BlockEncoding.
    * - :func:`~qrisp.block_encodings.BlockEncoding.sim`
      - Returns a BlockEncoding approximating Hamiltonian simulation of the operator.
    * - :func:`~qrisp.block_encodings.BlockEncoding.svt`
@@ -135,5 +137,6 @@ Algorithms & Applications
    methods/inv
    methods/poly
    methods/pseudo_inv
+   methods/qpe
    methods/sim
    methods/svt
