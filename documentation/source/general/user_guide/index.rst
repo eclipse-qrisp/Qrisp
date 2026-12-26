@@ -3,7 +3,7 @@
 User Guide
 ==========
 
-Welcome to the Qrisp User Guide! This guide is a **chapter-by-chapter introduction to programming in Qrisp**. Rather than teaching quantum computing through low-level gate circuits or walking through one specific algorithm at a time, it focuses on **Qrisp's high-level programming paradigm**: typed quantum variables, built-in arithmetic, modular functions, automatic uncomputation, quantum control flow, data structures, operators, and block encodings.
+Welcome to the Qrisp User Guide! This guide is a **chapter-by-chapter introduction to programming in Qrisp**. Rather than teaching quantum computing through low-level gate circuits or walking through one specific algorithm at a time, it focuses on **Qrisp's high-level programming paradigm**: typed quantum variables, built-in arithmetic, modular functions, automatic uncomputation, quantum control flow, data structures, operators, block encodings, and Jasp.
 
 The goal is to give you the mental model and building blocks you need to translate **your own problems** into clean, maintainable Qrisp code.
 
@@ -44,7 +44,7 @@ Part I: Core Qrisp Programming
      - :doc:`Quantum Data Structures <ch5_data_structures>`
      - ``QuantumArray`` (NumPy-like arrays and views) and ``QuantumDictionary`` (loading classical lookup tables into quantum programs).
    * - **Chapter 6**
-     - :doc:`Inspecting and Running <ch6_inspecting_running_and_scaling>`
+     - :doc:`Inspecting and Running <ch6_inspecting_and_running>`
      - Compiling and inspecting resource usage, ``workspace`` tradeoffs, Qiskit export, and running on real hardware backends.
    * - **Chapter 7**
      - :doc:`Modeling Your Own Problem <ch7_modeling_your_problem>`
@@ -82,7 +82,7 @@ Interested in physics, quantum chemistry, quantum linear algebra, or scaling up 
    ch3_functions_and_uncomputation.ipynb
    ch4_control_flow_and_environments.ipynb
    ch5_data_structures.ipynb
-   ch6_inspecting_running_and_scaling.ipynb
+   ch6_inspecting_and_running.ipynb
    ch7_modeling_your_problem.ipynb
    ch8_operators.ipynb
    ch9_block_encodings.ipynb
