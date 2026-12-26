@@ -20,7 +20,7 @@ import numpy as np
 import pytest
 from _helpers import assert_controlled_unitary, check_distribution, encoded_matrix
 from scipy.linalg import hadamard
-from scipy.sparse import csr_array
+from scipy.sparse import coo_array, csr_array
 
 from qrisp import QuantumFloat
 from qrisp.block_encodings import BlockEncoding
@@ -238,6 +238,16 @@ def test_lsfable_rotation_count():
     A[0, 0] = 0.0
     BE = BlockEncoding.from_array(A, method="lsfable")
     assert _gate_count(BE, n, "ry") == np.count_nonzero(A) + 1
+
+
+def test_lsfable_huge_coo_preserves_sparse_memory():
+    # 30-qubit COO matrix with 1 nonzero: converting to CSR would allocate 2**30 + 1 row pointers (~8 GB).
+    n = 30
+    N = 2**n
+    A = coo_array(([0.5], ([3], [7])), shape=(N, N))
+    BE = BlockEncoding.from_array(A, method="lsfable", scale=1.0)
+    assert np.isclose(BE.alpha, float(N))
+    assert _gate_count(BE, n, "ry") == 2
 
 
 def test_jaspr_size_does_not_grow_with_matrix_data():

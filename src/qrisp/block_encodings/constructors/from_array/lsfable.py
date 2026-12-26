@@ -36,7 +36,7 @@ from qrisp.core.gate_application_functions import ry
 
 if TYPE_CHECKING:
     import numpy.typing as npt
-    from scipy.sparse import csr_matrix, sparray, spmatrix
+    from scipy.sparse import coo_matrix, sparray, spmatrix
 
 _MAX_RELATIVE_ERROR = 1e-2
 
@@ -170,9 +170,9 @@ def build_from_lsfable(
 
     """
     # Precondition: A is a normalized, finite, non-zero, square power-of-two (N >= 2)
-    # ndarray or csr_matrix validated by build_from_array.
+    # ndarray or coo_matrix validated by build_from_array.
     _validate_threshold(threshold)
-    A_norm = cast("npt.NDArray[Any] | csr_matrix", A)
+    A_norm = cast("npt.NDArray[Any] | coo_matrix", A)
     assert A_norm.shape is not None
     N = int(A_norm.shape[0])
     n = N.bit_length() - 1

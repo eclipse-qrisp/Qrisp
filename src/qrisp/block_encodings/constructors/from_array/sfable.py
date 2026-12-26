@@ -133,7 +133,7 @@ def build_from_sfable(
 
     """
     # Precondition: A is a normalized, finite, non-zero, square power-of-two (N >= 2)
-    # ndarray or csr_matrix validated by build_from_array.
+    # ndarray or coo_matrix validated by build_from_array.
     _validate_threshold(threshold)
     A_dense = A.toarray() if _is_sparse(A) else np.asarray(A)
     N = A_dense.shape[0]

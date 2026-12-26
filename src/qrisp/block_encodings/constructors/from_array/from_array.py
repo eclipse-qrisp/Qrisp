@@ -23,7 +23,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
-from scipy.sparse import csr_matrix, issparse
+from scipy.sparse import coo_matrix, issparse
 
 from qrisp.block_encodings.block_encoding_base import BlockEncoding
 from qrisp.block_encodings.constructors.from_array.fable import build_from_fable
@@ -72,13 +72,13 @@ def _validate_method_kwargs(
         )
 
 
-def _normalize_and_validate(A: npt.ArrayLike | sparray | spmatrix) -> npt.NDArray[Any] | csr_matrix:
-    """Normalize input to an ``ndarray`` or ``csr_matrix`` and validate shared matrix preconditions."""
+def _normalize_and_validate(A: npt.ArrayLike | sparray | spmatrix) -> npt.NDArray[Any] | coo_matrix:
+    """Normalize input to an ``ndarray`` or ``coo_matrix`` and validate shared matrix preconditions."""
     if issparse(A):
         shape = getattr(A, "shape", None)
         if shape is None or len(shape) == 0 or shape != (shape[0], shape[0]):
             raise ValueError(f"Array must be square (N, N), but got shape {shape}.")
-        A_norm: npt.NDArray[Any] | csr_matrix = csr_matrix(A, copy=True)
+        A_norm: npt.NDArray[Any] | coo_matrix = coo_matrix(A, copy=True)
         A_norm.sum_duplicates()
         data = A_norm.data
     else:

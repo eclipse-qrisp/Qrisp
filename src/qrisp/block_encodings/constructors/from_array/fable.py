@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, TypeGuard
 
 import jax.numpy as jnp
 import numpy as np
-from scipy.sparse import csr_matrix, issparse
+from scipy.sparse import coo_matrix, issparse
 
 from qrisp.block_encodings.block_encoding_base import BlockEncoding
 from qrisp.core import QuantumVariable
@@ -180,7 +180,7 @@ def build_from_fable(
 
     """
     # Precondition: A is a normalized, finite, non-zero, square power-of-two (N >= 2)
-    # ndarray or csr_matrix validated by build_from_array.
+    # ndarray or coo_matrix validated by build_from_array.
     _validate_threshold(threshold)
     A_dense = A.toarray() if _is_sparse(A) else np.asarray(A)
     return _fable_core(cls, A_dense, threshold, scale, hadamard_system=False)
@@ -191,7 +191,7 @@ def build_from_fable(
 # ---------------------------------------------------------------------------
 
 
-def _is_sparse(A: Any) -> TypeGuard[csr_matrix]:
+def _is_sparse(A: Any) -> TypeGuard[coo_matrix]:
     """Return whether ``A`` is a SciPy sparse matrix (narrowed for static type checkers)."""
     return bool(issparse(A))
 

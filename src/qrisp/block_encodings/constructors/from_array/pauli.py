@@ -20,13 +20,15 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
 
+from scipy.sparse import coo_matrix, csr_matrix
+
 from qrisp.block_encodings.block_encoding_base import BlockEncoding
 from qrisp.block_encodings.constructors.from_operator import build_from_operator
 from qrisp.operators import QubitOperator
 
 if TYPE_CHECKING:
     import numpy.typing as npt
-    from scipy.sparse import csr_matrix, sparray, spmatrix
+    from scipy.sparse import sparray, spmatrix
 
 
 def build_from_pauli(cls: type[BlockEncoding], A: npt.ArrayLike | sparray | spmatrix) -> BlockEncoding:
@@ -99,7 +101,9 @@ def build_from_pauli(cls: type[BlockEncoding], A: npt.ArrayLike | sparray | spma
 
     """
     # Precondition: A is a normalized, finite, non-zero, square power-of-two (N >= 2)
-    # ndarray or csr_matrix validated by build_from_array.
-    A_norm = cast("npt.NDArray[Any] | csr_matrix", A)
+    # ndarray or coo_matrix validated by build_from_array.
+    A_norm = cast("npt.NDArray[Any] | coo_matrix", A)
+    if isinstance(A_norm, coo_matrix):
+        A_norm = csr_matrix(A_norm)
     op = QubitOperator.from_matrix(A_norm, reverse_endianness=True)
     return build_from_operator(cls, op)
