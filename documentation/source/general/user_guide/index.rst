@@ -30,7 +30,7 @@ Part I: Core Qrisp Programming
      - Qubits, superposition, amplitudes, interference, measurement, and entanglement—just enough quantum intuition to program in Qrisp.
    * - **Chapter 1**
      - :doc:`Variables and Types <ch1_variables_and_types>`
-     - ``QuantumVariable``, ``QuantumFloat``, ``QuantumBool``, ``QuantumChar``, ``QuantumModulus``, and defining your own custom quantum types.
+     - ``QuantumVariable``, ``QuantumFloat``, ``QuantumModulus``, ``QuantumBool``, and defining your own custom quantum types.
    * - **Chapter 2**
      - :doc:`Quantum Arithmetic and Logic <ch2_arithmetic_and_logic>`
      - Infix arithmetic, comparisons, boolean logic, in-place vs. out-of-place operations, and managing precision.
