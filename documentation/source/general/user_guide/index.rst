@@ -67,7 +67,7 @@ Interested in physics, quantum chemistry, quantum linear algebra, or scaling up 
      - ``QubitOperator`` (Pauli Hamiltonians, expectation values, Trotterization) and ``FermionicOperator`` (creation/annihilation operators and Jordan–Wigner mapping).
    * - **Chapter 9** *(Optional)*
      - :doc:`Block Encodings <ch9_block_encodings>`
-     - ``BlockEncoding`` constructors, NumPy-like matrix arithmetic, GQSP transformations (``.poly``, ``.inv``, ``.sim``), ``.apply_rus()``, and ``.resources()``.
+     - ``BlockEncoding`` constructors, NumPy-like matrix arithmetic, GQSP transformations (``.poly``, ``.inv``, ``.sim``), ``.apply()`` with post-selection, and ``.resources()``.
    * - **Chapter 10** *(Optional)*
      - :doc:`Introduction to Jasp <ch10_jasp>`
      - Tracing with ``@jaspify`` and ``@terminal_sampling``, real-time hybrid control flow (``jrange``, ``@RUS``), ``<<`` uncomputation, and large-scale resource estimation (``num_qubits``, ``count_ops``).
