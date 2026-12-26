@@ -44,8 +44,8 @@ Part I: Core Qrisp Programming
      - :doc:`Quantum Data Structures <ch5_data_structures>`
      - ``QuantumArray`` (NumPy-like arrays and views) and ``QuantumDictionary`` (loading classical lookup tables into quantum programs).
    * - **Chapter 6**
-     - :doc:`Inspecting, Running, and Scaling <ch6_inspecting_running_and_scaling>`
-     - Compiling and inspecting resource usage, simulators vs. real hardware backends, Qiskit export, and scaling with Jasp (including ``<<`` manual uncomputation).
+     - :doc:`Inspecting and Running <ch6_inspecting_running_and_scaling>`
+     - Compiling and inspecting resource usage, ``workspace`` tradeoffs, Qiskit export, and running on real hardware backends.
    * - **Chapter 7**
      - :doc:`Modeling Your Own Problem <ch7_modeling_your_problem>`
      - A reusable four-step blueprint for turning your own problem into Qrisp code, plus a roadmap to Qrisp's applied tutorials.
