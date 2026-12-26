@@ -16,19 +16,23 @@
 
 """Builds a BlockEncoding from a dense or sparse 2-D array via Pauli decomposition."""
 
-from typing import Any, Union
+from __future__ import annotations
 
-import numpy.typing as npt
-from scipy.sparse import csr_array, csr_matrix
+from typing import TYPE_CHECKING
+
+import numpy as np
+from scipy.sparse import csr_matrix, issparse
 
 from qrisp.block_encodings.block_encoding_base import BlockEncoding
 from qrisp.block_encodings.constructors.from_operator import build_from_operator
 from qrisp.operators import QubitOperator
 
-MatrixType = Union[npt.NDArray[Any], csr_array, csr_matrix]
+if TYPE_CHECKING:
+    import numpy.typing as npt
+    from scipy.sparse import sparray, spmatrix
 
 
-def build_from_pauli(cls: type[BlockEncoding], A: MatrixType) -> BlockEncoding:
+def build_from_pauli(cls: type[BlockEncoding], A: npt.ArrayLike | sparray | spmatrix) -> BlockEncoding:
     r"""Constructs a BlockEncoding from a 2-D array via Pauli decomposition.
 
     Decomposes $A$ into a linear combination of Pauli strings
@@ -40,7 +44,7 @@ def build_from_pauli(cls: type[BlockEncoding], A: MatrixType) -> BlockEncoding:
     ----------
     cls : type[BlockEncoding]
         The class on which this constructor is invoked.
-    A : ndarray | csr_array | csr_matrix
+    A : array_like | scipy.sparse array or matrix
         2-D array of shape ``(N, N)`` for a power of two ``N``.
 
     Returns
@@ -92,8 +96,9 @@ def build_from_pauli(cls: type[BlockEncoding], A: MatrixType) -> BlockEncoding:
     True
 
     """
-    shape = A.shape
-    N = shape[0] if len(shape) > 0 else 0
+    A_norm = A if isinstance(A, csr_matrix) else csr_matrix(A) if issparse(A) else np.asarray(A)
+    shape = A_norm.shape
+    N = shape[0] if shape is not None and len(shape) > 0 else 0
     # 1. Check if the array is 2D and square
     if shape != (N, N):
         raise ValueError(f"Array must be square (N, N), but got {shape}.")
@@ -102,5 +107,5 @@ def build_from_pauli(cls: type[BlockEncoding], A: MatrixType) -> BlockEncoding:
     if not (N > 0 and (N & (N - 1)) == 0):
         raise ValueError(f"Size N={N} must be a power of two.")
 
-    op = QubitOperator.from_matrix(A, reverse_endianness=True)
+    op = QubitOperator.from_matrix(A_norm, reverse_endianness=True)
     return build_from_operator(cls, op)

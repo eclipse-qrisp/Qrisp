@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import warnings
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -31,15 +32,18 @@ from qrisp.block_encodings.constructors.from_array.fable import (
     _ucr_program_sparse,
     _validate,
 )
-from qrisp.block_encodings.constructors.from_array.pauli import MatrixType
 from qrisp.core.gate_application_functions import ry
+
+if TYPE_CHECKING:
+    import numpy.typing as npt
+    from scipy.sparse import sparray, spmatrix
 
 _MAX_RELATIVE_ERROR = 1e-2
 
 
 def build_from_lsfable(
     cls: type[BlockEncoding],
-    A: MatrixType,
+    A: npt.ArrayLike | sparray | spmatrix,
     *,
     threshold: float = 0.0,
     scale: float | None = None,
@@ -59,7 +63,7 @@ def build_from_lsfable(
     ----------
     cls : type[BlockEncoding]
         The class on which this constructor is invoked.
-    A : ndarray | csr_array | csr_matrix
+    A : array_like | scipy.sparse array or matrix
         Real 2-D array of shape ``(N, N)`` for a power of two ``N >= 2``.
     threshold : float, optional
         Compression threshold $\delta\geq 0$. Drops rotation angles with magnitude

@@ -1044,6 +1044,9 @@ class BlockEncoding:
     if TYPE_CHECKING:
         from typing import Literal, Optional, overload
 
+        import numpy.typing as npt
+        from scipy.sparse import sparray, spmatrix
+
         from .block_encoding_arithmetic import (
             apply_add,
             apply_kron,
@@ -1063,7 +1066,7 @@ class BlockEncoding:
             build_from_operator,
             build_from_projector,
         )
-        from .constructors.from_array import ArrayMethod, MatrixType
+        from .constructors.from_array import ArrayMethod
         from .transformations import (
             apply_inv,
             apply_poly,
@@ -1076,7 +1079,7 @@ class BlockEncoding:
         @classmethod
         def from_array(
             cls,
-            A: MatrixType,
+            A: npt.ArrayLike | sparray | spmatrix,
             method: Literal["pauli"] = "pauli",
         ) -> BlockEncoding: ...
 
@@ -1084,7 +1087,7 @@ class BlockEncoding:
         @classmethod
         def from_array(
             cls,
-            A: MatrixType,
+            A: npt.ArrayLike | sparray | spmatrix,
             method: Literal["fable", "sfable", "lsfable"],
             *,
             threshold: float = 0.0,
@@ -1094,7 +1097,7 @@ class BlockEncoding:
         @classmethod
         def from_array(
             cls,
-            A: MatrixType,
+            A: npt.ArrayLike | sparray | spmatrix,
             method: ArrayMethod = "pauli",
             **kwargs: Any,
         ) -> BlockEncoding:

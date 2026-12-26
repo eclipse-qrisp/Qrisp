@@ -16,15 +16,24 @@
 
 """Dispatches BlockEncoding.from_array to matrix block-encoding methods."""
 
+from __future__ import annotations
+
 import inspect
 from collections.abc import Callable
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
+
+import numpy as np
+from scipy.sparse import csr_matrix, issparse
 
 from qrisp.block_encodings.block_encoding_base import BlockEncoding
 from qrisp.block_encodings.constructors.from_array.fable import build_from_fable
 from qrisp.block_encodings.constructors.from_array.lsfable import build_from_lsfable
-from qrisp.block_encodings.constructors.from_array.pauli import MatrixType, build_from_pauli
+from qrisp.block_encodings.constructors.from_array.pauli import build_from_pauli
 from qrisp.block_encodings.constructors.from_array.sfable import build_from_sfable
+
+if TYPE_CHECKING:
+    import numpy.typing as npt
+    from scipy.sparse import sparray, spmatrix
 
 ArrayMethod = Literal["pauli", "fable", "sfable", "lsfable"]
 
@@ -63,9 +72,19 @@ def _validate_method_kwargs(
         )
 
 
+def _normalize_matrix(A: npt.ArrayLike | sparray | spmatrix) -> npt.NDArray[Any] | csr_matrix:
+    """Normalize a dense array-like or SciPy sparse input to an ``ndarray`` or ``csr_matrix``."""
+    if issparse(A):
+        shape = getattr(A, "shape", None)
+        if shape is None or len(shape) == 0 or shape != (shape[0], shape[0]):
+            raise ValueError(f"Array must be square (N, N), but got shape {shape}.")
+        return A if isinstance(A, csr_matrix) else csr_matrix(A)
+    return np.asarray(A)
+
+
 def build_from_array(
     cls: type[BlockEncoding],
-    A: MatrixType,
+    A: npt.ArrayLike | sparray | spmatrix,
     method: ArrayMethod = "pauli",
     **kwargs: Any,
 ) -> BlockEncoding:
@@ -75,7 +94,7 @@ def build_from_array(
     ----------
     cls : type[BlockEncoding]
         The class on which this constructor is invoked.
-    A : ndarray | csr_array | csr_matrix
+    A : array_like | scipy.sparse array or matrix
         2-D array representing the matrix to block-encode. Exact shape, dtype,
         and structural requirements depend on the chosen ``method``.
     method : {"pauli", "fable", "sfable", "lsfable"}, optional
@@ -181,4 +200,4 @@ def build_from_array(
         valid = ", ".join(repr(m) for m in _ARRAY_METHODS)
         raise ValueError(f"Unknown block-encoding method {method!r}. Expected one of: {valid}.")
     _validate_method_kwargs(method, builder, kwargs)
-    return builder(cls, A, **kwargs)
+    return builder(cls, _normalize_matrix(A), **kwargs)

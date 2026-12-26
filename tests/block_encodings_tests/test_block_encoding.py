@@ -20,7 +20,17 @@ import warnings
 
 import numpy as np
 import pytest
-from scipy.sparse import csr_matrix
+from scipy.sparse import (
+    bsr_array,
+    coo_array,
+    coo_matrix,
+    csc_array,
+    csr_array,
+    csr_matrix,
+    dia_array,
+    dok_array,
+    lil_array,
+)
 
 from qrisp import (
     QuantumBool,
@@ -182,6 +192,7 @@ def test_block_encoding_from_array_dagger():
     "bad_array",
     [
         np.array([1, 2, 3, 4]),  # 1-D
+        coo_array([1.0]),  # 1-D sparse array (must not be promoted to (1, 1))
         np.zeros((2, 4)),  # non-square
         np.zeros((3, 3)),  # non-power-of-two
     ],
@@ -190,6 +201,19 @@ def test_block_encoding_from_array_value_error(bad_array):
     """Verify BlockEncoding.from_array rejects non-2D, non-square, and non-power-of-two arrays."""
     with pytest.raises(ValueError):
         BlockEncoding.from_array(bad_array)
+
+
+@pytest.mark.parametrize(
+    "converter",
+    [list, csr_array, csc_array, coo_array, dia_array, bsr_array, dok_array, lil_array, coo_matrix],
+)
+def test_block_encoding_from_array_sparse_and_list_inputs(converter):
+    """Verify BlockEncoding.from_array(method='pauli') accepts array-like and SciPy sparse inputs."""
+    M = np.array([[0.5, 0.2], [0.2, -0.1]])
+    B_ref = BlockEncoding.from_array(M, method="pauli")
+    B = BlockEncoding.from_array(converter(M), method="pauli")
+    assert np.isclose(B.alpha, B_ref.alpha)
+    _assert_block_encoding_matches_matrix(B, M, np.array([1.0, -0.5]))
 
 
 def test_block_encoding_from_array_dispatch_errors():

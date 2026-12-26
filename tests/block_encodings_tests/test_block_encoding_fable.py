@@ -170,11 +170,6 @@ def test_sfable_complex_sparse_input():
     np.testing.assert_allclose(encoded_matrix(BE, 2), A, atol=1e-9)
 
 
-def test_list_input():
-    A = [[0.5, -0.2], [0.1, 0.3]]
-    np.testing.assert_allclose(encoded_matrix(BlockEncoding.from_array(A, method="fable"), 1), np.array(A), atol=1e-9)
-
-
 @pytest.mark.parametrize("method", ["fable", "sfable", "lsfable"])
 def test_static_mode_execution(method):
     # Verify that the unitary compiles, runs cleanly, and encodes A outside Jasp tracing.

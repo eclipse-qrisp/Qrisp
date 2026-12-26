@@ -22,10 +22,9 @@ from typing import TYPE_CHECKING, Any, NamedTuple, TypeGuard
 
 import jax.numpy as jnp
 import numpy as np
-from scipy.sparse import csr_array, csr_matrix, issparse
+from scipy.sparse import csr_matrix, issparse
 
 from qrisp.block_encodings.block_encoding_base import BlockEncoding
-from qrisp.block_encodings.constructors.from_array.pauli import MatrixType
 from qrisp.core import QuantumVariable
 from qrisp.core.gate_application_functions import cx, h, ry, rz, swap
 from qrisp.environments import conjugate, custom_control, invert
@@ -36,17 +35,18 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     import jax
-    from numpy.typing import NDArray
+    import numpy.typing as npt
+    from scipy.sparse import sparray, spmatrix
 
     from qrisp.circuit import Qubit
 
-    _FloatArray = NDArray[np.float64] | jax.Array
-    _IntArray = NDArray[np.int32] | jax.Array
+    _FloatArray = npt.NDArray[np.float64] | jax.Array
+    _IntArray = npt.NDArray[np.int32] | jax.Array
 
 
 def build_from_fable(
     cls: type[BlockEncoding],
-    A: MatrixType,
+    A: npt.ArrayLike | sparray | spmatrix,
     *,
     threshold: float = 0.0,
     scale: float | None = None,
@@ -68,7 +68,7 @@ def build_from_fable(
     ----------
     cls : type[BlockEncoding]
         The class on which this constructor is invoked.
-    A : ndarray | csr_array | csr_matrix
+    A : array_like | scipy.sparse array or matrix
         2-D array of shape ``(N, N)`` for a power of two ``N >= 2``.
     threshold : float, optional
         Approximation threshold $\delta\geq 0$ trading accuracy for lower resource cost (larger
@@ -188,12 +188,14 @@ def build_from_fable(
 # ---------------------------------------------------------------------------
 
 
-def _is_sparse(A: Any) -> TypeGuard[csr_array | csr_matrix]:
-    """Return whether ``A`` is a SciPy sparse array/matrix (narrowed for static type checkers)."""
+def _is_sparse(A: Any) -> TypeGuard[csr_matrix]:
+    """Return whether ``A`` is a SciPy sparse matrix (narrowed for static type checkers)."""
     return bool(issparse(A))
 
 
-def _validate(A: MatrixType, threshold: float) -> tuple[MatrixType, int, int]:
+def _validate(
+    A: npt.ArrayLike | sparray | spmatrix, threshold: float
+) -> tuple[npt.NDArray[Any] | csr_matrix, int, int]:
     """Validate that ``A`` is a finite square power-of-two matrix (N >= 2) and ``threshold >= 0``."""
     if not np.isfinite(threshold) or threshold < 0:
         raise ValueError(f"threshold must be finite and >= 0, but got {threshold}.")

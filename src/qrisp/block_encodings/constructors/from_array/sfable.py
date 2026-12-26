@@ -18,16 +18,21 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 
 from qrisp.block_encodings.block_encoding_base import BlockEncoding
 from qrisp.block_encodings.constructors.from_array.fable import _fable_core, _fwht, _is_sparse, _validate
-from qrisp.block_encodings.constructors.from_array.pauli import MatrixType
+
+if TYPE_CHECKING:
+    import numpy.typing as npt
+    from scipy.sparse import sparray, spmatrix
 
 
 def build_from_sfable(
     cls: type[BlockEncoding],
-    A: MatrixType,
+    A: npt.ArrayLike | sparray | spmatrix,
     *,
     threshold: float = 0.0,
     scale: float | None = None,
@@ -49,7 +54,7 @@ def build_from_sfable(
     ----------
     cls : type[BlockEncoding]
         The class on which this constructor is invoked.
-    A : ndarray | csr_array | csr_matrix
+    A : array_like | scipy.sparse array or matrix
         2-D array of shape ``(N, N)`` for a power of two ``N >= 2``.
     threshold : float, optional
         Approximation threshold $\delta\geq 0$ trading accuracy for lower resource cost (larger
