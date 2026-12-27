@@ -19,7 +19,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any
 
 import jax.numpy as jnp
 import numpy as np
@@ -34,8 +34,6 @@ if TYPE_CHECKING:
 
 # The module is star-imported into qrisp, which should only receive QFT
 __all__ = ["QFT"]
-
-_QRegT = TypeVar("_QRegT", bound="QuantumVariable | Sequence[Qubit]")
 
 
 def _validate_inplace_mult(inplace_mult: int | Tracer) -> None:
@@ -174,14 +172,14 @@ def _qft_adder_supported(
 
 
 def QFT(  # noqa: PLR0913, PLR0917
-    qv: _QRegT,
+    qv: QuantumVariable | Sequence[Qubit],
     inv: bool = False,
     exec_swap: bool = True,
     qiskit_endian: bool = True,
     inplace_mult: int | Tracer = 1,
     use_gms: bool = False,
     inpl_adder: Callable[[Any, Any], None] | None = None,
-) -> _QRegT:
+) -> QuantumVariable | Sequence[Qubit]:
     r"""Perform the quantum Fourier transform (QFT) in-place on ``qv``.
 
     For an $n$-qubit register in computational basis state $\ket{x}$ with
@@ -205,8 +203,9 @@ def QFT(  # noqa: PLR0913, PLR0917
         If ``False``, the bit-reversal SWAP gates at the end of the transform are
         skipped. The default is ``True``.
     qiskit_endian : bool, optional
-        If ``False``, the qubit ordering is reversed relative to little-endian
-        (Qiskit) convention. The default is ``True``.
+        If ``True`` (default), uses little-endian (Qiskit) ordering where ``qv[0]``
+        is the least significant bit. If ``False``, uses big-endian ordering where
+        ``qv[0]`` is the most significant bit.
     inplace_mult : int or Tracer, optional
         Odd integer factor multiplying the register during the transform. For
         background, see `this publication <https://ieeexplore.ieee.org/document/9815035>`_.
