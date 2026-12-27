@@ -53,5 +53,10 @@ jobs:
         run: |
           pytest --doctest-modules --doctest-continue-on-failure \
             --ignore=src/qrisp/jasp/tracing_logic/static_arguments.py \
+            --ignore=src/qrisp/alg_primitives/arithmetic \
+            --ignore=src/qrisp/alg_primitives/logic_synthesis \
+            --ignore=src/qrisp/alg_primitives/mcx_algs \
             src/qrisp/qtypes \
+            src/qrisp/alg_primitives \
+            src/qrisp/block_encodings \
             src/qrisp/jasp

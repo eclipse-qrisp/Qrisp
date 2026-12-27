@@ -275,7 +275,9 @@ class TestRGate:
     def test_r_is_deprecated_alias_of_prx(self):
         """RGate(theta, phi) warns and builds PRXGate(theta, phi)."""
         theta, phi = 1.2, 0.8
-        with pytest.warns(QrispDeprecationWarning, match="RGate is deprecated"):
+        with pytest.warns(
+            QrispDeprecationWarning, match="RGate is deprecated and will be removed in v0.12 release of Qrisp."
+        ):
             gate = RGate(theta, phi)
         assert isinstance(gate, PRXGate)
         assert gate.name == "prx"

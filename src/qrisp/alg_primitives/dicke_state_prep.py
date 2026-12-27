@@ -74,35 +74,44 @@ def dicke_state(
     We initialize a QuantumVariable in the "0011" state and from this create the Dicke state with
     Hamming weight 2.
 
-    ::
-
-        from qrisp import QuantumVariable, x, dicke_state
-
-        qv = QuantumVariable(4)
-        x(qv[2])
-        x(qv[3])
-
-        dicke_state(qv, 2)
-
-        print(qv)
+    >>> import numpy as np
+    >>> from qrisp import QuantumVariable, dicke_state, x
+    >>>
+    >>> qv = QuantumVariable(4)
+    >>> x(qv[2])
+    >>> x(qv[3])
+    >>> dicke_state(qv, 2)
+    >>>
+    >>> res = qv.get_measurement()
+    >>> print(res)  # doctest: +SKIP
+    {'0011': 0.16667, '0101': 0.16667, '0110': 0.16667, '1001': 0.16667, '1010': 0.16667, '1100': 0.16667}
+    >>> sorted(res)
+    ['0011', '0101', '0110', '1001', '1010', '1100']
+    >>> np.allclose(list(res.values()), 1 / 6, atol=0.05)
+    True
 
     Under Jasp, the Hamming weight may be a traced value. Here we prepare the same state with the
     shallower divide-and-conquer circuit.
 
-    ::
-
-        from qrisp import QuantumVariable, x, dicke_state
-        from qrisp.jasp import jrange, terminal_sampling
-
-        @terminal_sampling
-        def main(k):
-            qv = QuantumVariable(4)
-            for i in jrange(4 - k, 4):
-                x(qv[i])
-            dicke_state(qv, k, method="divide-and-conquer")
-            return qv
-
-        print(main(2))
+    >>> import numpy as np
+    >>> from qrisp import QuantumVariable, dicke_state, x
+    >>> from qrisp.jasp import jrange, terminal_sampling
+    >>>
+    >>> @terminal_sampling
+    ... def main(k):
+    ...     qv = QuantumVariable(4)
+    ...     for i in jrange(4 - k, 4):
+    ...         x(qv[i])
+    ...     dicke_state(qv, k, method="divide-and-conquer")
+    ...     return qv
+    >>>
+    >>> res = main(2)
+    >>> print(res)  # doctest: +SKIP
+    {3: 0.16666667, 5: 0.16666667, 6: 0.16666667, 9: 0.16666667, 10: 0.16666667, 12: 0.16666667}
+    >>> sorted(res)
+    [3, 5, 6, 9, 10, 12]
+    >>> np.allclose(list(res.values()), 1 / 6)
+    True
 
     """
     if method not in _METHODS:

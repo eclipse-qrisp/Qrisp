@@ -25,8 +25,9 @@ from qrisp.jasp import RUS, make_jaspr, q_switch
 
 
 def inner_LCU(operand_prep, state_prep, unitaries, num_unitaries=None, oaa_iter=0):
-    r"""Core implementation of the Linear Combination of Unitaries (LCU) protocol without
-    Repeat-Until-Success (RUS) protocol. The LCU method is a foundational quantum algorithmic
+    r"""Core implementation of the Linear Combination of Unitaries (LCU) protocol without Repeat-Until-Success (RUS).
+
+    The LCU method is a foundational quantum algorithmic
     primitive that enables the application of a non-unitary operator $A$, expressed as a weighted
     sum of unitaries $U_i$ as $A=\sum_i\alpha_i U_i$, to a quantum state, by embedding $A$ into a larger unitary circuit. This is
     central to quantum algorithms for `Hamiltonian simulation <https://www.taylorfrancis.com/chapters/edit/10.1201/9780429500459-11/simulating-physics-computers-richard-feynman>`_, `Linear Combination of Hamiltonian Simulation (LCHS) <https://journals.aps.org/prl/pdf/10.1103/PhysRevLett.131.150603>`_, Quantum Linear Systems (e.g. `HHL algorithm <https://pennylane.ai/qml/demos/linear_equations_hhl_qrisp_catalyst>`_), `Quantum Signal
@@ -116,17 +117,16 @@ def inner_LCU(operand_prep, state_prep, unitaries, num_unitaries=None, oaa_iter=
 
     Accordingly, we define the unitaries
 
-    ::
-
-        from qrisp import *
-
-        def U0(operand):
-            pass
-
-        def U1(operand):
-            x(operand)
-
-        unitaries = [U0, U1]
+    >>> import numpy as np
+    >>> from qrisp import QuantumVariable, h, inner_LCU, x
+    >>>
+    >>> def U0(operand):
+    ...     pass
+    >>>
+    >>> def U1(operand):
+    ...     x(operand)
+    >>>
+    >>> unitaries = [U0, U1]
 
     and the ``state_prep`` function implementing
 
@@ -134,24 +134,24 @@ def inner_LCU(operand_prep, state_prep, unitaries, num_unitaries=None, oaa_iter=
 
         \text{PREPARE}\ket{0} = \frac{1}{\sqrt{2}}\left(\ket{0}+\ket{1}\right)
 
-    ::
-
-        def state_prep(case):
-            h(case)
+    >>> def state_prep(case):
+    ...     h(case)
 
     Next, we define the ``operand_prep`` function preparing the state $\ket{\psi}=\ket{1}$
 
-    ::
-
-        def operand_prep():
-            operand = QuantumVariable(1)
-            x(operand)
-            return operand
+    >>> def operand_prep():
+    ...     operand = QuantumVariable(1)
+    ...     x(operand)
+    ...     return operand
 
     Finally, we apply ``inner_LCU``
 
     >>> case_indicator, operand = inner_LCU(operand_prep, state_prep, unitaries)
-    >>> operand.qs.statevector()
+    >>> print(operand.qs.statevector())  # doctest: +SKIP
+    0.5*|0>*|0> - 0.5*|0>*|1> + 0.5*|1>*|0> + 0.5*|1>*|1>
+    >>> sv = operand.qs.statevector("function")
+    >>> np.allclose([sv({operand: "0", case_indicator: 0}), sv({operand: "1", case_indicator: 0})], 0.5)
+    True
 
     As result we obtain the state
 
@@ -199,8 +199,7 @@ def inner_LCU(operand_prep, state_prep, unitaries, num_unitaries=None, oaa_iter=
 
 
 def LCU(operand_prep, state_prep, unitaries, num_unitaries=None, oaa_iter=0):
-    r"""Full implementation of the Linear Combination of Unitaries (LCU) algorithmic primitive using the
-    Repeat-Until-Success (RUS) protocol.
+    r"""Full implementation of the Linear Combination of Unitaries (LCU) primitive using Repeat-Until-Success (RUS).
 
     This function constructs and executes the LCU protocol using the provided state preparation function
     and unitaries. It utilizes the :func:`qrisp.jasp.RUS` decorator from Jasp to handle the repeat-until-success
@@ -266,17 +265,16 @@ def LCU(operand_prep, state_prep, unitaries, num_unitaries=None, oaa_iter=0):
 
     Accordingly, we define the unitaries
 
-    ::
-
-        from qrisp import *
-
-        def U0(operand):
-            pass
-
-        def U1(operand):
-            x(operand)
-
-        unitaries = [U0, U1]
+    >>> import numpy as np
+    >>> from qrisp import LCU, QuantumVariable, h, terminal_sampling, x
+    >>>
+    >>> def U0(operand):
+    ...     pass
+    >>>
+    >>> def U1(operand):
+    ...     x(operand)
+    >>>
+    >>> unitaries = [U0, U1]
 
     and the ``state_prep`` function implementing
 
@@ -284,34 +282,32 @@ def LCU(operand_prep, state_prep, unitaries, num_unitaries=None, oaa_iter=0):
 
         \text{PREPARE}\ket{0} = \frac{1}{\sqrt{2}}\left(\ket{0}+\ket{1}\right)
 
-    ::
-
-        def state_prep(case):
-            h(case)
+    >>> def state_prep(case):
+    ...     h(case)
 
     Next, we define the ``operand_prep`` function preparing the state $\ket{\psi}=\ket{1}$
 
-    ::
-
-        def operand_prep():
-            operand = QuantumVariable(1)
-            x(operand)
-            return operand
+    >>> def operand_prep():
+    ...     operand = QuantumVariable(1)
+    ...     x(operand)
+    ...     return operand
 
     Finally, we apply LCU
 
-    ::
-
-        @terminal_sampling
-        def main():
-
-            qv = LCU(operand_prep, state_prep, unitaries)
-            return qv
+    >>> @terminal_sampling
+    ... def main():
+    ...     qv = LCU(operand_prep, state_prep, unitaries)
+    ...     return qv
 
     and simulate
 
-    >>> main()
+    >>> res = main()
+    >>> print(res)  # doctest: +SKIP
     {0: 0.5, 1: 0.5}
+    >>> sorted(res)
+    [0, 1]
+    >>> np.allclose(list(res.values()), 0.5)
+    True
 
 
     As a **second example**, we apply the operator
@@ -325,64 +321,61 @@ def LCU(operand_prep, state_prep, unitaries, num_unitaries=None, oaa_iter=0):
     First, we define an operator $H$ and unitaries performing the Hamiltonian evolutions $e^{iH}$ and $e^{-iH}$.
     (In this case, Trotterization will perform Hamiltonian evolution exactly since the individual terms commute.)
 
-    ::
-
-        from qrisp import *
-        from qrisp.operators import X,Y,Z
-
-        H = Z(0)*Z(1) + X(0)*X(1)
-
-        def U0(operand):
-            H.trotterization(forward_evolution=False)(operand)
-
-        def U1(operand):
-            H.trotterization(forward_evolution=True)(operand)
-
-        unitaries = [U0, U1]
+    >>> from qrisp import LCU, QuantumVariable, h, terminal_sampling
+    >>> from qrisp.operators import X, Y, Z
+    >>>
+    >>> H = Z(0) * Z(1) + X(0) * X(1)
+    >>>
+    >>> def U0(operand):
+    ...     H.trotterization(forward_evolution=False)(operand)
+    >>>
+    >>> def U1(operand):
+    ...     H.trotterization(forward_evolution=True)(operand)
+    >>>
+    >>> unitaries = [U0, U1]
 
     Next, we define the ``state_prep`` and ``operand_prep`` functions
 
-    ::
-
-        def state_prep(case):
-            h(case)
-
-        def operand_prep():
-            operand = QuantumVariable(2)
-            return operand
+    >>> def state_prep(case):
+    ...     h(case)
+    >>>
+    >>> def operand_prep():
+    ...     operand = QuantumVariable(2)
+    ...     return operand
 
     Finally, we apply LCU
 
-    ::
-
-        @terminal_sampling
-        def main():
-
-            qv = LCU(operand_prep, state_prep, unitaries)
-            return qv
+    >>> @terminal_sampling
+    ... def main():
+    ...     qv = LCU(operand_prep, state_prep, unitaries)
+    ...     return qv
 
     and simulate
 
-    >>> main()
+    >>> res = main()
+    >>> print(res)  # doctest: +SKIP
     {3: 0.85471756539818, 0: 0.14528243460182003}
 
     Let's compare to the classically calculated result:
 
-    >>> A = H.to_array()
     >>> from scipy.linalg import cosm
-    >>> print(cosm(A))
+    >>>
+    >>> A = H.to_array()
+    >>> print(cosm(A))  # doctest: +SKIP
     [[ 0.29192658+0.j  0.        +0.j  0.        +0.j -0.70807342+0.j]
-    [ 0.        +0.j  0.29192658+0.j  0.70807342+0.j  0.        +0.j]
-    [ 0.        +0.j  0.70807342+0.j  0.29192658+0.j  0.        +0.j]
-    [-0.70807342+0.j  0.        +0.j  0.        +0.j  0.29192658+0.j]]
+     [ 0.        +0.j  0.29192658+0.j  0.70807342+0.j  0.        +0.j]
+     [ 0.        +0.j  0.70807342+0.j  0.29192658+0.j  0.        +0.j]
+     [-0.70807342+0.j  0.        +0.j  0.        +0.j  0.29192658+0.j]]
 
     That is, starting in state $\ket{\psi}=\ket{0}=(1,0,0,0)$, we obtain
 
-    >>> result = cosm(A)@(np.array([1,0,0,0]).transpose())
-    >>> result = result/np.linalg.norm(result) # normalise
-    >>> result = result**2 # compute measurement probabilities
-    >>> print(result)
-    [0.1452825+0.j 0.       +0.j 0.       +0.j 0.8547175-0.j]
+    >>> result = cosm(A) @ np.array([1, 0, 0, 0])
+    >>> result = result / np.linalg.norm(result)  # normalise
+    >>> result = np.abs(result) ** 2  # compute measurement probabilities
+    >>> print(result)  # doctest: +SKIP
+    [0.1452825 0.        0.        0.8547175]
+    >>> np.allclose([res[0], res[3]], [result[0], result[3]], atol=1e-4)
+    True
 
     which are exactly the probabilities we obsered in the quantum simulation!
 
@@ -399,8 +392,7 @@ LCU = RUS(static_argnums=[3, 4])(LCU)
 
 
 def view_LCU(operand_prep, state_prep, unitaries, num_unitaries=None):
-    r"""Generate and return the quantum circuit for the LCU algorithm without utilizing
-    the Repeat-Until-Success (RUS) protocol.
+    r"""Generate and return the quantum circuit for the LCU algorithm without Repeat-Until-Success (RUS).
 
     This function constructs the LCU primitive and returns the corresponding quantum
     circuit representation. It's useful for visualization and analysis of the
@@ -438,29 +430,28 @@ def view_LCU(operand_prep, state_prep, unitaries, num_unitaries=None):
 
     Examples
     --------
-    ::
-
-        from qrisp import *
-
-        def U0(operand):
-        y(operand)
-
-        def U1(operand):
-            x(operand)
-
-        unitaries = [U0, U1]
-
-        def state_prep(case):
-            h(case)
-
-        def operand_prep():
-            operand = QuantumVariable(1)
-            y(operand)
-            return operand
-
-        qc = view_LCU(operand_prep, state_prep, unitaries)
-
-    >>> print(qc)
+    >>> from qrisp import QuantumVariable, h, view_LCU, x, y
+    >>>
+    >>> def U0(operand):
+    ...     y(operand)
+    >>>
+    >>> def U1(operand):
+    ...     x(operand)
+    >>>
+    >>> unitaries = [U0, U1]
+    >>>
+    >>> def state_prep(case):
+    ...     h(case)
+    >>>
+    >>> def operand_prep():
+    ...     operand = QuantumVariable(1)
+    ...     y(operand)
+    ...     return operand
+    >>>
+    >>> qc = view_LCU(operand_prep, state_prep, unitaries)
+    >>> qc.num_qubits() >= 2
+    True
+    >>> print(qc)  # doctest: +SKIP
             ┌───┐                     ┌───┐                        »
     qb_287: ┤ Y ├─────────────────────┤ Y ├────────────────────────»
             ├───┤┌───────────────────┐└─┬─┘┌──────────────────────┐»

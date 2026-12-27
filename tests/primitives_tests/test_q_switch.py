@@ -16,6 +16,8 @@
 
 """Tests the q_switch primitive across index types, branch methods, and branch cutoffs."""
 
+import pytest
+
 from qrisp import QuantumFloat, h, inpl_mult, multi_measurement, q_switch, x
 
 # classical indexed switch tests
@@ -306,7 +308,8 @@ def test_q_switch_list_cutoff():
         operand = QuantumFloat(3)
         index = QuantumFloat(3)
         h(index)
-        q_switch(index, branches_list, operand, method="parallel", branch_amount=r)
+        with pytest.warns(UserWarning, match="Additional qubit overhead because branch amount is smaller than index"):
+            q_switch(index, branches_list, operand, method="parallel", branch_amount=r)
         res = multi_measurement([index, operand])
 
         for i in range(8):
@@ -341,7 +344,8 @@ def test_q_switch_function_cutoff():
         operand = QuantumFloat(3)
         index = QuantumFloat(3)
         h(index)
-        q_switch(index, branches, operand, method="parallel", branch_amount=r)
+        with pytest.warns(UserWarning, match="Additional qubit overhead because branch amount is smaller than index"):
+            q_switch(index, branches, operand, method="parallel", branch_amount=r)
         res = multi_measurement([index, operand])
 
         for i in range(8):

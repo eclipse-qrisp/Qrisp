@@ -14,15 +14,19 @@
 # * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
 # ********************************************************************************
 
-"""Implements quantum amplitude amplification, including the oblivious variant."""
+"""Implements quantum amplitude amplification, including oblivious and fixed-point variants."""
 
 from collections.abc import Callable, Sequence
 from typing import Any
 
+import jax.numpy as jnp
+import numpy as np
+
 from qrisp.alg_primitives.reflection import reflection
 from qrisp.core import QuantumArray, QuantumVariable, merge, recursive_qs_search
 from qrisp.environments import IterationEnvironment
-from qrisp.jasp import check_for_tracing_mode, jrange
+from qrisp.jasp import check_for_tracing_mode as is_tracing
+from qrisp.jasp import jrange
 
 
 def amplitude_amplification(
@@ -88,26 +92,23 @@ def amplitude_amplification(
 
     Examples
     --------
-    We define a function that prepares the state :math:`\ket{\Psi}=\cos(\frac{\pi}{16})\ket{0}+\sin(\frac{\pi}{16})\ket{1}`
-    and an oracle that tags the good state :math:`\ket{1}`. In this case, we have :math:`a=\sin^2(\frac{\pi}{16})\approx 0.19509`.
+    We define a function that prepares the state
+    :math:`\ket{\Psi}=\cos(\frac{\pi}{16})\ket{0}+\sin(\frac{\pi}{16})\ket{1}` and an oracle that tags
+    the good state :math:`\ket{1}`. In this case, :math:`a=\sin^2(\frac{\pi}{16})\approx 0.03806`.
 
-    ::
-
-        from qrisp import z, ry, QuantumBool, amplitude_amplification
-        import numpy as np
-
-        def state_function(qb):
-            ry(np.pi/8,qb)
-
-        def oracle_function(qb):
-            z(qb)
-
-        qb = QuantumBool()
-
-        state_function(qb)
-
+    >>> import numpy as np
+    >>> from qrisp import QuantumBool, amplitude_amplification, ry, z
+    >>>
+    >>> def state_function(qb):
+    ...     ry(np.pi / 8, qb)
+    >>>
+    >>> def oracle_function(qb):
+    ...     z(qb)
+    >>>
+    >>> qb = QuantumBool()
+    >>> state_function(qb)
     >>> qb.qs.statevector(decimals=5)
-    0.98079∣False⟩+0.19509∣True⟩
+    0.98079*|False> + 0.19509*|True>
 
     We can enhance the probability of measuring the good state with amplitude amplification:
 
@@ -130,7 +131,7 @@ def amplitude_amplification(
     if isinstance(args, (QuantumVariable, QuantumArray)):
         args = [args]
 
-    if check_for_tracing_mode():
+    if is_tracing():
         for _ in jrange(iter):
             oracle_function(*args, **kwargs_oracle)
             reflection(
@@ -149,3 +150,117 @@ def amplitude_amplification(
                     state_function=state_function,
                     reflection_indices=reflection_indices,
                 )
+
+
+def _ylc_phases(p_min: float, delta: float) -> tuple[np.ndarray, np.ndarray]:
+    """Compute Yoder--Low--Chuang fixed-point amplitude amplification phases ``(alphas, betas)``."""
+    if not (0.0 < p_min <= 1.0):
+        raise ValueError(f"Expected p_min in (0, 1], got {p_min}.")
+    if not (0.0 < delta < 1.0):
+        raise ValueError(f"Expected delta in (0, 1), got {delta}.")
+
+    if p_min >= 1.0 - delta:
+        return np.array([], dtype=float), np.array([], dtype=float)
+
+    arccosh_inv_delta = np.arccosh(1.0 / np.sqrt(delta))
+    L_min = arccosh_inv_delta / np.arctanh(np.sqrt(p_min))
+    num_iters = int(np.ceil((L_min - 1.0) / 2.0))
+
+    L = 2 * num_iters + 1
+    sqrt_1_m_gamma2 = np.tanh(arccosh_inv_delta / L)
+    j = np.arange(1, num_iters + 1, dtype=float)
+    alphas = 2.0 * np.arctan2(1.0, np.tan(2.0 * np.pi * j / L) * sqrt_1_m_gamma2)
+    betas = -alphas[::-1]
+    return alphas, betas
+
+
+def fixed_point_amplitude_amplification(  # noqa: PLR0913, PLR0917
+    args: QuantumVariable | QuantumArray | Sequence[QuantumVariable | QuantumArray],
+    state_function: Callable,
+    oracle_function: Callable,
+    p_min: float,
+    delta: float = 1e-2,
+    kwargs_oracle: dict[str, Any] | None = None,
+    reflection_indices: list[int] | None = None,
+) -> None:
+    r"""Perform `fixed-point quantum amplitude amplification <https://arxiv.org/abs/1409.3305>`_.
+
+    Unlike standard :func:`amplitude_amplification`, which can overshoot the target state
+    when the exact success probability :math:`p` is unknown, fixed-point amplitude
+    amplification (Yoder, Low, & Chuang, 2014) guarantees a final success probability of
+    at least :math:`1 - \delta` for every initial success probability :math:`p \ge p_{\min}`,
+    using :math:`O(\frac{1}{\sqrt{p_{\min}}} \log(1/\delta))` queries.
+
+    Parameters
+    ----------
+    args : QuantumVariable | QuantumArray | Sequence[QuantumVariable | QuantumArray]
+        The quantum variable, array, or collection thereof on which amplitude amplification
+        is performed. These variables must already be prepared in the initial state
+        :math:`\ket{\Psi}` before calling this method.
+    state_function : Callable
+        A Python function preparing the state :math:`\ket{\Psi}` from the zero state,
+        following the same unpacking convention as :func:`amplitude_amplification`.
+    oracle_function : Callable
+        A Python function ``oracle_function(*args, phase=beta, **kwargs_oracle)`` applying
+        a phase shift :math:`e^{i \beta}` to the good subspace (i.e.,
+        :math:`I - (1 - e^{i \beta}) \Pi_{\mathrm{good}}`).
+    p_min : float
+        Lower bound on the initial success probability, in ``(0, 1]``.
+    delta : float, optional
+        Upper bound on the failure probability after amplification, in ``(0, 1)``.
+        The final success probability is at least ``1 - delta``. Default is ``1e-2``.
+    kwargs_oracle : dict, optional
+        Additional keyword arguments forwarded to ``oracle_function``. Default is ``None``.
+    reflection_indices : list[int], optional
+        Indices of flattened ``args`` on which to perform the diffusion reflection
+        (oblivious variant). By default, reflects on all variables in ``args``.
+        When reflecting on a subset of variables, the ``1 - delta`` guarantee
+        requires ``p_min`` to lower-bound the success probability in every
+        occupied invariant subspace (not only the marginal probability).
+
+    Raises
+    ------
+    ValueError
+        If ``p_min`` is not in ``(0, 1]`` or ``delta`` is not in ``(0, 1)``.
+
+    Examples
+    --------
+    Amplify a state with unknown success probability :math:`p \ge 0.03` to at least
+    :math:`1 - \delta = 0.99`:
+
+    >>> import numpy as np
+    >>> from qrisp import QuantumBool, fixed_point_amplitude_amplification, p, ry
+    >>>
+    >>> def state_function(qb):
+    ...     ry(np.pi / 8, qb)
+    >>>
+    >>> def oracle_function(qb, phase):
+    ...     p(phase, qb)
+    >>>
+    >>> qb = QuantumBool()
+    >>> state_function(qb)
+    >>> fixed_point_amplitude_amplification([qb], state_function, oracle_function, p_min=0.03, delta=0.01)
+    >>> qb.get_measurement()[True] >= 0.99
+    True
+
+    """
+    alphas, betas = _ylc_phases(p_min, delta)
+    if len(alphas) == 0:
+        return
+
+    if kwargs_oracle is None:
+        kwargs_oracle = {}
+
+    if isinstance(args, (QuantumVariable, QuantumArray)):
+        args = [args]
+
+    alphas, betas = (jnp.asarray(alphas), jnp.asarray(betas)) if is_tracing() else (alphas.tolist(), betas.tolist())
+
+    for i in jrange(len(alphas)):
+        oracle_function(*args, phase=betas[i], **kwargs_oracle)
+        reflection(
+            args,
+            state_function=state_function,
+            phase=-alphas[i],
+            reflection_indices=reflection_indices,
+        )

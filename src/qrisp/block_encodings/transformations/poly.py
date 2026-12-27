@@ -55,54 +55,47 @@ def apply_poly(self, p: "ArrayLike", kind: Literal["Polynomial", "Chebyshev"] = 
     --------
     Define a Hermitian matrix $A$ and a vector $\vec{b}$.
 
-    ::
-
-        import numpy as np
-
-        A = np.array([[0.73255474, 0.14516978, -0.14510851, -0.0391581],
-                    [0.14516978, 0.68701415, -0.04929867, -0.00999921],
-                    [-0.14510851, -0.04929867, 0.76587818, -0.03420339],
-                    [-0.0391581, -0.00999921, -0.03420339, 0.58862043]])
-
-        b = np.array([0, 1, 1, 1])
+    >>> import numpy as np
+    >>>
+    >>> A = np.array([[0.73255474, 0.14516978, -0.14510851, -0.0391581],
+    ...               [0.14516978, 0.68701415, -0.04929867, -0.00999921],
+    ...               [-0.14510851, -0.04929867, 0.76587818, -0.03420339],
+    ...               [-0.0391581, -0.00999921, -0.03420339, 0.58862043]])
+    >>> b = np.array([0, 1, 1, 1])
 
     Generate a block-encoding $A$ of and use :meth:`poly` to find a block-encoding of $p(A)$.
 
-    ::
-
-        from qrisp import QuantumVariable, prepare, terminal_sampling
-        from qrisp.block_encodings import BlockEncoding
-
-        BA = BlockEncoding.from_array(A)
-
-        BA_poly = BA.poly(np.array([1.,2.,1.]))
-
-        # Prepares operand variable in state |b>
-        def prep_b():
-            operand = QuantumVariable(2)
-            prepare(operand, b)
-            return operand
-
-        @terminal_sampling
-        def main():
-            operand = BA_poly.apply_rus(prep_b)()
-            return operand
-
-        res_dict = main()
-        amps = np.sqrt([res_dict.get(i, 0) for i in range(len(b))])
+    >>> from qrisp import QuantumVariable, prepare, terminal_sampling
+    >>> from qrisp.block_encodings import BlockEncoding
+    >>>
+    >>> BA = BlockEncoding.from_array(A)
+    >>> BA_poly = BA.poly(np.array([1., 2., 1.]))
+    >>>
+    >>> # Prepares operand variable in state |b>
+    >>> def prep_b():
+    ...     operand = QuantumVariable(2)
+    ...     prepare(operand, b)
+    ...     return operand
+    >>>
+    >>> @terminal_sampling
+    ... def main():
+    ...     operand = BA_poly.apply_rus(prep_b)()
+    ...     return operand
+    >>>
+    >>> res_dict = main()
+    >>> amps = np.sqrt([res_dict.get(i, 0) for i in range(len(b))])
 
     Finally, compare the quantum simulation result with the classical solution:
 
-    ::
-
-        c = (np.eye(4) + 2 * A + A @ A) @ b
-        c = c / np.linalg.norm(c)
-
-        print("QUANTUM SIMULATION\n", amps, "\nCLASSICAL SOLUTION\n", c)
-        # QUANTUM SIMULATION
-        # [0.02986315 0.57992481 0.62416743 0.52269535]
-        # CLASSICAL SOLUTION
-        # [-0.02986321  0.57992485  0.6241675   0.52269522]
+    >>> c = (np.eye(4) + 2 * A + A @ A) @ b
+    >>> c = c / np.linalg.norm(c)
+    >>> print("QUANTUM SIMULATION\n", amps, "\nCLASSICAL SOLUTION\n", c)  # doctest: +SKIP
+    QUANTUM SIMULATION
+     [0.02986315 0.57992481 0.62416743 0.52269535]
+    CLASSICAL SOLUTION
+     [-0.02986321  0.57992485  0.6241675   0.52269522]
+    >>> np.allclose(amps, np.abs(c), atol=1e-4)
+    True
 
     """
     from qrisp.algorithms.gqsp import GQET

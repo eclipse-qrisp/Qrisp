@@ -694,6 +694,7 @@ class QubitOperator(Hamiltonian):
         M, N = new_matrix.shape
         n = max(int(np.ceil(np.log2(M))), int(np.ceil(np.log2(N))))
 
+        new_matrix.sum_duplicates()
         new_matrix.eliminate_zeros()
 
         rows, cols = new_matrix.nonzero()

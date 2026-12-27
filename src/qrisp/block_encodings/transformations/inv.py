@@ -78,57 +78,50 @@ def apply_inv(self, eps: float, kappa: float, method: Literal["QET", "QSVT", "GQ
 
     First, define a Hermitian matrix $A$ and a right-hand side vector $\vec{b}$.
 
-    ::
-
-        import numpy as np
-
-        A = np.array([[0.73255474, 0.14516978, -0.14510851, -0.0391581],
-                    [0.14516978, 0.68701415, -0.04929867, -0.00999921],
-                    [-0.14510851, -0.04929867, 0.76587818, -0.03420339],
-                    [-0.0391581, -0.00999921, -0.03420339, 0.58862043]])
-
-        b = np.array([0, 1, 1, 1])
-
-        kappa = np.linalg.cond(A)
-        print("Condition number of A: ", kappa)
-        # Condition number of A:  1.8448536035491883
+    >>> import numpy as np
+    >>>
+    >>> A = np.array([[0.73255474, 0.14516978, -0.14510851, -0.0391581],
+    ...               [0.14516978, 0.68701415, -0.04929867, -0.00999921],
+    ...               [-0.14510851, -0.04929867, 0.76587818, -0.03420339],
+    ...               [-0.0391581, -0.00999921, -0.03420339, 0.58862043]])
+    >>> b = np.array([0, 1, 1, 1])
+    >>>
+    >>> kappa = np.linalg.cond(A)
+    >>> print("Condition number of A: ", kappa)  # doctest: +SKIP
+    Condition number of A:  1.8448536035491883
 
     Generate a block-encoding of $A$ and use :meth:`inv` to find a block-encoding approximating $A^{-1}$.
 
-    ::
-
-        from qrisp import QuantumVariable, prepare, terminal_sampling
-        from qrisp.block_encodings import BlockEncoding
-
-        BA = BlockEncoding.from_array(A)
-
-        BA_inv = BA.inv(0.01, 2)
-
-        # Prepares operand variable in state |b>
-        def prep_b():
-            operand = QuantumVariable(2)
-            prepare(operand, b)
-            return operand
-
-        @terminal_sampling
-        def main():
-            operand = BA_inv.apply_rus(prep_b)()
-            return operand
-
-        res_dict = main()
-        amps = np.sqrt([res_dict.get(i, 0) for i in range(len(b))])
+    >>> from qrisp import QuantumVariable, prepare, terminal_sampling
+    >>> from qrisp.block_encodings import BlockEncoding
+    >>>
+    >>> BA = BlockEncoding.from_array(A)
+    >>> BA_inv = BA.inv(0.01, 2)
+    >>>
+    >>> # Prepares operand variable in state |b>
+    >>> def prep_b():
+    ...     operand = QuantumVariable(2)
+    ...     prepare(operand, b)
+    ...     return operand
+    >>>
+    >>> @terminal_sampling
+    ... def main():
+    ...     operand = BA_inv.apply_rus(prep_b)()
+    ...     return operand
+    >>>
+    >>> res_dict = main()
+    >>> amps = np.sqrt([res_dict.get(i, 0) for i in range(len(b))])
 
     Finally, compare the quantum simulation result with the classical solution:
 
-    ::
-
-        c = (np.linalg.inv(A) @ b) / np.linalg.norm(np.linalg.inv(A) @ b)
-
-        print("QUANTUM SIMULATION\n", amps, "\nCLASSICAL SOLUTION\n", c)
-        # QUANTUM SIMULATION
-        # [0.02844496 0.55538449 0.53010186 0.64010231]
-        # CLASSICAL SOLUTION
-        # [0.02944539 0.55423278 0.53013239 0.64102936]
+    >>> c = (np.linalg.inv(A) @ b) / np.linalg.norm(np.linalg.inv(A) @ b)
+    >>> print("QUANTUM SIMULATION\n", amps, "\nCLASSICAL SOLUTION\n", c)  # doctest: +SKIP
+    QUANTUM SIMULATION
+     [0.02844496 0.55538449 0.53010186 0.64010231]
+    CLASSICAL SOLUTION
+     [0.02944539 0.55423278 0.53013239 0.64102936]
+    >>> np.allclose(amps, np.abs(c), atol=1e-2)
+    True
 
     """
     from qrisp.algorithms.gqsp import inversion

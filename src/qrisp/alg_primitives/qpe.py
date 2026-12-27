@@ -22,11 +22,11 @@ from qrisp.jasp import jrange
 
 
 def QPE(args, U, precision=None, target=None, iter_spec=False, ctrl_method=None, kwargs={}):
-    r"""Evaluates the `quantum phase estimation algorithm
-    <https://en.wikipedia.org/wiki/Quantum_phase_estimation_algorithm>`_.
+    r"""Evaluates the quantum phase estimation algorithm.
 
     The unitary to estimate is expected to be given as Python function, which is called
-    on ``args``.
+    on ``args``. For background, see the `quantum phase estimation algorithm
+    <https://en.wikipedia.org/wiki/Quantum_phase_estimation_algorithm>`_.
 
     Parameters
     ----------
@@ -65,58 +65,56 @@ def QPE(args, U, precision=None, target=None, iter_spec=False, ctrl_method=None,
     Examples
     --------
     We define a function that applies two phase gates onto its input and estimate the
-    applied phase. ::
+    applied phase:
 
-        from qrisp import p, QuantumVariable, QPE, multi_measurement, h
-        import numpy as np
-
-        def U(qv):
-            x = 0.5
-            y = 0.125
-
-            p(x*2*np.pi, qv[0])
-            p(y*2*np.pi, qv[1])
-
-        qv = QuantumVariable(2)
-
-        h(qv)
-
-        res = QPE(qv, U, precision = 3)
-
-        res = QPE(qv, U, precision = 3)
-
-    >>> multi_measurement([qv, res])
-    {('00', 0.0): 0.25,
-     ('10', 0.5): 0.25,
-     ('01', 0.125): 0.25,
-     ('11', 0.625): 0.25}
-    >>> res.qs.depth()
+    >>> import numpy as np
+    >>> from qrisp import QPE, QuantumVariable, h, multi_measurement, p
+    >>>
+    >>> def U(qv):
+    ...     x = 0.5
+    ...     y = 0.125
+    ...     p(x * 2 * np.pi, qv[0])
+    ...     p(y * 2 * np.pi, qv[1])
+    >>>
+    >>> qv = QuantumVariable(2)
+    >>> h(qv)
+    >>> res = QPE(qv, U, precision=3)
+    >>> meas = multi_measurement([qv, res])
+    >>> print(meas)  # doctest: +SKIP
+    {('00', 0.0): 0.25, ('10', 0.5): 0.25, ('01', 0.125): 0.25, ('11', 0.625): 0.25}
+    >>> sorted(meas)
+    [('00', 0.0), ('01', 0.125), ('10', 0.5), ('11', 0.625)]
+    >>> np.allclose(list(meas.values()), 0.25, atol=0.05)
+    True
+    >>> depth_plain = res.qs.depth()
+    >>> print(depth_plain)  # doctest: +SKIP
     66
 
     During the phase estimation, ``U`` is called $2^{\text{precision}}$ times. We can
     reduce that number by abusing that we can bundle repeated calls into a single call
-    with a modified phase. ::
+    with a modified phase:
 
-        def U(qv, iter = None):
-            x = 0.5
-            y = 0.125
-
-            p(x*2*np.pi*iter, qv[0])
-            p(y*2*np.pi*iter, qv[1])
-
-        qv = QuantumVariable(2)
-
-        h(qv)
-
-        res = QPE(qv, U, precision = 3, iter_spec = True)
-
-    >>> multi_measurement([qv, res])
-    {('00', 0.0): 0.25,
-     ('10', 0.5): 0.25,
-     ('01', 0.125): 0.25,
-     ('11', 0.625): 0.25}
-    >>> res.qs.depth()
+    >>> def U(qv, iter=None):
+    ...     x = 0.5
+    ...     y = 0.125
+    ...     p(x * 2 * np.pi * iter, qv[0])
+    ...     p(y * 2 * np.pi * iter, qv[1])
+    >>>
+    >>> qv = QuantumVariable(2)
+    >>> h(qv)
+    >>> res = QPE(qv, U, precision=3, iter_spec=True)
+    >>> meas = multi_measurement([qv, res])
+    >>> print(meas)  # doctest: +SKIP
+    {('00', 0.0): 0.25, ('10', 0.5): 0.25, ('01', 0.125): 0.25, ('11', 0.625): 0.25}
+    >>> sorted(meas)
+    [('00', 0.0), ('01', 0.125), ('10', 0.5), ('11', 0.625)]
+    >>> np.allclose(list(meas.values()), 0.25, atol=0.05)
+    True
+    >>> depth_iter = res.qs.depth()
+    >>> print(depth_iter)  # doctest: +SKIP
     34
+    >>> depth_iter < depth_plain
+    True
 
     """
     from qrisp import QuantumFloat, control
