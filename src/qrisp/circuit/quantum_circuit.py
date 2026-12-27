@@ -1512,6 +1512,8 @@ class QuantumCircuit:
         """Handle the XLA accelerated compilation fast path."""
         if isinstance(operation_or_instruction, Instruction):
             self.data.append(operation_or_instruction)
+            if operation_or_instruction.op.abstract_params:
+                self.abstract_params.update(operation_or_instruction.op.abstract_params)
             return
         if self.xla_mode <= 1:
             if not isinstance(qubits, list):
@@ -1527,6 +1529,8 @@ class QuantumCircuit:
                         f"{qubits} in accelerated compilation mode "
                         "(allowed is type List[Qubit])."
                     )
+        if operation_or_instruction.abstract_params:
+            self.abstract_params.update(operation_or_instruction.abstract_params)
         self.data.append(Instruction(operation_or_instruction, qubits, clbits))
 
     def _apply_broadcast(

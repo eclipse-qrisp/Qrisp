@@ -348,6 +348,13 @@ Other New Features
 Bug Fixes
 ---------
 
+* Fixed symbolic ``abstract_params`` being dropped during ``fast_append``
+  (``xla_mode > 0``) and :func:`~qrisp.QuantumCircuit.transpile`, which caused
+  :meth:`~qrisp.QuantumCircuit.bind_parameters` to skip fused composite gates
+  (e.g. from ``fuse_adjacents`` inside ``compile()``) and leave unbound SymPy
+  expressions in the circuit. Also cleared stale ``abstract_params`` in
+  :meth:`~qrisp.Operation.bind_parameters`.
+
 * Fixed :meth:`QubitOperator.expectation_value <qrisp.operators.qubit.QubitOperator.expectation_value>`
   in Jasp mode for quantum types whose decoder does not return the measured
   integer, such as a :ref:`QuantumFloat` with a non-zero exponent or a signed
@@ -1270,6 +1277,10 @@ Development
   docstring examples to be doctest-compatible
   (`PR #1102 <https://github.com/eclipse-qrisp/Qrisp/pull/1102>`_).
 
+* The ``q_switch`` cutoff tests now check for the expected warning, so it
+  doesn't show up in the test output
+  (`PR #1119 <https://github.com/eclipse-qrisp/Qrisp/pull/1119>`_).
+
 Dependency Upgrades
 -------------------
 
@@ -1329,3 +1340,4 @@ First Time Contributors 🎉
 * `JiriGuthJarkovsky <https://github.com/JiriGuthJarkovsky>`_
 * `Joswin-10 <https://github.com/Joswin-10>`_
 * `Mittalnew <https://github.com/Mittalnew>`_
+* `Ujjawal0711 <https://github.com/Ujjawal0711>`_
