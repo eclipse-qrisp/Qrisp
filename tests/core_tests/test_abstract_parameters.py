@@ -166,3 +166,13 @@ def test_operation_bind_parameters_clears_abstract_params():
     assert bound_op.abstract_params == set()
     assert bound_op.definition.abstract_params == set()
     assert np.isclose(bound_op.params[0], 0.2)
+
+    # Re-binding an already-bound operation must not fail due to stale lambdified_params
+    rebound_op = bound_op.bind_parameters({gamma: 0.5})
+    assert rebound_op.abstract_params == set()
+    assert np.isclose(rebound_op.params[0], 0.2)
+
+    # Original operation's cache remains intact and reusable
+    assert hasattr(op, "lambdified_params")
+    bound_op_2 = op.bind_parameters({gamma: 1.0})
+    assert np.isclose(bound_op_2.params[0], 0.4)

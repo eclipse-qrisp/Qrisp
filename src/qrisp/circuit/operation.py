@@ -414,6 +414,8 @@ class Operation:
         res = self.copy()
         res.params = new_params
         res.abstract_params = set()
+        if hasattr(res, "lambdified_params"):
+            del res.lambdified_params
 
         if res.definition is not None:
             res.definition = res.definition.bind_parameters(subs_dic)
