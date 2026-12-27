@@ -277,7 +277,7 @@ def _toggle_from_parent(anc, target, parent, ctrl):
     _x_cond(parent == -1, at_root, below_parent)
 
 
-def _toggle_from_parent_and_index(anc, index_qubit, target, parent, ctrl):
+def _toggle_from_parent_and_index(anc, index_qubit, target, parent, ctrl, method="gidney"):
     """Flip ``anc[target]`` conditioned on ``anc[parent]`` and ``index_qubit``.
 
     As above, ``parent == -1`` means there is no parent node to condition on.
@@ -287,10 +287,10 @@ def _toggle_from_parent_and_index(anc, index_qubit, target, parent, ctrl):
         if ctrl is None:
             cx(index_qubit, anc[target])
         else:
-            mcx([index_qubit, ctrl], anc[target])
+            mcx([index_qubit, ctrl], anc[target], method=method)
 
     def below_parent():
-        mcx([index_qubit, anc[parent]], anc[target])
+        mcx([index_qubit, anc[parent]], anc[target], method=method)
 
     _x_cond(parent == -1, at_root, below_parent)
 
@@ -298,29 +298,29 @@ def _toggle_from_parent_and_index(anc, index_qubit, target, parent, ctrl):
 def _bounce(anc, index, n, d, ctrl):
     """Cross to the sibling subtree at depth ``d`` of a tree over ``n`` index qubits.
 
-    Retargets the node one level up, then descends again on the index qubit for
-    this depth.
+    Uncomputes ``anc[d]`` to ``|0>`` with a measurement-based Gidney uncompute
+    (0 T-gates), retargets ``anc[d - 1]`` to the sibling, and recomputes
+    ``anc[d]`` from ``|0>`` with a Gidney AND (4 T-gates).
     """
+    _up(anc, index, n, d, ctrl)
     _toggle_from_parent(anc, d - 1, d - 2, ctrl)
-    with control(anc[d - 1]):
-        x(anc[d])
-    _toggle_from_parent_and_index(anc, index[n - 1 - d], d, d - 2, ctrl)
+    _down(anc, index, n, d, ctrl)
 
 
 def _down(anc, index, n, d, ctrl):
     """Descend into the zero child at depth ``d``.
 
     The surrounding x gates flip the index qubit so that the toggle triggers on it
-    being 0 rather than 1.
+    being 0 rather than 1. ``anc[d]`` starts in ``|0>``, so Gidney AND applies.
     """
     x(index[n - 1 - d])
-    _toggle_from_parent_and_index(anc, index[n - 1 - d], d, d - 1, ctrl)
+    _toggle_from_parent_and_index(anc, index[n - 1 - d], d, d - 1, ctrl, method="gidney")
     x(index[n - 1 - d])
 
 
 def _up(anc, index, n, d, ctrl):
-    """Ascend out of the one child at depth ``d``; the inverse of the toggle in _down."""
-    _toggle_from_parent_and_index(anc, index[n - 1 - d], d, d - 1, ctrl)
+    """Ascend out of the one child at depth ``d``, uncomputing ``anc[d]`` to ``|0>``."""
+    _toggle_from_parent_and_index(anc, index[n - 1 - d], d, d - 1, ctrl, method="gidney_inv")
 
 
 def _apply_leaf_pair(anc, d, first, second, operands, ctrl):  # noqa: PLR0913, PLR0917
@@ -435,12 +435,12 @@ def _q_switch_tree(  # noqa: PLR0913, PLR0917
     )
 
     # Go back from the last leaf. The walk stopped short of the full 2**n leaves,
-    # so the levels where that shortfall has a set bit need one extra retarget on
-    # the way out.
+    # so the levels where that shortfall has a set bit stopped on the zero child
+    # and must toggle to the one child before _up uncomputes anc[d] to |0>.
     diff = 2**n - branch_amount
     for j in xrange(0, n):
-        _up(anc, index, n, n - j - 1, ctrl)
         _x_cond((diff >> j) & 1, lambda: _toggle_from_parent(anc, n - j - 1, n - j - 2, ctrl), lambda: None)
+        _up(anc, index, n, n - j - 1, ctrl)
 
     anc.delete()
 
