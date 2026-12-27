@@ -28,8 +28,12 @@ from qrisp import (
     control,
     cuccaro_adder,
     gidney_adder,
+    h,
+    invert,
     mcx,
     measure,
+    s,
+    s_dg,
     x,
 )
 from qrisp.alg_primitives.arithmetic.adders.gidney_adder import _extract_bit
@@ -821,6 +825,10 @@ def test_gidney_adder_t_depth_significantly_lower_than_cuccaro():
 @pytest.mark.parametrize(
     "n, use_c_in, use_c_out, use_ctrl",
     [
+        (1, False, False, True),  # n=1 controlled: one write via scratch qubit
+        (1, True, False, True),  # n=1 controlled with c_in: c_in costs no extra T
+        (1, False, True, True),  # n=1 controlled with c_out
+        (2, False, False, True),  # small controlled instance
         (3, True, False, False),  # c_in-only overhead without control term
         (3, False, True, False),  # c_out-only ladder extension
         (3, False, False, True),  # ctrl-only linear T contribution at small n
@@ -829,46 +837,25 @@ def test_gidney_adder_t_depth_significantly_lower_than_cuccaro():
     ],
 )
 def test_gidney_adder_t_count_formula_with_optional_inputs(n, use_c_in, use_c_out, use_ctrl):
-    """Verify explicit T-count formula from 4*(n-1) plus optional-input terms.
+    """Verify the T-count formula for the controlled and uncontrolled adder.
 
-    Base (no optional inputs):
-        T(n) = 4*(n-1)
+    Uncontrolled:
+        T = 4 * (width - 1)
 
-    Optional contributions:
-        - c_out extends the ladder by one bit: +4
-        - ctrl adds a linear term from controlled two-control mcx gates:
-                            (n + 1) * tau
-          where tau is backend-specific T-count of one controlled two-control mcx
-        - c_in with ctrl adds one extra forward gidney logical-AND: +4
+    Controlled:
+        T = 8 * width - 4
+
+    ``width = n + int(use_c_out)``.  This is arXiv:1709.06648: ``4 * (width - 1)``
+    for the uncontrolled adder (Fig. 1) and ``width`` nested Fig. 4a blocks of
+    8 T, minus the carry AND of the top block, for the controlled adder.
+    Every controlled write is a 4-T Gidney AND into a clean ancilla (a freed
+    carry qubit, or the scratch qubit for the MSB and for ``n = 1``).
+    ``c_in`` is the bit-0 carry, so it adds no T gates.
     """
-    # Calibrate backend-specific controlled two-control mcx T-cost (tau)
-    # from a ctrl-only reference instance:
-    # T = 4*(n_ref-1) + (n_ref+1)*tau
-    n_ref = 3
-    a_ref = QuantumFloat(n_ref)
-    b_ref = QuantumFloat(n_ref)
-    a_ref[:] = 2
-    b_ref[:] = 3
-    ctrl_ref = QuantumBool()
-    x(ctrl_ref[0])
-    with control(ctrl_ref):
-        gidney_adder(a_ref, b_ref)
-    qc_ref = b_ref.qs.compile(compile_mcm=True).transpile()
-    ops_ref = qc_ref.count_ops()
-    t_count_ref = ops_ref.get("t", 0) + ops_ref.get("t_dg", 0)
-    numerator = t_count_ref - 4 * (n_ref - 1)
-    assert numerator % (n_ref + 1) == 0
-
-    # defined to take into consideration how a backend transpiles the controlled
-    # two-control mcx, which is the dominant contribution to the ctrl term's T-count
-    # used to verify the T count as described in abstract and in the formula comments above.
-    tau = numerator // (n_ref + 1)
-    ctrl_only_const = t_count_ref - 8 * n_ref
-
     a = QuantumFloat(n)
     b = QuantumFloat(n)
-    a[:] = 2
-    b[:] = 3
+    a[:] = min(2, 2**n - 1)
+    b[:] = min(3, 2**n - 1)
 
     c_in = QuantumBool() if use_c_in else None
     c_out = QuantumBool() if use_c_out else None
@@ -889,17 +876,13 @@ def test_gidney_adder_t_count_formula_with_optional_inputs(n, use_c_in, use_c_ou
     ops = qc.count_ops()
     t_count = ops.get("t", 0) + ops.get("t_dg", 0)
 
+    width = n + int(use_c_out)
     if not use_ctrl:
-        expected_t_count = 4 * (n - 1 + int(use_c_out))
+        expected_t_count = 4 * (width - 1)
     else:
-        expected_t_count = 4 * (n - 1 + int(use_c_out) + int(use_c_in)) + (n + 1) * tau
+        expected_t_count = 8 * width - 4
 
     assert t_count == expected_t_count
-
-    # Verify the abstract's 8n + O(1) scaling for ctrl-only (ideal tau=4).
-    if use_ctrl and (not use_c_in) and (not use_c_out):
-        if tau == 4:
-            assert t_count == 8 * n + ctrl_only_const
 
 
 @pytest.mark.parametrize(
@@ -1203,3 +1186,104 @@ def test_gidney_adder_dynamic_mode_with_control():
                     A, B = main(N, L, j, k)
                     assert A == j
                     assert B == (k + j) % (2**L)
+
+
+def _reference_controlled_add(a_qubits, b_qubits, ctrl):
+    """Apply the exact controlled addition used as the reference."""
+    for i in range(min(len(a_qubits), len(b_qubits))):
+        suffix = b_qubits[i:]
+        for j in reversed(range(len(suffix))):
+            mcx([ctrl, a_qubits[i], *suffix[:j]], suffix[j], method="gray")
+
+
+@pytest.mark.parametrize("b_val", [0b01, 0b10, 0b11])
+def test_gidney_adder_controlled_dirty_target_one(b_val):
+    """Check controlled addition when the target has bits set to 1.
+
+    The Gidney AND only works on a target in ``|0>``. If a target bit is 1,
+    it adds a wrong phase. Here ``a`` is in superposition and ``b`` has 1s,
+    so the wrong phase stops ``a`` from returning to 0 after we undo the
+    addition.
+    """
+    n = 2
+    a = QuantumFloat(n)
+    b = QuantumFloat(n)
+    ctrl = QuantumBool()
+    b[:] = b_val
+    x(ctrl[0])
+
+    for qb in a:
+        h(qb)
+        s(qb)
+
+    with control(ctrl[0]):
+        gidney_adder(a, b)
+
+    with invert():
+        _reference_controlled_add(list(a), list(b), ctrl[0])
+
+    for qb in a:
+        s_dg(qb)
+        h(qb)
+
+    assert a.get_measurement() == {0: 1.0}
+    assert b.get_measurement() == {b_val: 1.0}
+
+
+@pytest.mark.parametrize("use_control_env", [False, True])
+@pytest.mark.parametrize("n", [1, 2, 3])
+def test_gidney_adder_controlled_all_target_and_control_states(n, use_control_env):
+    """Try every summand, target and control state for the controlled adder."""
+    for a_val in range(2**n):
+        for b_val in range(2**n):
+            for ctrl_val in (0, 1):
+                a = QuantumFloat(n)
+                b = QuantumFloat(n)
+                ctrl = QuantumBool()
+                a[:] = a_val
+                b[:] = b_val
+                if ctrl_val:
+                    x(ctrl[0])
+
+                if use_control_env:
+                    with control(ctrl[0]):
+                        gidney_adder(a, b)
+                else:
+                    gidney_adder(a, b, ctrl=ctrl[0])
+
+                assert a.get_measurement() == {a_val: 1.0}
+                assert b.get_measurement() == {(b_val + ctrl_val * a_val) % (2**n): 1.0}
+
+
+@pytest.mark.parametrize("use_c_out", [False, True])
+@pytest.mark.parametrize("use_control_env", [False, True])
+@pytest.mark.parametrize("n", [1, 2])
+def test_gidney_adder_controlled_all_states_with_carries(n, use_control_env, use_c_out):
+    """Try every target, control, carry-in and carry-out state."""
+    for a_val in range(2**n):
+        for b_val in range(2**n):
+            for ctrl_val in (0, 1):
+                for c_in_val in (0, 1):
+                    a = QuantumFloat(n)
+                    b = QuantumFloat(n)
+                    ctrl = QuantumBool()
+                    c_in = QuantumBool()
+                    c_out = QuantumBool() if use_c_out else None
+                    a[:] = a_val
+                    b[:] = b_val
+                    if ctrl_val:
+                        x(ctrl[0])
+                    if c_in_val:
+                        x(c_in[0])
+
+                    if use_control_env:
+                        with control(ctrl[0]):
+                            gidney_adder(a, b, c_in=c_in, c_out=c_out)
+                    else:
+                        gidney_adder(a, b, c_in=c_in, c_out=c_out, ctrl=ctrl[0])
+
+                    total = b_val + ctrl_val * (a_val + c_in_val)
+                    assert a.get_measurement() == {a_val: 1.0}
+                    assert b.get_measurement() == {total % (2**n): 1.0}
+                    if use_c_out:
+                        assert c_out.get_measurement() == {total // (2**n): 1.0}
