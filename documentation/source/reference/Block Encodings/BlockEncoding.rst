@@ -28,7 +28,7 @@ Constructors
    * - :func:`~qrisp.block_encodings.BlockEncoding.from_projector`
      - Constructs a BlockEncoding of a projector.
 
-.. toctree:: 
+.. toctree::
    :hidden:
 
    methods/from_array
