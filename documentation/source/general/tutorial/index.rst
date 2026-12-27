@@ -45,7 +45,7 @@ shifting away from low-level circuit manipulation and toward intuitive, high-lev
         +++
         **Getting familiar with Qrisp**
 
-        .. grid-item-card::
+    .. grid-item-card::
         :shadow: sm
         :text-align: center
 
@@ -268,7 +268,7 @@ Explore the Jasp pipeline to build highly performant algorithms, and ensure your
         +++
         **Fault-Tolerant compilation**
 
-.. grid:: 1 1 1 2
+.. grid:: 1 1 2 2
 
     .. grid-item-card::
         :shadow: sm
@@ -287,8 +287,6 @@ Explore the Jasp pipeline to build highly performant algorithms, and ensure your
 
         +++
         **Using BigInteger to compile Shor's at 2048 bit**
-
-.. grid:: 1 1 2 2
 
     .. grid-item-card::
         :shadow: sm
