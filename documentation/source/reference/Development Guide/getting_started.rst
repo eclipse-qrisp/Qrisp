@@ -11,9 +11,44 @@ verifying that everything works before you make any changes.
 Environment setup
 -----------------
 
-Qrisp currently requires **Python 3.11 or later, up to and including Python 3.13**
-(``>=3.11, <3.14``). We recommend working inside a virtual
-environment (e.g. ``venv``, ``conda``, or any other tool you prefer).
+Qrisp needs **Python 3.11 or later, up to and including Python 3.13**
+(``>=3.11, <3.14``), so go ahead and set up a virtual environment with
+``venv``, ``conda``, or whatever you normally use.
+
+Supported platforms
+^^^^^^^^^^^^^^^^^^^
+
+Qrisp itself is pure Python, but some dependencies don't publish builds for
+every platform. Environment markers in ``pyproject.toml`` skip those packages
+automatically, so you don't have to install them by hand.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 18 18 64
+
+   * - Platform
+     - Status
+     - Notes
+   * - Linux
+     - Supported
+     - Full development environment.
+   * - macOS (Apple chips)
+     - Supported
+     - M-series only. ``pennylane-catalyst`` is also available.
+   * - Windows
+     - Core library only
+     - ``pyscf`` and ``pennylane-catalyst`` are unavailable, so some tests are
+       skipped.
+   * - macOS (Intel chips)
+     - Not supported
+     - ``jaxlib==0.7.1`` has no macOS ``x86_64`` wheel, so JAX is unavailable.
+
+.. warning::
+    We recommend developing on Linux or macOS with an Apple chip (M-series).
+    Windows works for the core library, but many development dependencies
+    (such as ``pyscf`` and ``pennylane-catalyst``) are not supported there.
+    **pip skips those packages automatically**, and the affected tests are skipped
+    too; see :ref:`DevGuideRunningTests`.
 
 We recommend installing Qrisp in *editable* mode so that every change you make to the source is
 reflected immediately without reinstalling:
@@ -26,32 +61,42 @@ For development you will also want the test and documentation dependencies:
 
 .. code-block:: bash
 
-    pip install -e ".[dev,docs]"
+    # Complete development environment
+    pip install -e ".[all]"
 
-.. list-table:: Optional dependency groups
+If you only need the tests and docs, this is enough:
+
+.. code-block:: bash
+
+    pip install -e ".[dev,docs,xdsl]"
+
+Optional dependency groups
+^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. list-table::
    :header-rows: 1
-   :widths: 15 40
+   :widths: 15 55
 
    * - Group
      - What it installs
    * - ``dev``
-     - Test runner (pytest), simulators (qiskit-aer, cirq), and chemistry (pyscf)
+     - Test runner, simulators, and chemistry (``pyscf``; skipped on Windows)
    * - ``docs``
      - Sphinx and related extensions for building the documentation
-   * - ``aqt``
-     - Client for AQT quantum hardware
    * - ``qiskit``
      - Qiskit Aer simulator and IBM Quantum Runtime hardware
    * - ``iqm``
      - Client for IQM quantum hardware
    * - ``catalyst``
-     - PennyLane Catalyst JIT compiler
+     - PennyLane Catalyst JIT compiler (Linux and M-series Macs only)
    * - ``xdsl``
      - xDSL compiler infrastructure
+   * - ``aqt``
+     - Client for AQT quantum hardware. Excluded from ``all``; its pytest
+       plugin also needs ``pytest-httpx``.
    * - ``all``
-     - Everything except ``aqt``: the base install plus ``dev``, ``docs``, and
-       every backend/client/compiler extra (``qiskit``, ``iqm``, ``catalyst``,
-       ``xdsl``) for a complete development environment
+     - Base install plus ``dev``, ``docs``, ``qiskit``, ``iqm``, ``catalyst``,
+       and ``xdsl``. Unsuitable packages are skipped per platform.
 
 Include the groups you need in brackets, either at install time or later:
 
@@ -78,16 +123,63 @@ Confirm that Qrisp can be imported and reports the expected version:
 
     python -c "import qrisp; from importlib.metadata import version; print(version('qrisp'))"
 
+.. _DevGuideRunningTests:
+
 Running the test suite
 ----------------------
 
-Before making any changes, confirm that the existing test suite passes on your
-machine. This gives you a clean baseline to compare against.
+Before you change anything, try to get the existing test suite passing on your
+machine. That gives you a clean baseline to compare against later.
+
+**Linux**
 
 .. code-block:: bash
 
-    # Run the full suite (note: this currently takes up to ~1 hour)
+    # Run the full suite (it currently takes up to ~1 hour)
     pytest tests/
+
+**macOS**
+
+.. code-block:: bash
+
+    # Run the full suite (it currently takes up to ~1 hour)
+    pytest tests/
+
+If you're on an Intel Mac, you're out of luck: the pinned ``jaxlib==0.7.1``
+has no macOS ``x86_64`` wheel, so JAX is not installed and Qrisp cannot run.
+Use a Mac with an Apple chip (M-series) instead.
+
+**Windows**
+
+On Windows, ``pyscf`` and ``pennylane-catalyst`` aren't supported. The ``dev``
+extra skips ``pyscf`` automatically, so the pyscf tests are deselected below.
+Skip the tests that need PennyLane or Catalyst:
+
+.. code-block:: bash
+
+    # --ignore skips a file entirely (import-time failures);
+    # --deselect removes one collected test (lazy imports).
+    # Run the full suite while skipping unsupported dependency tests
+    pytest tests/ \
+      --ignore=tests/interface_tests/test_converter_qrisp_to_qml.py \
+      --ignore=tests/jax_tests/test_catalyst_interface.py \
+      --ignore=tests/jax_tests/test_qubit_array_fusion.py \
+      --deselect=tests/operators_tests/test_pyscf_interface.py::test_pyscf_interface \
+      --deselect=tests/operators_tests/test_fermionic_to_qubit.py::test_hamiltonian_H2 \
+      --deselect=tests/operators_tests/test_VQE_electronic_structure.py::test_vqe_electronic_structure_H2 \
+      --deselect=tests/operators_tests/test_VQE_electronic_structure.py::test_jasp_vqe_electronic_structure_H2 \
+      --deselect=tests/jax_tests/test_jasp_hamiltonian_simulation.py::test_jasp_hamiltonian_simulation_H2
+
+    # Or use the Make target
+    make test-windows
+
+.. note::
+    In CI, these ignores are split between the core and
+    algorithms-and-integrations test groups.
+
+**Subsystem testing (All Platforms)**
+
+.. code-block:: bash
 
     # Run only a specific subsystem — much faster during development
     pytest tests/circuit_tests/

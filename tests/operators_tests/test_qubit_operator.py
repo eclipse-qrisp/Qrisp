@@ -21,9 +21,10 @@
 
 import numpy as np
 import pytest
+from scipy.sparse import csr_matrix
 
 from qrisp import QuantumVariable
-from qrisp.operators.qubit import X, Y, Z
+from qrisp.operators.qubit import QubitOperator, X, Y, Z
 
 
 def test_qubit_operator_mul_by_zero():
@@ -57,3 +58,12 @@ def test_change_of_basis_reconstructs_operator(operator):
     diagonal_operator = operator.change_of_basis(qv)
     U = qv.qs.compile().get_unitary()
     assert np.allclose(U.conj().T @ diagonal_operator.to_array(n) @ U, operator.to_array(n))
+
+
+def test_from_matrix_sums_duplicate_csr_entries():
+    """Verify QubitOperator.from_matrix sums duplicate CSR entries without mutating the input."""
+    matrix = csr_matrix(([0.1, 0.2, 0.3], [0, 0, 1], [0, 2, 3]), shape=(2, 2))
+    raw_data = matrix.data.copy()
+    op = QubitOperator.from_matrix(matrix)
+    np.testing.assert_array_equal(matrix.data, raw_data)
+    np.testing.assert_allclose(op.to_array(1), np.diag([0.3, 0.3]))
