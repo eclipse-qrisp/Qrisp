@@ -103,3 +103,66 @@ def test_abstract_parameters():
     inv_op = op.inverse()
 
     assert len(inv_op.params)
+
+
+def test_fast_append_preserves_abstract_params():
+    """Ensure fast_append (xla_mode > 0) propagates abstract_params on append, transpile, and fuse_adjacents."""
+    from qrisp import Instruction, QuantumCircuit, fast_append, fuse_adjacents
+    from qrisp.circuit import RZZGate
+
+    gamma = Symbol("gamma")
+
+    # 1. Direct Operation and Instruction appends under fast_append
+    for mode in (1, 2, 3):
+        qc_op = QuantumCircuit(2)
+        with fast_append(mode):
+            qc_op.append(RZZGate(0.2 * gamma), [qc_op.qubits[0], qc_op.qubits[1]])
+        assert qc_op.abstract_params == {gamma}
+
+        qc_ins = QuantumCircuit(2)
+        ins = Instruction(RZZGate(0.2 * gamma), [qc_ins.qubits[0], qc_ins.qubits[1]])
+        with fast_append(mode):
+            qc_ins.append(ins)
+        assert qc_ins.abstract_params == {gamma}
+
+    # 2. transpile() runs inside fast_append() and must preserve abstract_params
+    qc = QuantumCircuit(2)
+    qc.rzz(0.1 * gamma, 0, 1)
+    qc.rzz(0.2 * gamma, 0, 1)
+    assert qc.transpile().abstract_params == {gamma}
+
+    # 3. fuse_adjacents under fast_append(3) fuses adjacent RZZ gates via _fuse_via_transpile -> to_gate()
+    with fast_append(3):
+        qc_opt = fuse_adjacents(qc)
+
+    assert qc_opt.abstract_params == {gamma}
+    assert qc_opt.data[0].op.abstract_params == {gamma}
+
+    bound_qc = qc_opt.bind_parameters({gamma: 0.5})
+    assert bound_qc.abstract_params == set()
+    assert bound_qc.data[0].op.abstract_params == set()
+
+    transpiled = bound_qc.transpile()
+    for ins in transpiled.data:
+        assert ins.op.abstract_params == set()
+        for par in ins.op.params:
+            assert not (hasattr(par, "free_symbols") and par.free_symbols)
+        assert ins.op.get_unitary().dtype != object
+
+    expected_qc = QuantumCircuit(2)
+    expected_qc.rzz(0.15, 0, 1)
+    assert np.allclose(bound_qc.get_unitary(), expected_qc.get_unitary())
+
+
+def test_operation_bind_parameters_clears_abstract_params():
+    """Ensure Operation.bind_parameters clears abstract_params on bound composite gates."""
+    from qrisp.circuit import RZZGate
+
+    gamma = Symbol("gamma")
+    op = RZZGate(0.4 * gamma)
+    assert op.abstract_params == {gamma}
+
+    bound_op = op.bind_parameters({gamma: 0.5})
+    assert bound_op.abstract_params == set()
+    assert bound_op.definition.abstract_params == set()
+    assert np.isclose(bound_op.params[0], 0.2)
