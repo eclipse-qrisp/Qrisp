@@ -481,3 +481,104 @@ div.nbinput.container + div.nboutput.container div.output_area > img,
 div.nboutput.container + div.nboutput.container div.output_area > img {
   margin-top: 1rem;
 }
+
+/* =============================================================================
+   TUTORIAL GALLERY CARDS
+   Restrained, reference-style cards with uniform thumbnail frames, visible
+   titles/summaries, and full keyboard/touch accessibility.
+   ============================================================================= */
+
+.bd-content div.sd-card.tutorial-card {
+  background-color: var(--pst-color-background);
+  border: 1px solid var(--pst-color-border);
+  border-radius: 8px;
+  overflow: hidden;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.bd-content div.sd-card.tutorial-card:hover,
+.bd-content div.sd-card.tutorial-card:focus-within {
+  border-color: var(--pst-color-primary);
+  box-shadow: 0 4px 14px rgba(1, 89, 153, 0.08);
+  transform: translateY(-2px);
+}
+
+html[data-theme="dark"] .bd-content div.sd-card.tutorial-card:hover,
+html[data-theme="dark"] .bd-content div.sd-card.tutorial-card:focus-within {
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+
+.bd-content div.sd-card.tutorial-card .tutorial-card-img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: contain;
+  box-sizing: border-box;
+  padding: 1rem;
+  background-color: #ffffff;
+  border-bottom: 1px solid var(--pst-color-border);
+  border-radius: 0;
+}
+
+html[data-theme="dark"] .bd-content div.sd-card.tutorial-card .tutorial-card-img {
+  background-color: #f8fafc;
+  filter: none;
+}
+
+.bd-content div.sd-card.tutorial-card .sd-card-body {
+  padding: 0.9rem 1rem 0.6rem;
+  text-align: left;
+}
+
+.bd-content div.sd-card.tutorial-card .sd-card-title {
+  font-size: 0.98rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--pst-color-text-base);
+  margin-bottom: 0.4rem;
+  transition: color 0.15s ease;
+}
+
+.bd-content div.sd-card.tutorial-card:hover .sd-card-title,
+.bd-content div.sd-card.tutorial-card:focus-within .sd-card-title {
+  color: var(--pst-color-primary);
+}
+
+.bd-content div.sd-card.tutorial-card .sd-card-body p.sd-card-text {
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--pst-color-text-muted);
+  margin-bottom: 0;
+}
+
+.bd-content div.sd-card.tutorial-card .sd-card-footer {
+  background: transparent;
+  border-top: none;
+  padding: 0 1rem 0.9rem;
+  text-align: left;
+}
+
+.bd-content div.sd-card.tutorial-card .sd-card-footer p.sd-card-text {
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--pst-color-text-muted);
+  margin-bottom: 0;
+}
+
+.bd-content div.sd-card.tutorial-card a.sd-stretched-link:focus-visible {
+  outline: 2px solid var(--pst-color-primary);
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bd-content div.sd-card.tutorial-card,
+  .bd-content div.sd-card.tutorial-card .sd-card-title {
+    transition: none;
+  }
+
+  .bd-content div.sd-card.tutorial-card:hover,
+  .bd-content div.sd-card.tutorial-card:focus-within {
+    transform: none;
+  }
+}
