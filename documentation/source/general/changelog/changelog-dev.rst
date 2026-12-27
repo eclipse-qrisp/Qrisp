@@ -892,6 +892,13 @@ Compatibility
 New Tutorials/ Updated Documentation
 -------------------------------------
 
+* Fixed and reworked the
+  :doc:`Portfolio Rebalancing QAOA tutorial </general/tutorial/QAOAtutorial/PortfolioRebalancing>`
+  into a self-contained notebook using idiomatic Qrisp (``control``,
+  ``conjugate``, :func:`~qrisp.dicke_state`, and the Grover mixer) with 
+  corrected cost-operator and state-preparation formulations, and verified outputs. 
+  Removed the undocumented, broken ``portfolio_rebalancing.py`` module and ``portfolio_mixer`` helper.
+
 * Updated the :doc:`BigInteger tutorial </general/tutorial/BigInteger>`, which
   compiles the order-finding circuit of Shor's algorithm and counts its gates up
   to 2048 bits. The parallel resource estimation now draws odd moduli with a
