@@ -2,405 +2,304 @@
 
 Tutorials
 =========
- 
-Welcome to the Qrisp tutorials! This gallery is designed to take you from a curious beginner to a proficient developer of utility-scale quantum algorithms. By shifting the focus from low-level gate gymnastics to high-level programming with :ref:`QuantumVariables <QuantumVariable>`, Qrisp allows you to express complex logic with ease.
 
-The tutorials are organized into four topics, each containing multiple hands-on examples that build on each other:
+Hands-on tutorials covering high-level quantum programming with :ref:`QuantumVariables <QuantumVariable>`, variational and backtracking algorithms, JAX-based compilation with Jasp, and quantum linear algebra.
 
-- **Foundations and first Steps**: Start here to master the core syntax of Qrisp, where you will learn to replace manual circuit building with high-level variables and implement textbook algorithms like Shor's and Grover's.
-
-- **Optimization and Numerics**: Explore how to solve combinatorial optimization problems in logistics and scheduling using hybrid approaches like QAOA, QIRO, and COLD, as well as learning about our qrispy Quantum Backtracking implementation.
-
-- **High-Performance Compilation and Execution with Jasp**: Leverage the JAX-based Jasp pipeline to enable hybrid real-time control flow, while scaling your code and estimating quantum resources for real-world-sized applications.
-
-- **Scientific Computing and Quantum Numerical Linear Algebra**: Dive into high-level abstractions for quantum chemistry, physics and linear systems using our new :ref:`BlockEncoding` class.
-
-If you’re the type who learns best by breaking things (and then fixing them), you can download any of these tutorials as a Jupyter notebook. Just look for the download box on the right side of the page within each specific tutorial to grab the code and run it in your own local environment.
-
-By the end of these tutorials, you'll have a solid foundation of our high-level framework and be ready to tackle more complex projects. So let's get **started**!
+New to Qrisp? See :doc:`../setup` for installation instructions. Every tutorial can be downloaded as a Jupyter notebook from the right sidebar of its page.
 
 
 Foundations and First Steps
 ---------------------------
-Kickstart your quantum programming journey here! This section is designed to familiarize you with Qrisp's core philosophy:
-shifting away from low-level circuit manipulation and toward intuitive, high-level programming using QuantumVariables. 
 
-.. grid:: 1 1 2 2
+Core Qrisp syntax, arithmetic, and textbook algorithms built with typed quantum variables instead of manual gate sequences.
 
-    .. grid-item-card::
-        :shadow: sm
-        :text-align: center
+.. grid:: 1 1 2 3
+    :gutter: 3
 
-        .. raw:: html
+    .. grid-item-card:: Getting Started with Qrisp
+        :img-top: ../../_static/hello_world.png
+        :img-alt: Superposition state equation illustrating quantum variables
+        :link: tutorial
+        :link-type: doc
+        :class-card: tutorial-card
+        :class-img-top: tutorial-card-img
+        :shadow: none
 
-            <a href="./tutorial.html">
-            <div class="example-img-plot-overlay">
-            <p class="sd-card-text">Solve a quadratic equation using Grover's algorithm and get acquainted with Quantum Phase Estimation.</p>
-            </div>
-            </a>
-
-        .. image:: ../../_static/hello_world.png
-            :alt: Qrisp Tutorial
+        Solve a quadratic equation using Grover's algorithm and Quantum Phase Estimation.
 
         +++
-        **Getting familiar with Qrisp**
+        Grover · QPE
 
-    .. grid-item-card::
-        :shadow: sm
-        :text-align: center
+    .. grid-item-card:: Factoring with Shor's Algorithm
+        :img-top: ../../_static/period_finding.svg
+        :img-alt: Period finding plot for Shor's algorithm
+        :link: Shor
+        :link-type: doc
+        :class-card: tutorial-card
+        :class-img-top: tutorial-card-img
+        :shadow: none
 
-        .. raw:: html
-
-            <a href="./Shor.html">
-            <div class="example-img-plot-overlay">
-            <p class="sd-card-text">Factor numbers and experiment with encrypting and decrypting hidden messages using our state-of-the-art implementation.</p>
-            </div>
-            </a>
-
-        .. image:: ../../_static/period_finding.svg
-            :alt: Shor Tutorial
+        Factor integers and experiment with encrypting and decrypting messages using modular arithmetic.
 
         +++
-        **Factoring integers using Shor's algorithm**
+        Shor · Modular arithmetic
 
 
 Optimization and Numerics
 -------------------------
-Discover how quantum algorithms can tackle complex search and optimization problems. In this section, you will dive into famous computational challenges using a diverse range of quantum algorithms.
-Learn how to optimize solutions across a variety of real-world domains using hybrid variational models, backtracking, and counterdiabatic driving.
 
-.. grid:: 1 1 2 2
-            
-    .. grid-item-card::
-        :shadow: sm
-        :text-align: center
+Combinatorial optimization, constraint satisfaction, and numerical integration using variational methods, quantum backtracking, and amplitude estimation.
 
-        .. raw:: html
+.. grid:: 1 1 2 3
+    :gutter: 3
 
-            <a href="./TSP.html">
-            <div class="example-img-plot-overlay">
-            <p class="sd-card-text">Set up a superposition of all routes, evaluate route distance, and create a Grover's oracle to evaluate it.</p>
-            </div>
-            </a>
+    .. grid-item-card:: Traveling Salesperson Problem
+        :img-top: ../../_static/tsp.svg
+        :img-alt: Traveling Salesperson Problem route diagram
+        :link: TSP
+        :link-type: doc
+        :class-card: tutorial-card
+        :class-img-top: tutorial-card-img
+        :shadow: none
 
-        .. image:: ../../_static/tsp.svg
-            :alt: Traveling Salesperson Problem Tutorial
+        Prepare a superposition of routes, evaluate route distances, and construct a Grover oracle.
 
         +++
-        **Solving the Traveling Salesman Problem**
+        Grover · Oracle design
 
-    .. grid-item-card::
-        :shadow: sm
-        :text-align: center
+    .. grid-item-card:: Combinatorial Optimization with QAOA
+        :img-top: ../../_static/maxcut_tutorial.png
+        :img-alt: MaxCut graph partition diagram
+        :link: QAOAtutorial/index
+        :link-type: doc
+        :class-card: tutorial-card
+        :class-img-top: tutorial-card-img
+        :shadow: none
 
-        .. raw:: html
-
-            <a href="./QAOAtutorial/index.html">
-            <div class="example-img-plot-overlay">
-            <p class="sd-card-text">Implement QAOA for the MaxCut problem, graph coloring, and explore a new constrained mixer type to reduce search space.</p>
-            </div>
-            </a>
-
-        .. image:: ../../_static/maxcut_tutorial.png
-            :alt: QAOA Tutorial
+        Implement QAOA for MaxCut, graph coloring, QUBO, and constrained mixers.
 
         +++
-        **Solving combinatorial optimization problems with QAOA**
+        QAOA · Mixers
 
-.. grid:: 1 1 2 2
+    .. grid-item-card:: Quantum-Informed Recursive Optimization
+        :img-top: ../../_static/maxIndepSet.png
+        :img-alt: Maximal independent set graph diagram
+        :link: QIROtutorial
+        :link-type: doc
+        :class-card: tutorial-card
+        :class-img-top: tutorial-card-img
+        :shadow: none
 
-    .. grid-item-card::
-        :shadow: sm
-        :text-align: center
-
-        .. raw:: html
-
-            <a href="./QIROtutorial.html">
-            <div class="example-img-plot-overlay">
-            <p class="sd-card-text">Discover a variational algorithm that dynamically updates the problem structure after each optimization round to solve the Maximal Independent Set problem.</p>
-            </div>
-            </a>
-
-        .. image:: ../../_static/maxIndepSet.png
-            :alt: QIRO Tutorial
+        Solve the Maximal Independent Set problem by updating the problem graph iteratively.
 
         +++
-        **Quantum-Informed Recursive Optimization**
+        QIRO · Graph optimization
 
-    .. grid-item-card::
-        :shadow: sm
-        :text-align: center
+    .. grid-item-card:: Counterdiabatic Driving Protocols
+        :img-top: ../../_static/cold.png
+        :img-alt: Bloch sphere trajectory for counterdiabatic driving
+        :link: CD
+        :link-type: doc
+        :class-card: tutorial-card
+        :class-img-top: tutorial-card-img
+        :shadow: none
 
-        .. raw:: html
-
-            <a href="./CD.html">
-            <div class="example-img-plot-overlay">
-            <p class="sd-card-text">Solve a QUBO problem with local counterdiabatic driving and counterdiabatic optimized local driving.</p>
-            </div>
-            </a>
-
-        .. image:: ../../_static/cold.png
-            :alt: Counteradiabatic Driving Tutorial
+        Solve a QUBO problem with local counterdiabatic driving (LCD) and COLD.
 
         +++
-        **Counterdiabatic Driving Protocols**
+        QUBO · Counterdiabatic driving
 
-.. grid:: 1 1 2 2
+    .. grid-item-card:: Solving Sudoku with Quantum Backtracking
+        :img-top: ../../_static/backtracking.svg
+        :img-alt: Quantum backtracking search tree diagram
+        :link: Sudoku
+        :link-type: doc
+        :class-card: tutorial-card
+        :class-img-top: tutorial-card-img
+        :shadow: none
 
-    .. grid-item-card::
-        :shadow: sm
-        :text-align: center
-
-        .. raw:: html
-
-            <a href="./Sudoku.html">
-            <div class="example-img-plot-overlay">
-            <p class="sd-card-text">Learn how to efficiently implement quantum oracles for Sudoku and apply Qrisp's general Quantum Backtracking algorithm.</p>
-            </div>
-            </a>
-
-        .. image:: ../../_static/backtracking.svg
-            :alt: Quantum Backtracking Tutorial
+        Implement Sudoku constraint oracles and apply Qrisp's Quantum Backtracking algorithm.
 
         +++
-        **Solving Sudoku using Quantum Backtracking**
+        Backtracking · Constraint satisfaction
 
-    .. grid-item-card::
-        :shadow: sm
-        :text-align: center
+    .. grid-item-card:: Quantum Monte Carlo Integration
+        :img-top: ../../_static/qmci.svg
+        :img-alt: Quantum Monte Carlo Integration plot
+        :link: QMCItutorial
+        :link-type: doc
+        :class-card: tutorial-card
+        :class-img-top: tutorial-card-img
+        :shadow: none
 
-        .. raw:: html
-
-            <a href="./QMCItutorial.html">
-            <div class="example-img-plot-overlay">
-            <p class="sd-card-text">Numerically calculate integrals with Quantum Monte Carlo Integration using Iterative Quantum Amplitude Estimation.</p>
-            </div>
-            </a>
-
-        .. image:: ../../_static/qmci.svg
-            :alt: Quantum Monte Carlo Integration Tutorial
+        Estimate definite integrals using Iterative Quantum Amplitude Estimation.
 
         +++
-        **Quantum Monte Carlo Integration**
+        QMCI · IQAE
 
 
 High-Performance Compilation and Execution with Jasp
 ----------------------------------------------------
-Scale your quantum algorithms to practically relevant problem sizes by bypassing Python’s performance bottlenecks. 
-By targeting the MLIR toolchain and QIR specification, Jasp enables high-speed compilation and seamless real-time control, allowing classical logic to execute within the quantum coherence window.
-Explore the Jasp pipeline to build highly performant algorithms, and ensure your code is ready for next-generation, fault-tolerant hardware.
 
-.. grid:: 1 1 2 2
+Scalable compilation and real-time hybrid control flow via JAX tracing, MLIR, and QIR, including fault-tolerant resource estimation.
 
-    .. grid-item-card::
-        :shadow: sm
-        :text-align: center
+.. grid:: 1 1 2 3
+    :gutter: 3
 
-        .. raw:: html
+    .. grid-item-card:: Hybrid Real-Time Control with Jasp
+        :img-top: ../../_static/hybrid_realtime.png
+        :img-alt: Hybrid quantum-classical processor icon
+        :link: Jasp
+        :link-type: doc
+        :class-card: tutorial-card
+        :class-img-top: tutorial-card-img
+        :shadow: none
 
-            <a href="./Jasp.html">
-            <div class="example-img-plot-overlay">
-            <p class="sd-card-text">Learn how this new compilation pipeline accelerates quantum algorithm compilation, and allows for hybrid real-time computations.</p>
-            </div>
-            </a>
-
-        .. image:: ../../_static/hybrid_realtime.png
-            :width: 180
-            :alt: Hybrid Realtime Tutorial
+        Accelerate algorithm compilation and run classical logic within quantum execution.
 
         +++
-        **Hybrid real-time algorithm control with Jasp**
+        Jasp · Real-time control
 
-    .. grid-item-card::
-        :shadow: sm
-        :text-align: center
+    .. grid-item-card:: Running Qrisp on CUDA-Q
+        :img-top: ../../_static/cudaq_thumbnail_blue.png
+        :img-alt: cudaq_kernel decorator logo
+        :link: CUDAQ
+        :link-type: doc
+        :class-card: tutorial-card
+        :class-img-top: tutorial-card-img
+        :shadow: none
 
-        .. raw:: html
-
-            <a href="./CUDAQ.html">
-            <div class="example-img-plot-overlay">
-            <p class="sd-card-text">Compile Qrisp kernels to NVIDIA's CUDA-Q platform and run them, from a Bell state to hybrid quantum-classical workflows.</p>
-            </div>
-            </a>
-
-        .. image:: ../../_static/cudaq_thumbnail_blue.png
-            :alt: CUDA-Q Tutorial
+        Compile and execute Qrisp kernels on NVIDIA CUDA-Q, from Bell states to hybrid workflows.
 
         +++
-        **Running Qrisp on CUDA-Q**
+        CUDA-Q · Backends
 
-.. grid:: 1 1 2 2
+    .. grid-item-card:: Fault-Tolerant Compilation
+        :img-top: ../../_static/torus.png
+        :img-alt: Torus representing fault-tolerant encoding
+        :link: FT_compilation
+        :link-type: doc
+        :class-card: tutorial-card
+        :class-img-top: tutorial-card-img
+        :shadow: none
 
-    .. grid-item-card::
-        :shadow: sm
-        :text-align: center
-
-        .. raw:: html
-
-            <a href="./FT_compilation.html">
-            <div class="example-img-plot-overlay">
-            <p class="sd-card-text">Compile for fault-tolerant quantum devices, exploring specialized techniques that set this stage apart from NISQ environments.</p>
-            </div>
-            </a>
-
-        .. image:: ../../_static/torus.png
-            :alt: Fault-Tolerant Compilation Tutorial
+        Explore compilation techniques tailored for fault-tolerant quantum devices.
 
         +++
-        **Fault-Tolerant compilation**
+        FTQC · Compilation
 
-    .. grid-item-card::
-        :shadow: sm
-        :text-align: center
+    .. grid-item-card:: 2048-Bit Shor's with BigInteger
+        :img-top: ../../_static/order_finding_qre.svg
+        :img-alt: Shor quantum resource estimation plot
+        :link: BigInteger
+        :link-type: doc
+        :class-card: tutorial-card
+        :class-img-top: tutorial-card-img
+        :shadow: none
 
-        .. raw:: html
-
-            <a href="./BigInteger.html">
-            <div class="example-img-plot-overlay">
-            <p class="sd-card-text">Use the BigInteger class to avoid integer overflow in JAX and perform resource estimation of large-scale quantum algorithms.</p>
-            </div>
-            </a>
-
-        .. image:: ../../_static/order_finding_qre.svg
-            :alt: Shor Quantum Resource Estimation Tutorial
+        Avoid integer overflow in JAX with ``BigInteger`` and estimate large-scale resources.
 
         +++
-        **Using BigInteger to compile Shor's at 2048 bit**
+        Resource estimation · BigInteger
 
-.. grid:: 1 1 2 2
+    .. grid-item-card:: Building QAOA in Jasp
+        :img-top: ../../_static/maxcut_jasp.png
+        :img-alt: MaxCut graph with hybrid Jasp emblem
+        :link: JaspQAOAtutorial
+        :link-type: doc
+        :class-card: tutorial-card
+        :class-img-top: tutorial-card-img
+        :shadow: none
 
-    .. grid-item-card::
-        :shadow: sm
-        :text-align: center
-
-        .. raw:: html
-
-            <a href="./JaspQAOAtutorial.html">
-            <div class="example-img-plot-overlay">
-            <p class="sd-card-text">Build an efficient custom QAOA implementation in Jasp using a JAX-traceable objective function for the MaxCut problem.</p>
-            </div>
-            </a>
-
-        .. image:: ../../_static/maxcut_jasp.png
-            :alt: MaxCut QAOA Tutorial
+        Implement a custom MaxCut QAOA workflow with a JAX-traceable objective function.
 
         +++
-        **Building a QAOA implementation in Jasp**
+        Jasp · QAOA
 
 
-Scientific Computing and Quantum Numerical Linear Algebra
----------------------------------------------------------
-Unlock the potential of quantum computers for scientific discovery and advanced mathematics.
-Here, you will use Qrisp's high-level abstractions to tackle complex problems in quantum chemistry and physics.
-This track demonstrates how to bridge the gap between complex scientific theory and executable quantum code using features like block encodings as programming abstractions and quantum signal processing.
+Scientific Computing and Quantum Linear Algebra
+-----------------------------------------------
 
-.. grid:: 1 1 2 2
+Quantum chemistry, Hamiltonian simulation, and linear systems using :ref:`BlockEncoding` and quantum signal processing.
 
-    .. grid-item-card::
-        :shadow: sm
-        :text-align: center
+.. grid:: 1 1 2 3
+    :gutter: 3
 
-        .. raw:: html
+    .. grid-item-card:: Simulating the Hydrogen Molecule
+        :img-top: ../../_static/hydrogen.png
+        :img-alt: Hydrogen molecular orbital density plot
+        :link: H2
+        :link-type: doc
+        :class-card: tutorial-card
+        :class-img-top: tutorial-card-img
+        :shadow: none
 
-            <a href="./H2.html">
-            <div class="example-img-plot-overlay">
-            <p class="sd-card-text">Simulate the quantum dynamics of molecules using chemistry data.</p>
-            </div>
-            </a>
-
-        .. image:: ../../_static/hydrogen.png
-            :alt: Hydrogen Molecule Tutorial
+        Simulate the quantum dynamics of molecular hydrogen from chemistry data.
 
         +++
-        **Simulate the dynamics of the hydrogen molecule**
+        Chemistry · Dynamics
 
-    .. grid-item-card::
-        :shadow: sm
-        :text-align: center
-        :class-body: d-flex justify-content-center align-items-center
+    .. grid-item-card:: Quantum Linear Algebra
+        :img-top: ../../_static/BE_thumbnail.png
+        :img-alt: Block encoding matrix syntax example
+        :link: BE_tutorial/index
+        :link-type: doc
+        :class-card: tutorial-card
+        :class-img-top: tutorial-card-img
+        :shadow: none
 
-        .. raw:: html
-
-            <a href="./BE_tutorial/index.html">
-            <div class="example-img-plot-overlay">
-            <p class="sd-card-text">Use block encodings as programming abstractions to perform Quantum Linear Algebra using a NumPy-like interface.</p>
-            </div>
-            </a>
-
-        .. image:: ../../_static/BE_thumbnail.png
-            :alt: Block Encoding Tutorial
-            :align: center
+        Use block encodings as programming abstractions with a NumPy-like interface.
 
         +++
-        **Quantum Linear Algebra**
+        BlockEncoding · GQSP
 
-.. grid:: 1 1 2 2
+    .. grid-item-card:: Eigenstate Filtering with QSP
+        :img-top: ../../_static/filtering_thumb_placeholder.png
+        :img-alt: Gaussian eigenstate filter curve
+        :link: GQSP_filtering
+        :link-type: doc
+        :class-card: tutorial-card
+        :class-img-top: tutorial-card-img
+        :shadow: none
 
-    .. grid-item-card::
-        :shadow: sm
-        :text-align: center
-
-        .. raw:: html
-
-            <a href="./GQSP_filtering.html">
-            <div class="example-img-plot-overlay">
-            <p class="sd-card-text">Prepare ground states of lattice models by applying a Gaussian filter to enhance the overlap of the initial state with the ground state using quantum signal processing.</p>
-            </div>
-            </a>
-
-        .. image:: ../../_static/filtering_thumb_placeholder.png
-            :alt: QSP Filtering Tutorial
+        Prepare ground states of lattice models using Gaussian filtering via GQSP.
 
         +++
-        **Eigenstate filtering using quantum signal processing**
+        GQSP · Ground states
 
-    .. grid-item-card::
-        :shadow: sm
-        :text-align: center
+    .. grid-item-card:: Solving Linear Systems via HHL
+        :img-top: ../../_static/HHL.png
+        :img-alt: Linear system equation A|x> = |b>
+        :link: HHL
+        :link-type: doc
+        :class-card: tutorial-card
+        :class-img-top: tutorial-card-img
+        :shadow: none
 
-        .. raw:: html
-
-            <a href="./HHL.html">
-            <div class="example-img-plot-overlay">
-            <p class="sd-card-text">Explore hybrid quantum-classical workflows using Catalyst and Qrisp to solve linear system problems.</p>
-            </div>
-            </a>
-
-        .. image:: ../../_static/HHL.png
-            :alt: HHL Algorithm diagram
+        Solve systems of linear equations using hybrid workflows with Catalyst and Qrisp.
 
         +++
-        **Solving systems of linear equations via HHL**
+        HHL · Catalyst
 
-    .. grid-item-card::
-        :shadow: sm
-        :text-align: center
+    .. grid-item-card:: Dynamical Cooling
+        :img-top: ../../_static/cooling.png
+        :img-alt: Energy filter curve shifting toward the ground state
+        :link: dynamical_cooling
+        :link-type: doc
+        :class-card: tutorial-card
+        :class-img-top: tutorial-card-img
+        :shadow: none
 
-        .. raw:: html
-
-            <a href="./dynamical_cooling.html">
-            <div class="example-img-plot-overlay">
-            <p class="sd-card-text">Use block encodings to prepare the ground state of a Hamiltonian with dynamical cooling.</p>
-            </div>
-            </a>
-
-        .. image:: ../../_static/cooling.png
-            :alt: Dynamical Cooling Algorithm
+        Prepare Hamiltonian ground states with block encodings and dynamical cooling.
 
         +++
-        **Dynamical Cooling**
+        BlockEncoding · Ground states
 
-
-You’ve now explored the breadth of what’s possible when you trade gate-level surgery for high-level logic.
-From your first QuantumVariable to fault-tolerant resource estimation, you have the roadmap to develop utility-scale applications that once seemed out of reach.
-
-The quantum landscape is evolving rapidly. By mastering these tutorials, you’re no longer just a spectator, you’re an architect of the next generation of algorithms. 
-So, take these concepts, experiment, and start building the future of quantum computing with intuitive, clean, and qrispy code.
 
 .. toctree::
    :maxdepth: 2
    :hidden:
-   
+
    tutorial.ipynb
    Shor.ipynb
    TSP.ipynb
