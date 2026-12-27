@@ -1112,6 +1112,7 @@ class QuantumCircuit:
 
         """
         subs_circ = self.clearcopy()
+        subs_circ.abstract_params = set()
 
         for ins in self.data:
             if len(ins.op.abstract_params):
@@ -1119,9 +1120,11 @@ class QuantumCircuit:
             else:
                 op = ins.op.copy()
 
+            if op.abstract_params:
+                subs_circ.abstract_params.update(op.abstract_params)
+
             subs_circ.data.append(Instruction(op, ins.qubits, ins.clbits))
 
-        subs_circ.abstract_params = set()
         return subs_circ
 
     def to_latex(self, **kwargs) -> str:

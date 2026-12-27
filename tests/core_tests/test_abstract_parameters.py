@@ -176,3 +176,67 @@ def test_operation_bind_parameters_clears_abstract_params():
     assert hasattr(op, "lambdified_params")
     bound_op_2 = op.bind_parameters({gamma: 1.0})
     assert np.isclose(bound_op_2.params[0], 0.4)
+
+
+def test_symbolic_rebind_preserves_remaining_abstract_params():
+    """Ensure binding a symbol to another symbol preserves remaining abstract_params."""
+    from qrisp import QuantumCircuit
+    from qrisp.circuit import RZZGate
+
+    gamma = Symbol("gamma")
+    theta = Symbol("theta")
+
+    # Direct Operation symbolic-to-symbolic bind followed by numeric bind
+    op = RZZGate(0.4 * gamma)
+    rebound_sym = op.bind_parameters({gamma: theta})
+    assert rebound_sym.abstract_params == {theta}
+    assert rebound_sym.definition.abstract_params == {theta}
+
+    bound_num = rebound_sym.bind_parameters({theta: 0.5})
+    assert bound_num.abstract_params == set()
+    assert bound_num.definition.abstract_params == set()
+    assert np.isclose(bound_num.params[0], 0.2)
+
+    # Circuit-level symbolic-to-symbolic bind followed by numeric bind
+    qc = QuantumCircuit(2)
+    qc.rzz(0.4 * gamma, 0, 1)
+    qc_sym = qc.bind_parameters({gamma: theta})
+    assert qc_sym.abstract_params == {theta}
+    assert qc_sym.data[0].op.abstract_params == {theta}
+
+    qc_num = qc_sym.bind_parameters({theta: 0.5})
+    assert qc_num.abstract_params == set()
+    assert qc_num.data[0].op.abstract_params == set()
+
+    expected = QuantumCircuit(2)
+    expected.rzz(0.2, 0, 1)
+    assert np.allclose(qc_num.get_unitary(), expected.get_unitary())
+
+
+def test_fuse_adjacents_drops_cancelled_symbols():
+    """Ensure fuse_adjacents does not retain abstract_params from cancelled gates."""
+    from qrisp import QuantumCircuit, fast_append, fuse_adjacents
+
+    x, y = Symbol("x"), Symbol("y")
+
+    for mode in (0, 2):
+        # All symbolic gates cancel
+        qc_cancel = QuantumCircuit(1)
+        qc_cancel.p(x, 0)
+        qc_cancel.p(-x, 0)
+        with fast_append(mode):
+            opt_cancel = fuse_adjacents(qc_cancel)
+        assert opt_cancel.abstract_params == set()
+        assert opt_cancel.bind_parameters({}).data == []
+
+        # One symbol cancels while another survives
+        qc_mixed = QuantumCircuit(2)
+        qc_mixed.p(x, 0)
+        qc_mixed.p(-x, 0)
+        qc_mixed.p(y, 1)
+        with fast_append(mode):
+            opt_mixed = fuse_adjacents(qc_mixed)
+        assert opt_mixed.abstract_params == {y}
+        bound_mixed = opt_mixed.bind_parameters({y: 0.5})
+        assert bound_mixed.abstract_params == set()
+        assert np.isclose(bound_mixed.data[0].op.params[0], 0.5)

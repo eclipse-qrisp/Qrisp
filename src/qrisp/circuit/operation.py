@@ -413,12 +413,19 @@ class Operation:
 
         res = self.copy()
         res.params = new_params
-        res.abstract_params = set()
         if hasattr(res, "lambdified_params"):
             del res.lambdified_params
 
+        remaining_params = set()
+        for par in new_params:
+            if isinstance(par, Expr) and par.free_symbols:
+                remaining_params.update(par.free_symbols)
+
         if res.definition is not None:
             res.definition = res.definition.bind_parameters(subs_dic)
+            remaining_params.update(res.definition.abstract_params)
+
+        res.abstract_params = remaining_params
 
         return res
 

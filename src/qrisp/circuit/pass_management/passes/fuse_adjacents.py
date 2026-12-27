@@ -710,6 +710,7 @@ def _emit_surviving_circuit(G, data_list, qc, gphase_array):
 
     """
     qc_new = qc.clearcopy()
+    qc_new.abstract_params = set()
     topo_sort = list(nx.topological_sort(G))
 
     with fast_append(3):
