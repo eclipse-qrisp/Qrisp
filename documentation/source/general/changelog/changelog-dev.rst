@@ -1247,6 +1247,12 @@ Development
   on pull requests. Further packages are added as their examples are fixed
   (`PR #991 <https://github.com/eclipse-qrisp/Qrisp/pull/991>`_).
 
+* Switched to generic Eclipse copyright headers: the per-file copyright
+  line now reads "Contributors to the Eclipse Foundation" with a reference
+  to the ``NOTICE.md`` file, which lists the individual copyright holders
+  and their contribution periods. The license block is unchanged
+  (`PR #1040 <https://github.com/eclipse-qrisp/Qrisp/pull/1040>`_).
+
 * Added a weekly link check workflow that runs Sphinx's ``linkcheck`` builder
   over the documentation, so broken links are reported regularly instead of
   only when someone happens to build the docs

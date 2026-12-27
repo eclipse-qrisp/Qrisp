@@ -1,5 +1,8 @@
 # ********************************************************************************
-# * Copyright (c) 2026 the Qrisp authors
+# * Copyright (c) 2023-2026 Contributors to the Eclipse Foundation
+# *
+# * See the NOTICE file(s) distributed with this work for additional
+# * information regarding copyright ownership.
 # *
 # * This program and the accompanying materials are made available under the
 # * terms of the Eclipse Public License 2.0 which is available at
@@ -53,7 +56,7 @@ warnings.filterwarnings("ignore", message=r".*os\.fork.*", category=RuntimeWarni
 # -- Project information -----------------------------------------------------
 
 project = ""
-copyright = "2026, Qrisp developers"
+copyright = "2026, Contributors to the Eclipse Foundation"
 
 
 # -- General configuration ---------------------------------------------------
