@@ -48,6 +48,8 @@ Utilities
 
    * - :func:`~qrisp.block_encodings.BlockEncoding.apply`
      - Applies the BlockEncoding unitary to the given operands.
+   * - :func:`~qrisp.block_encodings.BlockEncoding.apply_aa`
+     - Applies the BlockEncoding using fixed-point amplitude amplification (AA).
    * - :func:`~qrisp.block_encodings.BlockEncoding.apply_rus`
      - Applies the BlockEncoding using :ref:`RUS`.
    * - :func:`~qrisp.block_encodings.BlockEncoding.chebyshev`
@@ -67,6 +69,7 @@ Utilities
    :hidden:
 
    methods/apply
+   methods/apply_aa
    methods/apply_rus
    methods/chebyshev
    methods/create_ancillas
