@@ -822,7 +822,7 @@ class PTControlledOperation(Operation):
 
 
 # Class to describe controlled operation
-# Very simlar to phase tolerant operations but with a more specifix naming
+# Very simlar to phase tolerant operations but with a more specific naming
 # convention, inversion algorithm and unitary generation algorithm
 class ControlledOperation(PTControlledOperation):
     def __init__(self, base_operation, num_ctrl_qubits=1, ctrl_state=-1, method="gray"):
@@ -841,12 +841,24 @@ class ControlledOperation(PTControlledOperation):
         self.name = name_prefix + base_operation.name
 
     def inverse(self):
-        return ControlledOperation(
+        res = ControlledOperation(
             self.base_operation.inverse(),
             len(self.controls),
             ctrl_state=self.ctrl_state,
             method=self.method,
         )
+
+        try:
+            res.definition = self.definition.inverse()
+        except AttributeError:
+            pass
+
+        if res.is_qfree is not None:
+            res.is_qfree = bool(self.is_qfree)
+
+        res.permeability = dict(self.permeability)
+
+        return res
 
     # For generating the unitary we don't have to generate the unitary by multiplying
     # the gates of the definition circuit.

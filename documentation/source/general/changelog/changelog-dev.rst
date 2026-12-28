@@ -348,6 +348,11 @@ Other New Features
 Bug Fixes
 ---------
 
+* Fixed ``ControlledOperation.inverse()`` not inverting ``self.definition``
+  (and not preserving ``is_qfree`` / ``permeability``), which caused
+  transpiled inverse pairs such as ``CPGate(phi).inverse()`` and
+  ``CPGate(phi)`` to fail to cancel in ``fuse_adjacents``.
+
 * Fixed :meth:`QubitOperator.expectation_value <qrisp.operators.qubit.QubitOperator.expectation_value>`
   in Jasp mode for quantum types whose decoder does not return the measured
   integer, such as a :ref:`QuantumFloat` with a non-zero exponent or a signed
