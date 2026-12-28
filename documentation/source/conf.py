@@ -79,6 +79,7 @@ extensions = [
     "sphinx_design",
     "sphinx_thebe",
     "tutorial_authors",
+    "dispatch_method_doc",
 ]
 
 # Configure sphinx-copybutton to only copy input lines (with >>> prompts) and strip the prompts

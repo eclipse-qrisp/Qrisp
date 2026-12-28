@@ -21,7 +21,17 @@ import warnings
 import numpy as np
 import pytest
 from _helpers import compare_distributions, postselect_results, sample_postselected
-from scipy.sparse import csr_matrix
+from scipy.sparse import (
+    bsr_array,
+    coo_array,
+    coo_matrix,
+    csc_array,
+    csr_array,
+    csr_matrix,
+    dia_array,
+    dok_array,
+    lil_array,
+)
 
 from qrisp import (
     QuantumBool,
@@ -137,7 +147,7 @@ def test_block_encoding_from_array(matrix, expected_hermitian):
 def test_block_encoding_from_array_hermitian_exact():
     """Exact sampling regression check for a Hermitian BlockEncoding.from_array."""
     M = np.array([[0, 1, 0, 1], [1, 0, 0, 0], [0, 0, 1, 0], [1, 0, 0, 0]])
-    B = BlockEncoding.from_array(M)
+    B = BlockEncoding.from_array(M, method="pauli")
 
     @terminal_sampling
     def main():
@@ -183,14 +193,57 @@ def test_block_encoding_from_array_dagger():
     "bad_array",
     [
         np.array([1, 2, 3, 4]),  # 1-D
+        coo_array([1.0]),  # 1-D sparse array (must not be promoted to (1, 1))
+        np.array([[1.0]]),  # N < 2
         np.zeros((2, 4)),  # non-square
         np.zeros((3, 3)),  # non-power-of-two
+        np.zeros((2, 2)),  # zero matrix
+        np.array([[np.nan, 0.0], [0.0, 1.0]]),  # non-finite entry
     ],
 )
 def test_block_encoding_from_array_value_error(bad_array):
-    """Verify BlockEncoding.from_array rejects non-2D, non-square, and non-power-of-two arrays."""
+    """Verify BlockEncoding.from_array rejects invalid shapes, zero, and non-finite arrays."""
     with pytest.raises(ValueError):
         BlockEncoding.from_array(bad_array)
+
+
+@pytest.mark.parametrize(
+    "converter",
+    [list, csr_array, csc_array, coo_array, dia_array, bsr_array, dok_array, lil_array, coo_matrix],
+)
+def test_block_encoding_from_array_sparse_and_list_inputs(converter):
+    """Verify BlockEncoding.from_array(method='pauli') accepts array-like and SciPy sparse inputs."""
+    M = np.array([[0.5, 0.2], [0.2, -0.1]])
+    B_ref = BlockEncoding.from_array(M, method="pauli")
+    B = BlockEncoding.from_array(converter(M), method="pauli")
+    assert np.isclose(B.alpha, B_ref.alpha)
+    _assert_block_encoding_matches_matrix(B, M, np.array([1.0, -0.5]))
+
+
+@pytest.mark.parametrize("sparse_cls", [csr_array, csr_matrix])
+def test_block_encoding_from_array_duplicate_csr_entries(sparse_cls):
+    """Verify duplicate CSR entries are summed without mutating the caller's matrix."""
+    A = sparse_cls(([0.1, 0.2, 0.3], [0, 0, 1], [0, 2, 3]), shape=(2, 2))
+    raw_data = A.data.copy()
+    B = BlockEncoding.from_array(A, method="pauli")
+    np.testing.assert_array_equal(A.data, raw_data)
+    _assert_block_encoding_matches_matrix(B, np.diag([0.3, 0.3]), np.array([1.0, -0.5]))
+
+    A_zero = sparse_cls(([1.0, -1.0], [0, 0], [0, 2, 2]), shape=(2, 2))
+    with pytest.raises(ValueError, match="zero"):
+        BlockEncoding.from_array(A_zero, method="pauli")
+
+
+def test_block_encoding_from_array_dispatch_errors():
+    A = np.eye(2)
+    with pytest.raises(ValueError, match="Unknown block-encoding method"):
+        BlockEncoding.from_array(A, method="unknown")
+    with pytest.raises(TypeError, match=r"method='pauli'.*unexpected keyword argument.*'threshold'.*none"):
+        BlockEncoding.from_array(A, method="pauli", threshold=1e-2)
+    with pytest.raises(TypeError, match=r"method='fable'.*unexpected keyword argument.*'bogus'.*'scale', 'threshold'"):
+        BlockEncoding.from_array(A, method="fable", bogus=1)
+    for legacy_name in ("from_fable", "from_sfable", "from_lsfable"):
+        assert not hasattr(BlockEncoding, legacy_name)
 
 
 def test_block_encoding_from_lcu():
