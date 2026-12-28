@@ -31,7 +31,7 @@ from jax.typing import ArrayLike
 from qrisp.alg_primitives.amplitude_amplification import fixed_point_amplitude_amplification
 from qrisp.alg_primitives.reflection import reflection
 from qrisp.block_encodings.predicates import _is_static_scalar, _validate_scalar
-from qrisp.core import QuantumArray, QuantumVariable
+from qrisp.core import QuantumVariable
 from qrisp.core.gate_application_functions import h, measure, reset, x
 from qrisp.environments import conjugate, control, invert
 from qrisp.jasp import (
@@ -521,7 +521,7 @@ class BlockEncoding:
         operand_prep: Callable[..., Any],
         p_min: float,
         delta: float = 1e-2,
-    ) -> Callable[..., tuple[QuantumVariable | QuantumArray, list[QuantumVariable]]]:
+    ) -> Callable[..., tuple[QuantumVariable, list[QuantumVariable]]]:
         r"""Applies the BlockEncoding using measurement-free fixed-point amplitude amplification.
 
         Boosts the probability of measuring all ancillas in $\ket{0}$ to at least
@@ -594,9 +594,9 @@ class BlockEncoding:
 
         def aa_function(*args):
             operand = operand_prep(*args)
-            if not isinstance(operand, (QuantumVariable, QuantumArray)):
+            if not isinstance(operand, QuantumVariable):
                 raise ValueError(
-                    "Expected 'operand_prep' to return a single QuantumVariable or QuantumArray, "
+                    "Expected 'operand_prep' to return a single QuantumVariable, "
                     f"but got {type(operand).__name__}."
                 )
 
