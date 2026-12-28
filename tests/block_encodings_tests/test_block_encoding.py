@@ -500,8 +500,20 @@ def test_block_encoding_apply_aa_validation():
         BE.apply_aa(lambda: QuantumFloat(1), p_min=0.0)
     with pytest.raises(ValueError, match="delta"):
         BE.apply_aa(lambda: QuantumFloat(1), p_min=0.1, delta=1.0)
-    with pytest.raises(ValueError, match="Operation expected 1 operands, but got 2"):
+    with pytest.raises(ValueError, match="single QuantumVariable or QuantumArray"):
         BE.apply_aa(lambda: (QuantumFloat(1), QuantumFloat(1)), p_min=0.1)()
+    with pytest.raises(ValueError, match="single QuantumVariable or QuantumArray"):
+        BE.apply_aa(lambda: None, p_min=0.1)()
+    with pytest.raises(ValueError, match="single QuantumVariable or QuantumArray"):
+        BE.apply_aa(lambda: [QuantumFloat(1)], p_min=0.1)()
+    with pytest.raises(ValueError, match="single QuantumVariable or QuantumArray"):
+        BE.apply_aa(lambda: (QuantumFloat(1),), p_min=0.1)()
+
+    BE_no_anc = BlockEncoding(1.0, [], lambda qv: x(qv[0]))
+    with pytest.raises(ValueError, match="single QuantumVariable or QuantumArray"):
+        BE_no_anc.apply_aa(lambda: None, p_min=0.5)()
+    with pytest.raises(ValueError, match="single QuantumVariable or QuantumArray"):
+        BE_no_anc.apply_aa(lambda: [QuantumFloat(1)], p_min=0.5)()
 
     BE_kron = BlockEncoding.from_operator(X(0)).kron(BlockEncoding.from_operator(Z(0)))
     with pytest.raises(ValueError, match="single-operand"):
