@@ -339,6 +339,7 @@ def test_controlled_operation_bind_invalidates_unitary_array_cache():
 def test_cl_controlled_and_sympy_constant_bind():
     """Ensure ClControlledOperation binds base_op and symbol-free SymPy constants normalize to float."""
     import sympy as sp
+
     from qrisp.circuit import RZZGate
 
     gamma, theta = Symbol("gamma"), Symbol("theta")

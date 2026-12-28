@@ -838,7 +838,7 @@ class PTControlledOperation(Operation):
             del res.unitary
         if hasattr(res, "unitary_array"):
             del res.unitary_array
-        if self.definition:
+        if self.definition is not None:
             res.definition = self.definition.bind_parameters(subs_dic)
         res.base_operation = self.base_operation.bind_parameters(subs_dic)
         res.params = res.base_operation.params
@@ -943,6 +943,7 @@ class ClControlledOperation(Operation):
         self.permeability = dict(base_op.permeability)
 
     def bind_parameters(self, subs_dic):
+        """Bind abstract parameters on this classically controlled operation and its base operation."""
         if not self.abstract_params:
             return self.copy()
         res = super().bind_parameters(subs_dic)
