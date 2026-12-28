@@ -26,6 +26,7 @@ import numpy as np
 from scipy.sparse import coo_matrix, issparse
 
 from qrisp.block_encodings.block_encoding_base import BlockEncoding
+from qrisp.block_encodings.constructors.from_array.dictionary import build_from_dictionary
 from qrisp.block_encodings.constructors.from_array.fable import build_from_fable
 from qrisp.block_encodings.constructors.from_array.lsfable import build_from_lsfable
 from qrisp.block_encodings.constructors.from_array.pauli import build_from_pauli
@@ -35,14 +36,18 @@ if TYPE_CHECKING:
     import numpy.typing as npt
     from scipy.sparse import sparray, spmatrix
 
-ArrayMethod = Literal["pauli", "fable", "sfable", "lsfable"]
+ArrayMethod = Literal["pauli", "dictionary", "fable", "sfable", "lsfable"]
 
 _ARRAY_METHODS: dict[str, Callable[..., BlockEncoding]] = {
     "pauli": build_from_pauli,
+    "dictionary": build_from_dictionary,
     "fable": build_from_fable,
     "sfable": build_from_sfable,
     "lsfable": build_from_lsfable,
 }
+
+# Methods that accept any N >= 2 (zero-padding internally) instead of only powers of two.
+_ARBITRARY_SIZE_METHODS = frozenset({"dictionary"})
 
 
 def _validate_method_kwargs(
@@ -72,7 +77,9 @@ def _validate_method_kwargs(
         )
 
 
-def _normalize_and_validate(A: npt.ArrayLike | sparray | spmatrix) -> npt.NDArray[Any] | coo_matrix:
+def _normalize_and_validate(
+    A: npt.ArrayLike | sparray | spmatrix, *, require_power_of_two: bool = True
+) -> npt.NDArray[Any] | coo_matrix:
     """Normalize input to an ``ndarray`` or ``coo_matrix`` and validate shared matrix preconditions."""
     if issparse(A):
         shape = getattr(A, "shape", None)
@@ -91,8 +98,10 @@ def _normalize_and_validate(A: npt.ArrayLike | sparray | spmatrix) -> npt.NDArra
     N = int(shape[0])
     # Require power-of-two size instead of zero-padding so future support for native
     # arbitrary-shape (incl. non-square) block encodings won't be a breaking change.
-    if N <= 1 or N & (N - 1):
+    if require_power_of_two and (N <= 1 or N & (N - 1)):
         raise ValueError(f"Size N={N} must be a power of two greater than or equal to 2.")
+    if N <= 1:
+        raise ValueError(f"Size N={N} must be at least 2.")
     if not np.all(np.isfinite(data)):
         raise ValueError("The matrix to be block-encoded must contain only finite entries.")
     if data.size == 0 or np.all(data == 0):
@@ -114,12 +123,14 @@ def build_from_array(
         The class on which this constructor is invoked.
     A : array_like | scipy.sparse array or matrix
         2-D square matrix of shape ``(N, N)`` with power-of-two ``N >= 2``, finite entries,
-        and at least one nonzero entry. Additional dtype or structural requirements depend
-        on the chosen ``method``.
-    method : {"pauli", "fable", "sfable", "lsfable"}, optional
+        and at least one nonzero entry. ``method="dictionary"`` accepts any ``N >= 2``.
+        Additional dtype or structural requirements depend on the chosen ``method``.
+    method : {"pauli", "dictionary", "fable", "sfable", "lsfable"}, optional
         The block-encoding method to use. Default is ``"pauli"``. Available methods:
 
         - :ref:`"pauli" <BlockEncoding.from_array-pauli>`: LCU via Pauli decomposition.
+        - :ref:`"dictionary" <BlockEncoding.from_array-dictionary>`: Dictionary-based block-encoding
+          for sparse matrices with repeated values.
         - :ref:`"fable" <BlockEncoding.from_array-fable>`: Fast Approximate BLock-Encoding (FABLE).
         - :ref:`"sfable" <BlockEncoding.from_array-sfable>`: Sparse FABLE (S-FABLE).
         - :ref:`"lsfable" <BlockEncoding.from_array-lsfable>`: Lazy Sparse FABLE (LS-FABLE).
@@ -138,15 +149,15 @@ def build_from_array(
     ------
     ValueError
         If ``method`` is not recognized, if ``A`` is not a 2-D square matrix of
-        power-of-two size ``N >= 2``, if ``A`` is zero or contains non-finite
-        entries, or if any method-specific constraint or option is invalid
-        (see the documentation of the selected method).
+        power-of-two size ``N >= 2`` (any ``N >= 2`` for ``"dictionary"``), if ``A``
+        is zero or contains non-finite entries, or if any method-specific
+        constraint or option is invalid (see the documentation of the selected method).
     TypeError
         If an unsupported keyword argument is passed for the selected method.
 
     Notes
     -----
-    Comparison of available methods for an $N \times N$ matrix $A$ ($N = 2^n$):
+    Comparison of available methods for an $N \times N$ matrix $A$ ($n = \lceil \log_2 N \rceil$):
 
     .. list-table::
        :header-rows: 1
@@ -162,6 +173,11 @@ def build_from_array(
          - $\sum_i |\alpha_i|$ (Pauli $\ell_1$-norm)
          - $\lceil \log_2 M \rceil$
          - —
+       * - :ref:`"dictionary" <BlockEncoding.from_array-dictionary>`
+         - Sparse real or complex with few distinct values, any $N \ge 2$
+         - $\sum_{l=0}^{s_0-1} |A_l|$
+         - $m + n + 1$
+         - ``lookup``, ``decimals``, ``hermitian``
        * - :ref:`"fable" <BlockEncoding.from_array-fable>`
          - Arbitrary real or complex (dense or structured)
          - $N\gamma$ (default $\max_{ij} |a_{ij}|$)
@@ -179,7 +195,8 @@ def build_from_array(
          - ``threshold``, ``scale``
 
     Here $M$ denotes the number of nonzero Pauli terms in the decomposition of
-    $A$, and $\hat{A} = H^{\otimes n} A H^{\otimes n}$.
+    $A$, $s_0$ the number of dictionary data items $A_l$, $m = \lceil \log_2 s_0 \rceil$,
+    and $\hat{A} = H^{\otimes n} A H^{\otimes n}$.
 
     Examples
     --------
@@ -207,6 +224,12 @@ def build_from_array(
     >>> np.allclose(list(res.values()), 0.5)
     True
 
+    Construct a dictionary-based block-encoding of a sparse matrix:
+
+    >>> B_dict = BlockEncoding.from_array(A, method="dictionary")
+    >>> B_dict.alpha
+    2.0
+
     Construct a block-encoding of a matrix using FABLE with optional
     Walsh-domain compression:
 
@@ -220,4 +243,5 @@ def build_from_array(
         valid = ", ".join(repr(m) for m in _ARRAY_METHODS)
         raise ValueError(f"Unknown block-encoding method {method!r}. Expected one of: {valid}.")
     _validate_method_kwargs(method, builder, kwargs)
-    return builder(cls, _normalize_and_validate(A), **kwargs)
+    A_norm = _normalize_and_validate(A, require_power_of_two=method not in _ARBITRARY_SIZE_METHODS)
+    return builder(cls, A_norm, **kwargs)

@@ -41,6 +41,7 @@ def build_from_pauli(cls: type[BlockEncoding], A: npt.ArrayLike | sparray | spma
     It works well for matrices with relatively few Pauli terms compared to $N^2$ (such as
     structured Hamiltonians, where the term count grows polynomially in $n$). For general
     dense or unstructured sparse matrices where the Pauli expansion has many terms, consider
+    :ref:`"dictionary" <BlockEncoding.from_array-dictionary>`,
     :ref:`"fable" <BlockEncoding.from_array-fable>`,
     :ref:`"sfable" <BlockEncoding.from_array-sfable>`, or
     :ref:`"lsfable" <BlockEncoding.from_array-lsfable>`.

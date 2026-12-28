@@ -1088,6 +1088,18 @@ class BlockEncoding:
         def from_array(
             cls,
             A: npt.ArrayLike | sparray | spmatrix,
+            method: Literal["dictionary"],
+            *,
+            lookup: Literal["sequential", "low_depth", "unary"] = "sequential",
+            decimals: int = 12,
+            hermitian: bool = False,
+        ) -> BlockEncoding: ...
+
+        @overload
+        @classmethod
+        def from_array(
+            cls,
+            A: npt.ArrayLike | sparray | spmatrix,
             method: Literal["fable", "sfable", "lsfable"],
             *,
             threshold: float = 0.0,

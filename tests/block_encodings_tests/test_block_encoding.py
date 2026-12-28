@@ -241,7 +241,12 @@ def test_block_encoding_from_array_dispatch_errors():
         BlockEncoding.from_array(A, method="pauli", threshold=1e-2)
     with pytest.raises(TypeError, match=r"method='fable'.*unexpected keyword argument.*'bogus'.*'scale', 'threshold'"):
         BlockEncoding.from_array(A, method="fable", bogus=1)
-    for legacy_name in ("from_fable", "from_sfable", "from_lsfable"):
+    with pytest.raises(
+        TypeError,
+        match=r"method='dictionary'.*unexpected keyword argument.*'bogus'.*'decimals', 'hermitian', 'lookup'",
+    ):
+        BlockEncoding.from_array(A, method="dictionary", bogus=1)
+    for legacy_name in ("from_dictionary", "from_fable", "from_sfable", "from_lsfable"):
         assert not hasattr(BlockEncoding, legacy_name)
 
 
