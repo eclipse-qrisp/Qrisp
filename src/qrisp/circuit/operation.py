@@ -399,6 +399,9 @@ class Operation:
         [1.5]
 
         """
+        if not self.abstract_params:
+            return self.copy()
+
         new_params = []
         repl_args = [subs_dic[symb] for symb in self.abstract_params]
 
@@ -408,8 +411,15 @@ class Operation:
             for par in self.params:
                 self.lambdified_params.append(lambdify(args, par, modules="numpy"))
 
+        remaining_params = set()
         for l_par in self.lambdified_params:
-            new_params.append(l_par(*repl_args))
+            par = l_par(*repl_args)
+            if isinstance(par, Expr):
+                if par.free_symbols:
+                    remaining_params.update(par.free_symbols)
+                else:
+                    par = float(par)
+            new_params.append(par)
 
         res = self.copy()
         res.params = new_params
@@ -417,11 +427,8 @@ class Operation:
             del res.lambdified_params
         if hasattr(res, "unitary"):
             del res.unitary
-
-        remaining_params = set()
-        for par in new_params:
-            if isinstance(par, Expr) and par.free_symbols:
-                remaining_params.update(par.free_symbols)
+        if hasattr(res, "unitary_array"):
+            del res.unitary_array
 
         if res.definition is not None:
             res.definition = res.definition.bind_parameters(subs_dic)
@@ -823,9 +830,14 @@ class PTControlledOperation(Operation):
     def bind_parameters(self, subs_dic):
         from copy import copy
 
+        if not self.abstract_params:
+            return self.copy()
+
         res = copy(self)
         if hasattr(res, "unitary"):
             del res.unitary
+        if hasattr(res, "unitary_array"):
+            del res.unitary_array
         if self.definition:
             res.definition = self.definition.bind_parameters(subs_dic)
         res.base_operation = self.base_operation.bind_parameters(subs_dic)
@@ -929,3 +941,11 @@ class ClControlledOperation(Operation):
         )
 
         self.permeability = dict(base_op.permeability)
+
+    def bind_parameters(self, subs_dic):
+        if not self.abstract_params:
+            return self.copy()
+        res = super().bind_parameters(subs_dic)
+        res.base_op = self.base_op.bind_parameters(subs_dic)
+        res.abstract_params = set(res.abstract_params) | set(res.base_op.abstract_params)
+        return res

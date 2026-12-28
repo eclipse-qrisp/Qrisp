@@ -291,3 +291,70 @@ def test_controlled_operation_bind_parameters_metadata():
     expected = QuantumCircuit(2)
     expected.append(PGate(0.5).control(), [0, 1])
     assert np.allclose(qc_num.get_unitary(), expected.get_unitary())
+
+
+def test_bind_parameters_preserves_parameter_free_authoritative_unitaries():
+    """Ensure parameter-free ops with authoritative .unitary keep their matrices on bind."""
+    from qrisp import QuantumCircuit
+    from qrisp.circuit import QubitAlloc, QubitDealloc
+
+    for op in (QubitAlloc(), QubitDealloc()):
+        bound = op.bind_parameters({})
+        assert np.allclose(bound.get_unitary(), np.eye(2))
+
+    qc_u = QuantumCircuit(1)
+    x_mat = np.array([[0, 1], [1, 0]], dtype=complex)
+    qc_u.unitary(x_mat, 0)
+    bound_u = qc_u.data[0].op.bind_parameters({})
+    assert np.allclose(bound_u.get_unitary(), x_mat)
+
+
+def test_controlled_operation_bind_invalidates_unitary_array_cache():
+    """Ensure controlled ops invalidate both unitary and base unitary_array caches on bind."""
+    from qrisp.circuit import RZZGate
+
+    gamma = Symbol("gamma")
+
+    # Single-controlled RZZGate with pre-populated symbolic unitary & unitary_array caches
+    cop = RZZGate(0.4 * gamma).control()
+    assert cop.get_unitary().dtype == object
+    assert hasattr(cop.base_operation, "unitary_array")
+
+    bound_cop = cop.bind_parameters({gamma: 0.5})
+    bound_u = bound_cop.get_unitary()
+    assert bound_u.dtype != object
+    assert np.allclose(bound_u, RZZGate(0.2).control().get_unitary())
+    # Original controlled op and its base op keep their symbolic caches intact
+    assert cop.get_unitary().dtype == object
+    assert cop.base_operation.unitary_array.dtype == object
+
+    # Nested controlled RZZGate (control().control())
+    ncop = RZZGate(0.4 * gamma).control().control()
+    assert ncop.get_unitary().dtype == object
+    bound_ncop = ncop.bind_parameters({gamma: 0.5})
+    assert bound_ncop.get_unitary().dtype != object
+    assert np.allclose(bound_ncop.get_unitary(), RZZGate(0.2).control().control().get_unitary())
+
+
+def test_cl_controlled_and_sympy_constant_bind():
+    """Ensure ClControlledOperation binds base_op and symbol-free SymPy constants normalize to float."""
+    import sympy as sp
+    from qrisp.circuit import RZZGate
+
+    gamma, theta = Symbol("gamma"), Symbol("theta")
+
+    cc = PGate(gamma).c_if()
+    cc_sym = cc.bind_parameters({gamma: theta})
+    assert cc_sym.abstract_params == {theta}
+    assert cc_sym.base_op.abstract_params == {theta}
+
+    cc_num = cc_sym.bind_parameters({theta: 0.5})
+    assert cc_num.abstract_params == set()
+    assert cc_num.base_op.abstract_params == set()
+    assert np.isclose(cc_num.base_op.params[0], 0.5)
+
+    # Binding to a symbol-free SymPy constant (e.g. sp.pi) normalizes params to float
+    bound_pi = RZZGate(0.4 * gamma).bind_parameters({gamma: sp.pi})
+    assert bound_pi.abstract_params == set()
+    assert isinstance(bound_pi.params[0], float)
+    assert np.isclose(bound_pi.params[0], 0.4 * np.pi)
