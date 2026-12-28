@@ -12,7 +12,8 @@ Simulator Backends
 
 Local simulator backends that execute circuits without requiring external
 hardware or network access. Note that :ref:`QiskitBackend` can also be used 
-to integrate Qiskit compatible simulator backends into Qrisp.
+to integrate Qiskit compatible simulator backends into Qrisp (install with
+``pip install qrisp[qiskit]``).
 
 .. list-table::
    :header-rows: 1

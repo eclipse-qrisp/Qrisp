@@ -40,5 +40,12 @@ Simply execute:
 
    pip install qrisp
 
+Optional Qiskit integration (Qiskit Aer simulator and IBM Quantum Runtime) can
+be installed with:
+
+::
+
+   pip install qrisp[qiskit]
+
 
 Visit our :ref:`tutorial` page to get started with building your first algorithms!

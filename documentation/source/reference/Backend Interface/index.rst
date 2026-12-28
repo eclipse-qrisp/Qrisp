@@ -617,6 +617,8 @@ and submitted through the backend's own ``run()`` method. Real IBM Quantum
 hardware is the exception, since IBM removed support for ``run()``: use
 :class:`~qrisp.interface.QiskitRuntimeBackend` for those.
 
+Install the required dependencies with ``pip install qrisp[qiskit]``.
+
 .. code-block:: python
 
    from qiskit_aer import AerSimulator

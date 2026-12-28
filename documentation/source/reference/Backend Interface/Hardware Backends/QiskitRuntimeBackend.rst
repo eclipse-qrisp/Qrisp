@@ -4,6 +4,9 @@ QiskitRuntimeBackend
 ====================
 
 .. currentmodule:: qrisp.interface
+
+Install with ``pip install qrisp[qiskit]``.
+
 .. autoclass:: QiskitRuntimeBackend
 
 Methods

@@ -23,7 +23,7 @@ Define a block encoding for a Heisenberg Hamiltonian and apply it to an initial 
     # Apply the operator to an initial system state
     ancillas = BE.apply(operand)
 
-Utilize the Qrisp :ref:`BackendInterface` to define a backend. While this example uses the Qiskit Aer simulator, the interface also supports physical quantum backends.
+Utilize the Qrisp :ref:`BackendInterface` to define a backend. While this example uses the Qiskit Aer simulator, the interface also supports physical quantum backends. Install the required dependencies with ``pip install qrisp[qiskit]``.
 
 ::
 
