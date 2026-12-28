@@ -596,8 +596,7 @@ class BlockEncoding:
             operand = operand_prep(*args)
             if not isinstance(operand, QuantumVariable):
                 raise ValueError(
-                    "Expected 'operand_prep' to return a single QuantumVariable, "
-                    f"but got {type(operand).__name__}."
+                    f"Expected 'operand_prep' to return a single QuantumVariable, but got {type(operand).__name__}."
                 )
 
             ancillas = self.create_ancillas()

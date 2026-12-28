@@ -20,7 +20,6 @@ import warnings
 
 import numpy as np
 import pytest
-from _helpers import compare_distributions, postselect_results, sample_postselected
 from scipy.sparse import (
     bsr_array,
     coo_array,
@@ -32,6 +31,7 @@ from scipy.sparse import (
     dok_array,
     lil_array,
 )
+from _helpers import compare_distributions, postselect_results, sample_postselected
 
 from qrisp import (
     QuantumBool,
