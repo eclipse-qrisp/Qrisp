@@ -240,3 +240,54 @@ def test_fuse_adjacents_drops_cancelled_symbols():
         bound_mixed = opt_mixed.bind_parameters({y: 0.5})
         assert bound_mixed.abstract_params == set()
         assert np.isclose(bound_mixed.data[0].op.params[0], 0.5)
+
+
+def test_bind_parameters_invalidates_cached_unitary():
+    """Ensure bind_parameters invalidates any cached symbolic unitary on the returned copy."""
+    from qrisp.circuit import RZZGate
+
+    gamma = Symbol("gamma")
+    op = RZZGate(0.4 * gamma)
+    sym_unitary = op.get_unitary()
+    assert sym_unitary.dtype == object
+
+    bound_op = op.bind_parameters({gamma: 0.5})
+    bound_unitary = bound_op.get_unitary()
+    assert bound_unitary.dtype != object
+    assert np.allclose(bound_unitary, RZZGate(0.2).get_unitary())
+    # Original operation's cached symbolic unitary remains intact
+    assert op.get_unitary().dtype == object
+
+
+def test_controlled_operation_bind_parameters_metadata():
+    """Ensure PTControlledOperation.bind_parameters derives abstract_params from the bound op."""
+    from qrisp import QuantumCircuit
+
+    gamma, theta = Symbol("gamma"), Symbol("theta")
+
+    # 1. Numeric bind on scaled expression must clear abstract_params
+    qc = QuantumCircuit(2)
+    qc.append(PGate(0.4 * gamma).control(), [0, 1])
+    bound_qc = qc.bind_parameters({gamma: 0.5})
+    assert bound_qc.abstract_params == set()
+    assert bound_qc.data[0].op.abstract_params == set()
+
+    # Wrapping the bound circuit and binding {} must not raise KeyError
+    outer = QuantumCircuit(2)
+    outer.append(bound_qc.to_gate(), [0, 1])
+    assert outer.bind_parameters({}).abstract_params == set()
+
+    # 2. Symbolic-to-symbolic bind must preserve the new symbol
+    qc_sym = QuantumCircuit(2)
+    qc_sym.append(PGate(gamma).control(), [0, 1])
+    qc_rebound = qc_sym.bind_parameters({gamma: theta})
+    assert qc_rebound.abstract_params == {theta}
+    assert qc_rebound.data[0].op.abstract_params == {theta}
+
+    qc_num = qc_rebound.bind_parameters({theta: 0.5})
+    assert qc_num.abstract_params == set()
+    assert qc_num.data[0].op.abstract_params == set()
+
+    expected = QuantumCircuit(2)
+    expected.append(PGate(0.5).control(), [0, 1])
+    assert np.allclose(qc_num.get_unitary(), expected.get_unitary())

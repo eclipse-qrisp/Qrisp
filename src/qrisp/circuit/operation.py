@@ -415,6 +415,8 @@ class Operation:
         res.params = new_params
         if hasattr(res, "lambdified_params"):
             del res.lambdified_params
+        if hasattr(res, "unitary"):
+            del res.unitary
 
         remaining_params = set()
         for par in new_params:
@@ -822,11 +824,15 @@ class PTControlledOperation(Operation):
         from copy import copy
 
         res = copy(self)
+        if hasattr(res, "unitary"):
+            del res.unitary
         if self.definition:
             res.definition = self.definition.bind_parameters(subs_dic)
         res.base_operation = self.base_operation.bind_parameters(subs_dic)
         res.params = res.base_operation.params
-        res.abstract_params = set(self.base_operation.params) - set(subs_dic.keys())
+        res.abstract_params = set(res.base_operation.abstract_params)
+        if res.definition is not None:
+            res.abstract_params.update(res.definition.abstract_params)
 
         return res
 
