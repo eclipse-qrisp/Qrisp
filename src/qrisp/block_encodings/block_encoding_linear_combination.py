@@ -30,6 +30,7 @@ from jax.typing import ArrayLike
 from qrisp.alg_primitives.state_preparation import prepare
 from qrisp.block_encodings.ancilla_layout import (
     _AncillaLayout,
+    _make_workspace_branch,
     _maximum_layout_size,
     _qf_template,
 )
@@ -68,31 +69,6 @@ def _validate_lcu_terms(terms: Sequence[_LCUTerm]) -> _LCUTerms:
     if any(block_encoding.num_ops != num_ops for _, block_encoding in terms):
         raise ValueError("All block-encodings must have the same number of operands.")
     return terms
-
-
-def _make_lcu_branch(
-    child_unitary: Callable[..., None],
-    layout: _AncillaLayout,
-    has_workspace: bool,
-    phase: ArrayLike,
-    applies_phase: bool,
-) -> Callable[..., None]:
-    """Build one SELECT branch applying ``child_unitary`` to views into the shared workspace."""
-    if not has_workspace:
-
-        def branch(*operands):
-            child_unitary(*operands)
-            if applies_phase:
-                gphase(phase, operands[0][0])
-
-        return branch
-
-    def branch(shared_ancilla, *operands):
-        child_unitary(*layout.construct_views(shared_ancilla), *operands)
-        if applies_phase:
-            gphase(phase, operands[0][0])
-
-    return branch
 
 
 @register_pytree_node_class
@@ -221,12 +197,11 @@ class LinearCombinationBlockEncoding(BlockEncoding):
             traced = self._has_traced_coefficients
 
             branches = [
-                _make_lcu_branch(
+                _make_workspace_branch(
                     block_encoding.unitary,
                     layout,
                     has_workspace,
-                    phases[term_index],
-                    traced or not _is_non_negative_real(coefficients[term_index]),
+                    phases[term_index] if (traced or not _is_non_negative_real(coefficients[term_index])) else None,
                 )
                 for term_index, ((_, block_encoding), layout) in enumerate(zip(self.terms, layouts))
             ]

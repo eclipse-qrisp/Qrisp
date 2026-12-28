@@ -18,7 +18,7 @@
 
 import numpy as np
 import pytest
-from scipy.sparse import csr_array, csr_matrix
+from scipy.sparse import coo_array, csr_array, csr_matrix
 
 from qrisp import QuantumFloat, h, multi_measurement, prepare, terminal_sampling
 from qrisp.block_encodings import BlockEncoding
@@ -199,6 +199,19 @@ def test_dictionary_list_input():
     assert BE.is_hermitian
     assert np.isclose(BE.alpha, 3.0)
     _check_rus(BE, np.asarray(A))
+
+
+@pytest.mark.parametrize("sparse_cls", [coo_array, csr_array, csr_matrix])
+def test_dictionary_sparse_non_power_of_two(sparse_cls):
+    A = np.array([[2.0, 1.0, 0.0], [1.0, 2.0, 1.0], [0.0, 1.0, 2.0]])
+    BE = BlockEncoding.from_array(sparse_cls(A), method="dictionary")
+    assert np.isclose(BE.alpha, 4.0)
+    _check_rus(BE, np.pad(A, ((0, 1), (0, 1))), _random_state(4, seed=2))
+
+
+def test_dictionary_zero_after_rounding():
+    with pytest.raises(ValueError, match="zero after rounding"):
+        BlockEncoding.from_array(1e-6 * np.eye(2), method="dictionary", decimals=3)
 
 
 def test_dictionary_laplacian_subnormalization():
@@ -412,9 +425,9 @@ def test_invalid_inputs():
         BlockEncoding.from_array(np.ones((1, 1)), method="dictionary")
     with pytest.raises(ValueError, match="zero"):
         BlockEncoding.from_array(np.zeros((4, 4)), method="dictionary")
-    with pytest.raises(ValueError, match="non-finite"):
+    with pytest.raises(ValueError, match="finite"):
         BlockEncoding.from_array(np.array([[1.0, np.nan], [0.0, 1.0]]), method="dictionary")
-    with pytest.raises(ValueError, match="non-finite"):
+    with pytest.raises(ValueError, match="finite"):
         BlockEncoding.from_array(np.array([[1.0, np.inf], [0.0, 1.0]]), method="dictionary")
     with pytest.raises(ValueError, match="lookup"):
         BlockEncoding.from_array(np.eye(2), method="dictionary", lookup="fast")

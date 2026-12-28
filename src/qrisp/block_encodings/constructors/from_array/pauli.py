@@ -16,32 +16,42 @@
 
 """Builds a BlockEncoding from a dense or sparse 2-D array via Pauli decomposition."""
 
-from typing import Any, Union
+from __future__ import annotations
 
-import numpy.typing as npt
-from scipy.sparse import csr_array, csr_matrix
+from typing import TYPE_CHECKING, Any, cast
+
+from scipy.sparse import coo_matrix, csr_matrix
 
 from qrisp.block_encodings.block_encoding_base import BlockEncoding
 from qrisp.block_encodings.constructors.from_operator import build_from_operator
 from qrisp.operators import QubitOperator
 
-MatrixType = Union[npt.NDArray[Any], csr_array, csr_matrix]
+if TYPE_CHECKING:
+    import numpy.typing as npt
+    from scipy.sparse import sparray, spmatrix
 
 
-def build_from_pauli(cls: type[BlockEncoding], A: MatrixType) -> BlockEncoding:
+def build_from_pauli(cls: type[BlockEncoding], A: npt.ArrayLike | sparray | spmatrix) -> BlockEncoding:
     r"""Constructs a BlockEncoding from a 2-D array via Pauli decomposition.
 
-    Decomposes $A$ into a linear combination of Pauli strings
-    $A = \sum_i \alpha_i P_i$ using
-    :meth:`QubitOperator.from_matrix <qrisp.operators.qubit.QubitOperator.from_matrix>`
-    and constructs the resulting LCU block-encoding via :meth:`BlockEncoding.from_operator`.
+    Decomposes an arbitrary real or complex $N \times N$ matrix $A$ ($N = 2^n$) into a linear
+    combination of Pauli strings $A = \sum_i \alpha_i P_i$ and builds an exact LCU
+    block-encoding.
+
+    It works well for matrices with relatively few Pauli terms compared to $N^2$ (such as
+    structured Hamiltonians, where the term count grows polynomially in $n$). For general
+    dense or unstructured sparse matrices where the Pauli expansion has many terms, consider
+    :ref:`"dictionary" <BlockEncoding.from_array-dictionary>`,
+    :ref:`"fable" <BlockEncoding.from_array-fable>`,
+    :ref:`"sfable" <BlockEncoding.from_array-sfable>`, or
+    :ref:`"lsfable" <BlockEncoding.from_array-lsfable>`.
 
     Parameters
     ----------
     cls : type[BlockEncoding]
         The class on which this constructor is invoked.
-    A : ndarray | csr_array | csr_matrix
-        2-D array of shape ``(N, N)`` for a power of two ``N``.
+    A : array_like | scipy.sparse array or matrix
+        2-D array of shape ``(N, N)`` for a power of two ``N >= 2``.
 
     Returns
     -------
@@ -51,9 +61,8 @@ def build_from_pauli(cls: type[BlockEncoding], A: MatrixType) -> BlockEncoding:
     Raises
     ------
     ValueError
-        If ``A`` is not a 2-D square matrix.
-    ValueError
-        If the dimension of ``A`` is not a power of two.
+        If ``A`` is not a 2-D square matrix of power-of-two size ``N >= 2``, or if it is zero or
+        contains non-finite entries.
 
     Notes
     -----
@@ -92,15 +101,10 @@ def build_from_pauli(cls: type[BlockEncoding], A: MatrixType) -> BlockEncoding:
     True
 
     """
-    shape = A.shape
-    N = shape[0] if len(shape) > 0 else 0
-    # 1. Check if the array is 2D and square
-    if shape != (N, N):
-        raise ValueError(f"Array must be square (N, N), but got {shape}.")
-
-    # 2. Check if N is a power of two
-    if not (N > 0 and (N & (N - 1)) == 0):
-        raise ValueError(f"Size N={N} must be a power of two.")
-
-    op = QubitOperator.from_matrix(A, reverse_endianness=True)
+    # Precondition: A is a normalized, finite, non-zero, square power-of-two (N >= 2)
+    # ndarray or coo_matrix validated by build_from_array.
+    A_norm = cast("npt.NDArray[Any] | coo_matrix", A)
+    if isinstance(A_norm, coo_matrix):
+        A_norm = csr_matrix(A_norm)
+    op = QubitOperator.from_matrix(A_norm, reverse_endianness=True)
     return build_from_operator(cls, op)

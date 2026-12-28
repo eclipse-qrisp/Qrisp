@@ -18,13 +18,13 @@
 
 Usage in an ``.rst`` page::
 
-    .. autodispatchmethod:: qrisp.block_encodings.constructors.from_array.dictionary.build_from_dictionary
+    .. autodispatchmethod:: qrisp.block_encodings.constructors.from_array.fable.build_from_fable
        :name: BlockEncoding.from_array
-       :method: dictionary
+       :method: fable
 
 This renders a ``.. py:classmethod::`` (with ``:no-index:`` to avoid colliding with
 the main entry point) whose signature shows the public call form
-``BlockEncoding.from_array(A, method='dictionary', ...)`` and whose body is pulled
+``BlockEncoding.from_array(A, method='fable', ...)`` and whose body is pulled
 directly from the target function's docstring, processed through ``numpydoc``
 and all other ``autodoc-process-docstring`` hooks.
 """

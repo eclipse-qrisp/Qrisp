@@ -1042,7 +1042,10 @@ class BlockEncoding:
     # only.
     # ------------------------------------------------------------------
     if TYPE_CHECKING:
-        from typing import Literal, overload
+        from typing import Literal, Optional, overload
+
+        import numpy.typing as npt
+        from scipy.sparse import sparray, spmatrix
 
         from .block_encoding_arithmetic import (
             apply_add,
@@ -1063,7 +1066,7 @@ class BlockEncoding:
             build_from_operator,
             build_from_projector,
         )
-        from .constructors.from_array import ArrayMethod, MatrixType
+        from .constructors.from_array import ArrayMethod
         from .transformations import (
             apply_inv,
             apply_poly,
@@ -1076,15 +1079,15 @@ class BlockEncoding:
         @classmethod
         def from_array(
             cls,
-            A: MatrixType,
-            method: Literal["auto", "pauli"] = "auto",
+            A: npt.ArrayLike | sparray | spmatrix,
+            method: Literal["pauli"] = "pauli",
         ) -> BlockEncoding: ...
 
         @overload
         @classmethod
         def from_array(
             cls,
-            A: MatrixType,
+            A: npt.ArrayLike | sparray | spmatrix,
             method: Literal["dictionary"],
             *,
             lookup: Literal["sequential", "low_depth", "unary"] = "sequential",
@@ -1092,11 +1095,22 @@ class BlockEncoding:
             hermitian: bool = False,
         ) -> BlockEncoding: ...
 
+        @overload
         @classmethod
         def from_array(
             cls,
-            A: MatrixType,
-            method: ArrayMethod = "auto",
+            A: npt.ArrayLike | sparray | spmatrix,
+            method: Literal["fable", "sfable", "lsfable"],
+            *,
+            threshold: float = 0.0,
+            scale: Optional[float] = None,
+        ) -> BlockEncoding: ...
+
+        @classmethod
+        def from_array(
+            cls,
+            A: npt.ArrayLike | sparray | spmatrix,
+            method: ArrayMethod = "pauli",
             **kwargs: Any,
         ) -> BlockEncoding:
             """Constructs a BlockEncoding from a 2-D array."""

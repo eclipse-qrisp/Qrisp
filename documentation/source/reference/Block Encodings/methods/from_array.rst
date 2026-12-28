@@ -12,3 +12,6 @@ BlockEncoding.from_array
 
    from_array/pauli
    from_array/dictionary
+   from_array/fable
+   from_array/sfable
+   from_array/lsfable

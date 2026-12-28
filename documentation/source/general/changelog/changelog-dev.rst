@@ -17,6 +17,14 @@ changelog enforcement.
 New Features
 ------------
 
+- **Fixed-point amplitude amplification**
+  Added :func:`~qrisp.fixed_point_amplitude_amplification` implementing the
+  Yoder–Low–Chuang fixed-point amplitude amplification algorithm.
+  Given a lower bound ``p_min`` on the initial success
+  probability and a failure tolerance ``delta``, it boosts the success
+  probability to at least ``1 - delta`` without overshooting
+  (`PR #1097 <https://github.com/eclipse-qrisp/Qrisp/pull/1097>`_).
+
 - **Pytree-aware return signatures for** ``sample()`` **and**
   ``expectation_value()``
   The return structure now mirrors the structure of the sampling kernel's
@@ -100,11 +108,9 @@ New Features
   * Raises ``ValueError`` for a non-positive shot count — including a
     dynamic one, which only becomes concrete once the backend runs.
 
-- **Method dispatch for** ``BlockEncoding.from_array`` **and dictionary-based block-encoding of sparse matrices**
-  :meth:`~qrisp.block_encodings.BlockEncoding.from_array` now accepts a ``method``
-  keyword argument (defaulting to ``"auto"``, which selects Pauli decomposition
-  :ref:`"pauli" <BlockEncoding.from_array-pauli>`) together with method-specific
-  keyword arguments, and adds :ref:`"dictionary" <BlockEncoding.from_array-dictionary>`,
+- **Dictionary-based method for** ``BlockEncoding.from_array``
+  :meth:`~qrisp.block_encodings.BlockEncoding.from_array` now supports
+  :ref:`method="dictionary" <BlockEncoding.from_array-dictionary>`,
   implementing the dictionary-based block-encoding of sparse matrices
   (`Yang et al., Quantum 9, 1805 (2025) <https://arxiv.org/abs/2405.18007>`_).
   The matrix is split into data items of equal-valued entries in distinct rows
@@ -113,7 +119,7 @@ New Features
   matrices with few distinct values, such as multi-physics finite-difference
   operators.
 
-  * Accepts dense or sparse (``csr_array``/``csr_matrix``), real or complex
+  * Accepts dense or SciPy sparse, real or complex
     input of any size ``N >= 2``; non-power-of-two sizes are zero-padded at no
     extra gate cost.
   * Three lookup implementations: ``lookup="sequential"`` (default), whose
@@ -130,6 +136,31 @@ New Features
     the subnormalization for the given set of distinct values.
 
   (`PR #1069 <https://github.com/eclipse-qrisp/Qrisp/pull/1069>`_)
+
+- **FABLE, S-FABLE, and LS-FABLE methods for** ``BlockEncoding.from_array``
+  :meth:`~qrisp.block_encodings.BlockEncoding.from_array` now accepts a ``method``
+  argument (defaulting to ``"pauli"``) and supports three new methods that work
+  with both dense NumPy arrays and SciPy sparse matrices:
+
+  * :ref:`"pauli" <BlockEncoding.from_array-pauli>` (default): suited for
+    matrices with relatively few Pauli terms, or when Hermitian structure
+    matters.
+  * :ref:`"fable" <BlockEncoding.from_array-fable>`
+    (`arXiv:2205.00081 <https://arxiv.org/abs/2205.00081>`_): suited for
+    **dense or structured** matrices (real or complex). Exact by default; pass
+    ``threshold > 0`` to trade a small error for far fewer gates on smooth or
+    structured matrices.
+  * :ref:`"sfable" <BlockEncoding.from_array-sfable>`
+    (`arXiv:2401.04234 <https://arxiv.org/abs/2401.04234>`_): tailored for
+    **unstructured sparse** matrices (real or complex) when you want an exact or
+    tunably compressed encoding.
+  * :ref:`"lsfable" <BlockEncoding.from_array-lsfable>`
+    (`arXiv:2401.04234 <https://arxiv.org/abs/2401.04234>`_): tailored for
+    **unstructured sparse real** matrices when you want a compact circuit (at
+    most :math:`\mathrm{nnz}(A) + 1` rotations) and can tolerate a small
+    approximation error (bounded to 1% by default).
+
+  (`PR #1068 <https://github.com/eclipse-qrisp/Qrisp/pull/1068>`_).
 
 Improvements
 ------------
@@ -429,18 +460,17 @@ Bug Fixes
   :func:`hamiltonian_simulation <qrisp.gqsp.hamiltonian_simulation>` were not
   affected (`PR #953 <https://github.com/eclipse-qrisp/Qrisp/pull/953>`_).
 
-* Fixed a failure when a function decorated with
-  :func:`custom_inversion <qrisp.custom_inversion>` was inverted twice, which
-  raised ``Automatic loop inversion is only supported for jrange-based loops``.
-  An inverted Jaspr keeps a back-pointer to the Jaspr it inverts, and the second
-  inversion follows it instead of deriving an inverse. Inverting can reclassify
-  arguments as constants, and folding them back rewrapped the Jaspr without
-  carrying the back-pointer over, so the second inversion fell back to inverting
-  the body, which is the derivation ``custom_inversion`` exists to avoid. This
-  affected, for instance, inverting a :func:`prepare <qrisp.prepare>` whose
-  amplitudes are only known at run time, as produced by a
-  :class:`~qrisp.block_encodings.BlockEncoding` simulation with traced
-  coefficients.
+* Fixed a bug where inverting a :func:`custom_inversion <qrisp.custom_inversion>`
+  function twice in Jasp mode failed with
+  ``Automatic loop inversion is only supported for jrange-based loops``
+  (`PR #881 <https://github.com/eclipse-qrisp/Qrisp/pull/881>`_,
+  `PR #933 <https://github.com/eclipse-qrisp/Qrisp/pull/933>`_).
+
+* Fixed a bug where :func:`custom_inversion <qrisp.custom_inversion>` and
+  :func:`custom_control <qrisp.custom_control>` functions in Jasp mode silently
+  produced wrong results when their custom variant used captured traced values
+  in a different order than the forward function
+  (`PR #933 <https://github.com/eclipse-qrisp/Qrisp/pull/933>`_).
 
 * Fixed two issues in :func:`q_switch <qrisp.q_switch>` affecting branch lists of
   odd length. The padding branch the ``"tree"`` method appends now accepts every
@@ -887,13 +917,17 @@ New Tutorials/ Updated Documentation
 * Updated the :doc:`BigInteger tutorial </general/tutorial/BigInteger>`, which
   compiles the order-finding circuit of Shor's algorithm and counts its gates up
   to 2048 bits. The parallel resource estimation now draws odd moduli with a
-  coprime base, uses BigIntegers wide enough for the products before their
-  reduction, and passes precomputed multipliers and inverses to the in-place
-  multiplication. The 2048-bit counts are therefore correct, and they take
+  coprime base and uses BigIntegers wide enough for the products before their
+  reduction. The 2048-bit counts are therefore correct, and thanks to faster
+  ``BigInteger`` and Montgomery arithmetic
+  (`PR #827 <https://github.com/eclipse-qrisp/Qrisp/pull/827>`_,
+  `PR #918 <https://github.com/eclipse-qrisp/Qrisp/pull/918>`_,
+  `PR #1055 <https://github.com/eclipse-qrisp/Qrisp/pull/1055>`_) they take
   minutes instead of hours. The tutorial also counts the peak number of qubits,
   on the first multiplication, which reaches the peak of the whole circuit. The
   operator examples no longer overflow, and the code uses explicit imports
-  (`PR #1002 <https://github.com/eclipse-qrisp/Qrisp/pull/1002>`_).
+  (`PR #1002 <https://github.com/eclipse-qrisp/Qrisp/pull/1002>`_,
+  `PR #1057 <https://github.com/eclipse-qrisp/Qrisp/pull/1057>`_).
 
 * :doc:`CUDA-Q tutorial </general/tutorial/CUDAQ>` - Compiling and running
   Qrisp kernels on NVIDIA's CUDA-Q platform, from a Bell-state example to
@@ -1265,6 +1299,10 @@ Development
   docstring examples to be doctest-compatible
   (`PR #1102 <https://github.com/eclipse-qrisp/Qrisp/pull/1102>`_).
 
+* The ``q_switch`` cutoff tests now check for the expected warning, so it
+  doesn't show up in the test output
+  (`PR #1119 <https://github.com/eclipse-qrisp/Qrisp/pull/1119>`_).
+
 Dependency Upgrades
 -------------------
 
@@ -1324,3 +1362,4 @@ First Time Contributors 🎉
 * `JiriGuthJarkovsky <https://github.com/JiriGuthJarkovsky>`_
 * `Joswin-10 <https://github.com/Joswin-10>`_
 * `Mittalnew <https://github.com/Mittalnew>`_
+* `Ujjawal0711 <https://github.com/Ujjawal0711>`_

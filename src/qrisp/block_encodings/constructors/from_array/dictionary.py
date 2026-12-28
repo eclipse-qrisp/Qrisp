@@ -16,30 +16,34 @@
 
 """Builds a dictionary-based BlockEncoding of a sparse matrix (Yang et al., Quantum 9, 1805 (2025))."""
 
+from __future__ import annotations
+
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import jax.numpy as jnp
 import numpy as np
-from scipy.sparse import coo_array, issparse
+from scipy.sparse import coo_array
 
 from qrisp.alg_primitives.state_preparation import prepare
 from qrisp.block_encodings.block_encoding_base import BlockEncoding
-from qrisp.block_encodings.constructors.from_array.pauli import MatrixType
 from qrisp.core import QuantumVariable
 from qrisp.core.gate_application_functions import cx, mcx, swap, x
 from qrisp.environments import conjugate, control, custom_control, invert
 from qrisp.jasp import jrange, qache
 from qrisp.qtypes import QuantumBool
 
-_MATRIX_NDIM = 2
+if TYPE_CHECKING:
+    import numpy.typing as npt
+    from scipy.sparse import sparray, spmatrix
+
 _LOOKUPS = ("sequential", "low_depth", "unary")
 
 
 def build_from_dictionary(
     cls: type[BlockEncoding],
-    A: MatrixType,
+    A: npt.ArrayLike | sparray | spmatrix,
     *,
     lookup: Literal["sequential", "low_depth", "unary"] = "sequential",
     decimals: int = 12,
@@ -71,7 +75,7 @@ def build_from_dictionary(
     ----------
     cls : type[BlockEncoding]
         The class on which this constructor is invoked.
-    A : array_like | csr_array | csr_matrix
+    A : array_like | scipy.sparse array or matrix
         2-D square array of shape ``(N, N)`` with ``N >= 2``. Real or complex. Non-power-of-two
         sizes are implicitly zero-padded to ``2**n`` at no extra gate cost.
     lookup : {"sequential", "low_depth", "unary"}, optional
@@ -184,6 +188,8 @@ def build_from_dictionary(
     if lookup not in _LOOKUPS:
         raise ValueError(f"Unknown lookup {lookup!r}. Possible lookups are: {', '.join(map(repr, _LOOKUPS))}.")
 
+    # Precondition: A is a normalized, finite, non-zero, square (any N >= 2) ndarray or
+    # coo_matrix validated by build_from_array.
     spec = _build_dictionary(A, decimals)
     if hermitian:
         return _build_hermitian(cls, spec, lookup)
@@ -224,7 +230,7 @@ def build_from_dictionary(
 
 def _build_hermitian(
     cls: type[BlockEncoding],
-    spec: "_SparseDictionary",
+    spec: _SparseDictionary,
     lookup: Literal["sequential", "low_depth", "unary"],
 ) -> BlockEncoding:
     """Theorem 3.3 Hermitian block-encoding for non-negative symmetric matrices with s0 <= 2**n."""
@@ -293,20 +299,9 @@ class _SparseDictionary:
     cols: np.ndarray  # shape (s,)
 
 
-def _build_dictionary(A: MatrixType, decimals: int) -> _SparseDictionary:
-    if not issparse(A):
-        A = np.asarray(A)
-    if A.ndim != _MATRIX_NDIM or A.shape[0] != A.shape[1]:
-        raise ValueError(f"Array must be square (N, N), but got {A.shape}.")
-    N = A.shape[0]
-    if N < _MATRIX_NDIM:
-        raise ValueError(f"Size N={N} must be at least 2.")
-    n = (N - 1).bit_length()
-
+def _build_dictionary(A: npt.ArrayLike | sparray | spmatrix, decimals: int) -> _SparseDictionary:
     coo = coo_array(A)
-    coo.sum_duplicates()
-    if not np.all(np.isfinite(coo.data)):
-        raise ValueError("The matrix to be block-encoded contains non-finite values.")
+    n = (coo.shape[0] - 1).bit_length()
     diff = (coo - coo.T).tocoo()
     is_symmetric = len(diff.data) == 0 or bool(np.max(np.abs(diff.data)) <= 10.0 ** (-decimals))
     nonzero = np.round(coo.data, decimals) != 0
@@ -314,7 +309,7 @@ def _build_dictionary(A: MatrixType, decimals: int) -> _SparseDictionary:
     cols = coo.col[nonzero].astype(np.int64)
     data = coo.data[nonzero]
     if len(data) == 0:
-        raise ValueError("The matrix to be block-encoded is zero.")
+        raise ValueError(f"The matrix to be block-encoded is zero after rounding to {decimals} decimals.")
 
     values, items = _dictionary_items(rows, cols, data, decimals)
     m = max(1, (len(values) - 1).bit_length())

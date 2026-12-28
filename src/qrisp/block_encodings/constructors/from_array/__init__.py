@@ -14,16 +14,9 @@
 # * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
 # ********************************************************************************
 
-from .dictionary import build_from_dictionary
-from .from_array import ArrayMethod, _ARRAY_METHODS, build_from_array
-from .pauli import MatrixType, build_from_pauli
+from .from_array import ArrayMethod, build_from_array
 
 __all__ = [
     "ArrayMethod",
-    "MatrixType",
-    "_ARRAY_METHODS",
     "build_from_array",
-    "build_from_dictionary",
-    "build_from_pauli",
 ]
-
