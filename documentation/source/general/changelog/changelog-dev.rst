@@ -1097,6 +1097,13 @@ API Changes
 Development
 -----------
 
+* Added a ``codespell`` CI workflow (``.github/workflows/spellcheck.yml``)
+  configured via ``[tool.codespell]`` in ``pyproject.toml`` to enforce
+  American English and catch typos across ``src/``, ``documentation/``, and
+  tutorial notebook cell sources. Fixed existing typos across the codebase and
+  renamed the misspelled undocumented helper on ``Jaspr`` to ``Jaspr.embed``
+  (`PR #1140 <https://github.com/eclipse-qrisp/Qrisp/pull/1140>`_).
+
 * The test suite no longer uses the deprecated ``RGate`` and
   ``QuantumCircuit.r``: tests now use ``PRXGate`` and ``QuantumCircuit.prx``,
   and only the test of the ``QuantumCircuit.r`` deprecation warning still
