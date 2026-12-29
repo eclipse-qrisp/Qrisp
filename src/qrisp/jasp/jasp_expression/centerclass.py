@@ -103,8 +103,8 @@ class Jaspr(ClosedJaxpr):
           in (o, k) }
 
 
-    A defining feature of the Jaspr class is that the first input and the
-    first output are always of QuantumState type. Therefore, Jaspr objects always
+    A defining feature of the Jaspr class is that the last input and the
+    last output are always of QuantumState type. Therefore, Jaspr objects always
     represent some (hybrid) quantum operation.
 
     Qrisp comes with a built-in Jaspr interpreter. For that you simply have to
@@ -394,9 +394,9 @@ class Jaspr(ClosedJaxpr):
         >>> qb_list, qc = jaspr.to_qc(2)
         >>> print(qc)  # doctest: +SKIP
         qb_0: ──■───────
-               ┌─┴─┐┌───┐
+              ┌─┴─┐┌───┐
         qb_1: ┤ X ├┤ T ├
-               └───┘└───┘
+              └───┘└───┘
         >>> qc.num_qubits()
         2
 
