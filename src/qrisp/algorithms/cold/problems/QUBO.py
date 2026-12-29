@@ -48,7 +48,7 @@ def _normalize_agp_type(agp_type):
 def _local_agp_coeffs(h, J, lam, f=0.0, f_deriv=0.0, *, uniform=True):  # noqa: PLR0913 -- one coefficient formula, three call sites
     r"""First-order AGP coefficients for the ansatz $A_\lambda = \sum_i \alpha_i \sigma^y_i$.
 
-    Minimises the action $S = \mathrm{Tr}[G_\lambda^2]$ with
+    Minimizes the action $S = \mathrm{Tr}[G_\lambda^2]$ with
     $G_\lambda = \partial_\lambda H + i[A_\lambda, H]$ for the Hamiltonian the circuit evolves,
 
     .. math::
@@ -65,7 +65,7 @@ def _local_agp_coeffs(h, J, lam, f=0.0, f_deriv=0.0, *, uniform=True):  # noqa: 
         \qquad b\dot c_i - c_i\dot b = h_i + f + (1-\lambda)f'.
 
     The uniform case shares one coefficient across all sites, which sums numerator and
-    denominator over $i$. Both forms reproduce an exact matrix minimisation of $S$ to machine
+    denominator over $i$. Both forms reproduce an exact matrix minimization of $S$ to machine
     precision, and the same derivation applied to Eq. (23) of `COLD
     <https://doi.org/10.1103/PRXQuantum.4.010312>`_ reproduces its Eq. (30).
 
@@ -107,7 +107,7 @@ def _local_agp_coeffs(h, J, lam, f=0.0, f_deriv=0.0, *, uniform=True):  # noqa: 
 def _nc_uniform_agp_coeffs(h, J):
     r"""Build the shared coefficient of the nested-commutator AGP, as a function of the schedule.
 
-    Minimises the action $S = \mathrm{Tr}[G_\lambda^2]$, $G_\lambda = \partial_\lambda H + i[A_\lambda, H]$,
+    Minimizes the action $S = \mathrm{Tr}[G_\lambda^2]$, $G_\lambda = \partial_\lambda H + i[A_\lambda, H]$,
     for the single merged ansatz operator $A_\lambda = \sum_i A_i$ with
 
     .. math::

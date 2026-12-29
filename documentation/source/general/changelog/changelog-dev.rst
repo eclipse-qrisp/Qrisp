@@ -598,7 +598,7 @@ Bug Fixes
 
 * Fixed the inverse scheduling function ``g(lam)`` in
   :class:`~qrisp.cold.DCQOProblem`, which stored the dimensionful time ``t``
-  rather than the normalised ``t/T`` of Eq. (18) of
+  rather than the normalized ``t/T`` of Eq. (18) of
   `COLD <https://doi.org/10.1103/PRXQuantum.4.010312>`_, and its derivative as
   ``dt/dlambda`` rather than ``dg/dlambda``. Both feed the chain rule for the
   control-pulse derivative, so it ran at a frequency ``T`` times too high with an
@@ -627,7 +627,7 @@ Bug Fixes
   the circuit applies, and is now documented as experimental.
   (`PR #893 <https://github.com/eclipse-qrisp/Qrisp/pull/893>`_).
 
-* :func:`~qrisp.cold.solve_QUBO` now raises a ``ValueError`` for an unrecognised
+* :func:`~qrisp.cold.solve_QUBO` now raises a ``ValueError`` for an unrecognized
   ``method`` instead of failing with an ``UnboundLocalError``, and the
   ``ValueError`` rejecting an unknown ``objective`` no longer prints a literal
   ``{objective}`` from a missing f-string prefix.

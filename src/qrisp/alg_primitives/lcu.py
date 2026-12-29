@@ -370,7 +370,7 @@ def LCU(operand_prep, state_prep, unitaries, num_unitaries=None, oaa_iter=0):
     That is, starting in state $\ket{\psi}=\ket{0}=(1,0,0,0)$, we obtain
 
     >>> result = cosm(A) @ np.array([1, 0, 0, 0])
-    >>> result = result / np.linalg.norm(result)  # normalise
+    >>> result = result / np.linalg.norm(result)  # normalize
     >>> result = np.abs(result) ** 2  # compute measurement probabilities
     >>> print(result)  # doctest: +SKIP
     [0.1452825 0.        0.        0.8547175]

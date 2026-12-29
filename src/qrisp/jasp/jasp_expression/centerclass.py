@@ -1552,7 +1552,7 @@ def check_aval_equivalence(invars_1: list[Var], invars_2: list[Var]) -> bool:
 
 
 def remove_redundant_allocations(closed_jaxpr: ClosedJaxpr) -> None:
-    """Optimise a Jaspr in-place by removing redundant qubit allocations.
+    """Optimize a Jaspr in-place by removing redundant qubit allocations.
 
     A ``jasp.create_qubits`` equation is considered redundant when its output
     ``QubitArray`` is not returned by the function *and* every use of that array
@@ -1572,7 +1572,7 @@ def remove_redundant_allocations(closed_jaxpr: ClosedJaxpr) -> None:
     Parameters
     ----------
     closed_jaxpr : ClosedJaxpr
-        The Jaspr (or ClosedJaxpr) to optimise.  Modified in-place; nothing is
+        The Jaspr (or ClosedJaxpr) to optimize.  Modified in-place; nothing is
         returned.
 
     """
@@ -1586,7 +1586,7 @@ def remove_redundant_allocations(closed_jaxpr: ClosedJaxpr) -> None:
             if not isinstance(var, (DropVar, Literal)):
                 usages[var].append(eqn)
 
-    # Variables appearing in the function's outputs cannot be optimised away.
+    # Variables appearing in the function's outputs cannot be optimized away.
     returned_vars = {var for var in jaxpr.outvars if not isinstance(var, (DropVar, Literal))}
 
     replacements: dict = {}

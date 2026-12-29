@@ -114,7 +114,7 @@ def _make_backend_eqn_evaluator(backend, error_box):
     callback to raise, which the backend sampler relies on to report
     invalid shot counts and real-time-feedback kernels
     (:func:`jax.pure_callback` documents raising inside the callback as
-    undefined behaviour).
+    undefined behavior).
 
     *error_box* is a list the callback appends the original exception to
     before letting it escape.  XLA re-raises anything a callback throws as

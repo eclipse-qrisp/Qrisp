@@ -1034,7 +1034,7 @@ class BlockEncoding:
     # importing them here at runtime would be circular. Re-declaring them
     # under TYPE_CHECKING (never executed at runtime) makes them visible to
     # type checkers as ordinary members of this class, without changing any
-    # runtime behaviour or reintroducing that circular import.
+    # runtime behavior or reintroducing that circular import.
     #
     # The arithmetic operators live in block_encoding_arithmetic.py because
     # they construct the composite encodings, which in turn subclass this

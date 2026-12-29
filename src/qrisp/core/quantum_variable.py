@@ -14,7 +14,7 @@
 # * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
 # ********************************************************************************
 
-"""Defines the QuantumVariable class, the quantum analogue of a classical variable."""
+"""Defines the QuantumVariable class, the quantum analog of a classical variable."""
 
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ if TYPE_CHECKING:
 
 class QuantumVariable:
     """
-    The quantum analogue of a regular variable in classical programming languages.
+    The quantum analog of a regular variable in classical programming languages.
 
     All :ref:`quantum types <QuantumTypes>` inherit from this
     class. The QuantumVariable allows many automizations and quality of life

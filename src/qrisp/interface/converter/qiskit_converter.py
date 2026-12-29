@@ -22,7 +22,7 @@
 # In Qiskit, the analogues of a Qrisp operation are:
 # - Operation (the general interface)
 # - Instruction (Operation's main subclass, with params and definition)
-# Qiskit's CircuitInstruction is the analogue of Qrisp's instruction.
+# Qiskit's CircuitInstruction is the analog of Qrisp's instruction.
 # Qiskit's names only appear where its API requires them.
 
 from collections.abc import Callable, Sequence
