@@ -73,7 +73,7 @@ class DCQOProblem:
     H_prob : :ref:`QubitOperator`
         Hamiltonian, the system evolves to for t=T.
     A_lam : :ref:`QubitOperator`
-        Operator holding an appoximation for the adiabatic gauge potential (AGP).
+        Operator holding an approximation for the adiabatic gauge potential (AGP).
     agp_coeffs : callable
         The parameters for the adiabatic gauge potential (AGP). If the COLD method is being used,
         they must depend on the optimization pulses in ``H_control``.
@@ -84,7 +84,7 @@ class DCQOProblem:
         Hamiltonian specifying the control pulses for the COLD method. If not given, the LCD method
         is used automatically.
     qarg_prep : callable, optional
-        A function receiving a :ref:`QuantumVariable` for preparing the inital state.
+        A function receiving a :ref:`QuantumVariable` for preparing the initial state.
         By default, the groundstate of the x-operator $\ket{-}^n$ is prepared.
 
     Examples
@@ -272,7 +272,7 @@ class DCQOProblem:
             self.g_deriv = g_deriv
 
     def _precompute_opt_pulses(self, N_steps, T, t_list, N_opt, CRAB=False):
-        """Precompute optimization pulses for COLD routine that will be scaled by optimized paramters.
+        """Precompute optimization pulses for COLD routine that will be scaled by optimized parameters.
 
         Parameters
         ----------

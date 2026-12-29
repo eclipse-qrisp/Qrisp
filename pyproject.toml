@@ -185,8 +185,9 @@ disable = ["import-error"]
 # Enforce American English in addition to common typos.
 builtin = "clear,en-GB_to_en-US"
 skip = ".git,*.ipynb,documentation/build,documentation/source/_static,*/generated"
-# Domain-specific quantum/Qrisp terms, public API names (JobStatus.CANCELLED /
+# Domain-specific quantum/Qrisp terms, author/project names (Andrew Childs,
+# Robert Wille, SequenC), public API names (JobStatus.CANCELLED /
 # Job.cancelled(), NumPy's flags.writeable), and EUPL legal header text
 # ("Licence") that collide with codespell's dictionaries.
-ignore-words-list = "aer,anc,braket,cancelled,coo,ket,licence,mis,writeable"
+ignore-words-list = "aer,anc,braket,cancelled,childs,coo,ket,licence,mis,sequenc,wille,writeable"
 quiet-level = 2

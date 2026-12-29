@@ -86,7 +86,7 @@ def _local_agp_coeffs(h, J, lam, f=0.0, f_deriv=0.0, *, uniform=True):  # noqa: 
 
     Returns
     -------
-    alph : list[float]
+    alpha : list[float]
         The AGP coefficient per site, of length ``len(h)``.
 
     """
@@ -98,8 +98,8 @@ def _local_agp_coeffs(h, J, lam, f=0.0, f_deriv=0.0, *, uniform=True):  # noqa: 
     J_sq = np.sum(J**2, axis=1) - np.diag(J) ** 2
 
     if uniform:
-        alph = -np.sum(nom) / (2 * (N * b**2 + np.sum(c**2) + lam**2 * np.sum(J_sq)))
-        return [alph] * N
+        alpha = -np.sum(nom) / (2 * (N * b**2 + np.sum(c**2) + lam**2 * np.sum(J_sq)))
+        return [alpha] * N
 
     return [-nom[i] / (2 * (b**2 + c[i] ** 2 + lam**2 * J_sq[i])) for i in range(N)]
 
@@ -370,8 +370,8 @@ def create_LCD_instance(Q, agp_type, uniform_AGP_coeffs=True):
 
             def alpha(lam):
                 """AGP coefficient(s) at scheduling value ``lam``."""
-                alph = _solve_alpha(h, J, lam)
-                return alph
+                alpha = _solve_alpha(h, J, lam)
+                return alpha
 
             return alpha
 
@@ -508,7 +508,7 @@ def solve_QUBO(Q: np.array, problem_args: dict, run_args: dict):
     else:
         raise ValueError(f"{method} is not a valid option as method. Valid options are 'LCD' and 'COLD'.")
 
-    # Create qarg and problem instrance
+    # Create qarg and problem instance
     qarg = QuantumVariable(Q.shape[0])
     prob = DCQOProblem(*problem_operators)
 
