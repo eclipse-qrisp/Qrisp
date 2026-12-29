@@ -9,6 +9,9 @@ on:
       - ready_for_review
     branches:
       - main
+  push:
+    branches:
+      - main
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -16,49 +19,22 @@ concurrency:
 
 permissions:
   contents: read
-  checks: write
 
 jobs:
   spellcheck:
-    name: codespell (reviewdog)
+    name: codespell
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d  # v4.0.3
-        id: filter
-        with:
-          filters: |
-            spellcheck:
-              - 'src/**'
-              - 'documentation/**'
-              - 'pyproject.toml'
-
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.12"
-
-      - uses: reviewdog/action-setup@d8a7baabd7f3e8544ee4dbde3ee41d0011c3a93f  # v1.5.0
 
       - name: Install codespell
         run: |
           CODESPELL_VERSION=$(sed -n 's/^.*"codespell==\([^"]*\)".*$/\1/p' pyproject.toml)
           pip install "codespell==${CODESPELL_VERSION}"
 
-      - name: Run codespell via reviewdog
-        if: steps.filter.outputs.spellcheck == 'true'
-        env:
-          REVIEWDOG_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          status=0
-          report="${RUNNER_TEMP}/codespell_output.txt"
-          codespell src/ documentation/ > "${report}" 2>&1 || status=$?
-          if [ "$status" -ne 0 ] && [ "$status" -ne 65 ]; then
-            cat "${report}"
-            exit "$status"
-          fi
-          reviewdog -efm="%f:%l: %m" \
-                    -name="codespell" \
-                    -reporter=github-pr-annotations \
-                    -filter-mode=added \
-                    -fail-level=any < "${report}"
+      - name: Run codespell
+        run: codespell src/ documentation/
