@@ -82,6 +82,7 @@ docs = [
 ]
 dev-code-style = [
     "ruff==0.17.0",
+    "codespell==2.4.3",
 ]
 dev-testing = [
     "pytest==9.1.1",
@@ -179,3 +180,10 @@ omit = ["*/__init__.py"]
 
 [tool.pylint. messages_control]
 disable = ["import-error"]
+
+[tool.codespell]
+# Neutral with respect to American vs. British English by default.
+skip = ".git,*.ipynb,documentation/build,documentation/source/_static,*/generated"
+# Domain-specific quantum/Qrisp terms that collide with codespell's built-in typo list.
+ignore-words-list = "aer,anc,braket,coo,embedd,ket,mis"
+quiet-level = 2
