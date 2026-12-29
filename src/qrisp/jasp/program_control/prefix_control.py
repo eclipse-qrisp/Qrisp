@@ -28,9 +28,10 @@ from qrisp.jasp.tracing_logic import (
 
 
 def q_while_loop(cond_fun, body_fun, init_val):
-    """Jasp compatible version of
+    """Jasp compatible version of ``jax.lax.while_loop``.
+
+    The parameters and semantics are the same as for
     `jax.lax.while_loop <https://jax.readthedocs.io/en/latest/_autosummary/jax.lax.while_loop.html#jax.lax.while_loop>`_.
-    The parameters and semantics are the same as for the Jax version.
 
     In particular the following loop is performed
 
@@ -285,9 +286,10 @@ def _finalize_branch_eqn(eqn, branch_jaxprs, res, qs, fun_name):
 
 
 def q_cond(pred, true_fun, false_fun, *operands):
-    r"""Jasp compatible version of
+    r"""Jasp compatible version of ``jax.lax.cond``.
+
+    The parameters and semantics are the same as for
     `jax.lax.cond <https://jax.readthedocs.io/en/latest/_autosummary/jax.lax.cond.html#jax.lax.cond>`_.
-    The parameters and semantics are the same as for the Jax version.
 
     Performs the following semantics:
 
@@ -371,9 +373,10 @@ def q_cond(pred, true_fun, false_fun, *operands):
 
 # Switch implementation for classical index
 def _q_switch_c(index, branches, *operands):
-    r"""Jasp compatible version of
+    r"""Jasp compatible version of ``jax.lax.switch``.
+
+    The parameters and semantics are the same as for
     `jax.lax.switch <https://docs.jax.dev/en/latest/_autosummary/jax.lax.switch.html>`_.
-    The parameters and semantics are the same as for the Jax version.
 
     Performs the following semantics:
 
