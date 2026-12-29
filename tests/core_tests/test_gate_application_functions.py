@@ -19,7 +19,7 @@
 import numpy as np
 import pytest
 
-from qrisp import QuantumVariable
+from qrisp import QuantumArray, QuantumFloat, QuantumVariable
 from qrisp.core.gate_application_functions import (
     barrier,
     cp,
@@ -33,6 +33,7 @@ from qrisp.core.gate_application_functions import (
     mcx,
     mcz,
     p,
+    reset,
     rx,
     rxx,
     ry,
@@ -41,9 +42,9 @@ from qrisp.core.gate_application_functions import (
     rzz,
     s,
     s_dg,
+    swap,
     sx,
     sx_dg,
-    swap,
     t,
     t_dg,
     u3,
@@ -128,3 +129,46 @@ def test_sx_dg_is_inverse_of_sx():
     sx(qv[0])
     sx_dg(qv[0])
     assert np.allclose(qv.qs.compile().get_unitary(), np.eye(2))
+
+
+# reset and barrier
+
+
+def operation_qubits(holder, name):
+    """Return the qubits of the operations called name in the QuantumSession of holder."""
+    instructions = [instruction for instruction in holder.qs.data if instruction.op.name == name]
+    return [qubit for instruction in instructions for qubit in instruction.qubits]
+
+
+# Every kind of argument of reset and barrier outside of Jasp mode, as a function of a
+# QuantumVariable of three qubits and a QuantumArray of two QuantumFloats of two qubits.
+QUBIT_ARGUMENTS = {
+    "Qubit": (lambda qv, qa: qv[1], lambda qv, qa: [qv[1]]),
+    "list of qubits": (lambda qv, qa: [qv[2], qv[0]], lambda qv, qa: [qv[2], qv[0]]),
+    "QuantumVariable": (lambda qv, qa: qv, lambda qv, qa: list(qv)),
+    "QuantumArray": (
+        lambda qv, qa: qa,
+        lambda qv, qa: [qubit for qf in qa.flatten() for qubit in qf],
+    ),
+}
+
+
+@pytest.mark.parametrize("kind", QUBIT_ARGUMENTS)
+def test_reset_resets_every_qubit(kind):
+    """Each kind of argument gets one reset per qubit."""
+    make_argument, expected_qubits = QUBIT_ARGUMENTS[kind]
+    qv, qa = QuantumVariable(3), QuantumArray(QuantumFloat(2), shape=2)
+    argument = make_argument(qv, qa)
+    reset(argument)
+    holder = qa if kind == "QuantumArray" else qv
+    assert operation_qubits(holder, "reset") == expected_qubits(qv, qa)
+
+
+@pytest.mark.parametrize("kind", QUBIT_ARGUMENTS)
+def test_barrier_covers_every_qubit(kind):
+    """Each kind of argument gets one barrier on all of its qubits."""
+    make_argument, expected_qubits = QUBIT_ARGUMENTS[kind]
+    qv, qa = QuantumVariable(3), QuantumArray(QuantumFloat(2), shape=2)
+    barrier(make_argument(qv, qa))
+    holder = qa if kind == "QuantumArray" else qv
+    assert operation_qubits(holder, "barrier") == expected_qubits(qv, qa)
