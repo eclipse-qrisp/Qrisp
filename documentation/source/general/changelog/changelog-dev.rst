@@ -305,6 +305,15 @@ Improvements
   finding
   (`PR #1055 <https://github.com/eclipse-qrisp/Qrisp/pull/1055>`_).
 
+- **Per-page link previews for the documentation**
+  Shared links to documentation pages now carry a preview generated for
+  that page: ``sphinxext-opengraph`` writes a page-specific Open Graph
+  title, description and URL into each page, replacing the generic title,
+  description and homepage URL that were previously hardcoded in the page
+  template and appeared for every page. The preview image remains the
+  Qrisp logo
+  (`Issue #1134 <https://github.com/eclipse-qrisp/Qrisp/issues/1134>`_).
+
 Other New Features
 ------------------
 

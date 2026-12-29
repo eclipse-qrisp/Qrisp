@@ -77,6 +77,7 @@ extensions = [
     "sphinx_sitemap",
     "sphinx_copybutton",
     "sphinx_design",
+    "sphinxext.opengraph",
     "sphinx_thebe",
     "tutorial_authors",
     "dispatch_method_doc",
@@ -164,6 +165,17 @@ nbsphinx_timeout = 60
 master_doc = "index"
 
 html_baseurl = "https://qrisp.eu"
+
+# -- Options for Open Graph output -------------------------------------------
+# sphinxext.opengraph generates per-page og:title, og:description and og:url
+# tags (and a plain meta description) so that links shared to Slack, Discord
+# or LinkedIn show what the linked page covers, instead of one generic
+# preview for every page. Setting ogp_image also keeps the extension from
+# generating an image per page; every card uses the site logo instead.
+ogp_site_url = "https://qrisp.eu/"
+ogp_site_name = "Qrisp"
+ogp_image = "https://qrisp.eu/_static/qrisp_logo.png"
+ogp_description_length = 300
 
 # -- Options for HTML output -------------------------------------------------
 
