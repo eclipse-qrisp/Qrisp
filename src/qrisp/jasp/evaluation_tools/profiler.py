@@ -218,7 +218,7 @@ def count_ops(meas_behavior: str | Callable, callback_threshold: int | None = No
     **Modifying the measurement behavior via a random number generator**
 
     To specify the behavior, we specify an RNG function (for more details on
-    what that means please check the `Jax documentation <https://docs.jax.dev/en/latest/jax.random.html>`_.
+    what that means please check the `Jax documentation <https://docs.jax.dev/en/latest/jax.random.html>`_).
     This RNG takes as input a "key" and returns a boolean value.
     In this case, the return value will be uniformly distributed among True and False.
 
@@ -228,7 +228,7 @@ def count_ops(meas_behavior: str | Callable, callback_threshold: int | None = No
     >>>
     >>> # Returns a uniformly distributed boolean
     >>> def meas_behavior(key):
-    ...     return jnp.bool(random.randint(key, (1,), 0, 1)[0])
+    ...     return jnp.bool(random.randint(key, (1,), 0, 2)[0])
     >>>
     >>> @count_ops(meas_behavior=meas_behavior)
     ... def main(i):
@@ -246,17 +246,17 @@ def count_ops(meas_behavior: str | Callable, callback_threshold: int | None = No
     our given random-number generator (recall that this way of specifying the
     measurement behavior is fully deterministic).
 
-    >>> main(0) == {'measure': 4, 'x': 2}
+    >>> main(0) == {'measure': 4}
     True
-    >>> main(1) == {'measure': 4}
+    >>> main(1) == {'measure': 4, 'x': 2}
     True
     >>> main(2) == {'measure': 4}
     True
     >>> main(3) == {'measure': 4}
     True
 
-    From this we conclude that our RNG returned 0 for both of the initial
-    measurements.
+    From this we conclude that our RNG returned ``True`` for the first qubit
+    and ``False`` for the second (so ``meas_res == 1``).
 
     For some algorithms (such as :ref:`RUS`) sampling the measurement result
     from a simple distribution won't cut it because the required resources can
