@@ -936,7 +936,8 @@ New Tutorials/ Updated Documentation
 * Fixed the broken link to the IQM API documentation on the
   :doc:`IQMBackend </reference/Backend Interface/Hardware Backends/IQMBackend>`
   page. It now points to the current ``docs.iqm.tech`` version, since the
-  previous version of IQM's docs is no longer online.
+  previous version of IQM's docs is no longer online
+  (`PR #1132 <https://github.com/eclipse-qrisp/Qrisp/pull/1132>`_).
 
 .. Add new tutorials above this line
 
