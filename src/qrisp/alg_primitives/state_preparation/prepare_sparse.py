@@ -246,26 +246,16 @@ def _normal_form(alpha: complex | float, beta: complex | float):
     return alpha / norm, beta / norm, tot_phase, norm
 
 
-def _cu3(theta, phi, lam, qubits):
-    if check_for_tracing_mode():
-        append_operation(
-            U3Gate(sympy.Symbol("alpha"), sympy.Symbol("beta"), sympy.Symbol("gamma")).control(len(qubits) - 1),
-            qubits,
-            param_tracers=[theta, phi, lam],
-        )
-    else:
-        append_operation(U3Gate(theta, phi, lam).control(len(qubits) - 1), qubits)
-
-
-def _rotate_state_to_0(qv: QuantumVariable, target: int, control: list, alpha: complex | float, beta: complex | float):
+def _rotate_state_to_0(qv: QuantumVariable, target: int, contr: list, alpha: complex | float, beta: complex | float):
     r"""Rotate a state alpha |0> + beta |1> in qubit target to the state |0>, controlled by the qubits in control."""
     _alpha, _beta, tot_phase, norm = _normal_form(alpha, beta)
 
     theta = 2 * np.acos(np.abs(_alpha))
     phi = np.angle(_beta)
 
-    if len(control) > 0:
-        _cu3(-theta, 0, -phi, [qv[i] for i in control] + [qv[target]])
+    if len(contr) > 0:
+        with control([qv[i] for i in contr]):
+            u3(-theta, 0, -phi, qv[target])
     else:
         u3(-theta, 0, -phi, qv[target])
 
