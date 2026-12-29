@@ -530,7 +530,7 @@ class FermionicOperator(Hamiltonian):
         M : scipy.sparse.csr_matrix
             A sparse matrix representing the operator.
         mapping_type : string, optional
-            How to embedd the fermionic terms into a QubitOperator. Currently
+            How to embed the fermionic terms into a QubitOperator. Currently
             only ``jordan_wigner`` is supported.
 
         """

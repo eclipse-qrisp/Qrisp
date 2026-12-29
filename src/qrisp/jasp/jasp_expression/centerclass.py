@@ -619,7 +619,7 @@ class Jaspr(ClosedJaxpr):
 
     def inline(self, *args) -> Any:
         """Inline this Jaspr into the current tracing context without JIT-wrapping."""
-        return self.embedd(*args, inline=True)
+        return self.embed(*args, inline=True)
 
     def count_ops(
         self,
@@ -675,7 +675,7 @@ class Jaspr(ClosedJaxpr):
             callback_threshold=callback_threshold,
         )(*args)
 
-    def embedd(self, *args, name: str | None = None, inline: bool = False) -> Any:
+    def embed(self, *args, name: str | None = None, inline: bool = False) -> Any:
         """Embed this Jaspr into the current tracing context, optionally JIT-wrapping it."""
         from qrisp.jasp import TracingQuantumSession, get_last_equation
 

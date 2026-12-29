@@ -185,5 +185,5 @@ disable = ["import-error"]
 # Neutral with respect to American vs. British English by default.
 skip = ".git,*.ipynb,documentation/build,documentation/source/_static,*/generated"
 # Domain-specific quantum/Qrisp terms that collide with codespell's built-in typo list.
-ignore-words-list = "aer,anc,braket,coo,embedd,ket,mis"
+ignore-words-list = "aer,anc,braket,coo,ket,mis"
 quiet-level = 2
