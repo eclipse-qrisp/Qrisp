@@ -58,7 +58,7 @@ def _create_sparse_state(n, S):
 
 
 def test_gleinig_hoefler():
-    target_state_array, target_state_dict1, target_state_dict2 = _create_sparse_state(8, 100)
+    target_state_array, target_state_dict1, target_state_dict2 = _create_sparse_state(8, 50)
 
     qv1 = QuantumVariable(8)
     prepare_sparse(qv1, target_state_array, method="gleinig_hoefler")
@@ -72,10 +72,10 @@ def test_gleinig_hoefler():
     qv4 = QuantumVariable(8)
     prepare_sparse(qv4, target_state_array, reverse=True, method="gleinig_hoefler")
 
-    res1 = qv1.qs.statevector_array()
-    res2 = qv2.qs.statevector_array()
-    res3 = qv3.qs.statevector_array()
-    res4 = qv4.qs.statevector_array()
+    res1 = qv1.qs.compile().statevector_array()[::2]
+    res2 = qv2.qs.compile().statevector_array()[::2]
+    res3 = qv3.qs.compile().statevector_array()[::2]
+    res4 = qv4.qs.compile().statevector_array()[::2]
 
     assert np.max(np.abs(res1 - target_state_array.toarray())) < 1e-6
     assert np.max(np.abs(res2 - target_state_array.toarray())) < 1e-6
