@@ -7,6 +7,11 @@ REM Command file for Sphinx documentation
 if "%SPHINXBUILD%" == "" (
 	set SPHINXBUILD=sphinx-build
 )
+REM Warnings are errors by default so local builds match the Makefile and the
+REM ``docs build`` CI workflow; set SPHINXOPTS to override.
+if "%SPHINXOPTS%" == "" (
+	set SPHINXOPTS=-W --keep-going
+)
 set SOURCEDIR=source
 set BUILDDIR=build
 
