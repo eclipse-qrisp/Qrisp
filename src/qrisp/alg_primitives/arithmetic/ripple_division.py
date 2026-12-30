@@ -153,7 +153,9 @@ def q_int_div(numerator, divisor, adder="thapliyal", n=None, log_output=True):
         # Therefore we need to move this bit from the remainder to the quotient
         # We do this in a very "hacky" fashion
 
-        # Remove from remainder
+        # Remove from remainder. The sign bit is the last qubit. We use the size
+        # instead of -1, because dynamic registers don't support negative indices.
+        # Don't name this n: n is the number of quotient bits used by the loop.
         remainder_size = remainder.size
         remainder_sign_bit = remainder.reg[remainder_size - 1]
         remainder.reg = remainder.reg[: remainder_size - 1]

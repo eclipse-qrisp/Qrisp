@@ -80,7 +80,7 @@ def cl_montgomery_reduction(t, N, m):
 # This function transfer the least significant bit from one QuantumFloat to another one
 def transfer_lsb(from_qv, to_qv):
 
-    # Get the qubit in question
+    # Get the qubit in question and remove it from from_qv
     lsb = from_qv.reg[0]
     from_qv.reg = from_qv.reg[1:]
 
@@ -141,7 +141,8 @@ def QREDC(t, N, m):
     # but as described in the paper, they help with the uncomputation of u
     cx(S[0], S.sign())
 
-    # Transfer the sign to u
+    # Transfer the sign to u. The sign is the last qubit of S. We use the size
+    # instead of -1, because dynamic registers don't support negative indices.
     n = S.size
     sgn = S.reg[n - 1]
     S.reg = S.reg[: n - 1]
@@ -414,6 +415,8 @@ def montgomery_mod_mul(a, b, output_qg=None):
         merge(output_qg.qs, a.qs)
         output_qg.extend(m, 0)
         output_qg.add_sign()
+        # Move the sign qubit from the end to the front. We use the size instead
+        # of -1, because dynamic registers don't support negative indices.
         reg, n = output_qg.reg, output_qg.size
         output_qg.reg = reg[n - 1 :] + reg[: n - 1]
 

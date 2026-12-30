@@ -897,10 +897,13 @@ class QuantumVariable:
             if position == -1:
                 position = self.size
 
+            # self.size is the size before insertion, so the i-th new qubit is named after
+            # the size the register has when it is added
             for i in range(amount):
                 insertion_qubits[i].identifier = (  # pyright: ignore
                     self.name + "_ext_" + str(self.qs.qubit_index_counter[0]) + "." + str(self.size + i)  # pyright: ignore
                 )
+            # Build a new register instead of inserting in place, like the dynamic branch above
             self.reg = self.reg[:position] + insertion_qubits + self.reg[position:]
 
     def reduce(self, qubits: Qubit | list[Qubit], verify=False):
@@ -957,6 +960,7 @@ class QuantumVariable:
                 if self.reg[j] == qubits[i]:
                     self.reg[j].identifier = "reduced_" + str(self.qs.qubit_index_counter[0])  # pyright: ignore
                     self.qs.qubit_index_counter += 1  # pyright: ignore
+                    # Remove the j-th qubit by building a new register without it
                     self.reg = self.reg[:j] + self.reg[j + 1 :]
                     break
 
