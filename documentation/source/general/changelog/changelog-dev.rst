@@ -933,6 +933,11 @@ New Tutorials/ Updated Documentation
   light-only colors on the front page for dark mode
   (`PR #1003 <https://github.com/eclipse-qrisp/Qrisp/pull/1003>`_).
 
+* Consolidated paper citations in the reference documentation into a shared
+  BibTeX bibliography using ``sphinxcontrib-bibtex``. Reference pages now use
+  consistent citations and show a reference list at the end
+  (`PR #1143 <https://github.com/eclipse-qrisp/Qrisp/pull/1143>`_).
+
 .. Add new tutorials above this line
 
 API Changes
