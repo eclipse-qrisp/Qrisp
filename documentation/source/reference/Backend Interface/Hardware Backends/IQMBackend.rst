@@ -8,7 +8,7 @@ Qrisp backend for executing circuits on IQM quantum hardware.
 Install with ``pip install qrisp[iqm]``.
 
 Full API documentation:
-`IQMBackend <https://docs.iqm.tech/4.6/iqm-client/api/qrisp_iqm/iqm.qrisp_iqm.backends.IQMBackend.html>`_
+`IQMBackend <https://docs.iqm.tech/4.9/iqm-client/api/iqm.qrisp_iqm.backends.backend.IQMBackend.html>`_
 
 Quickstart
 ----------
