@@ -203,12 +203,6 @@ def build_from_diags(
 
           A = \sum_{m=0}^{M-1} v_m \sum_{j=0}^{N-1} \ket{(j - k_m) \bmod N}\bra{j}
 
-    Instead of multiplexing $M$ separate controlled shift circuits (which scales multiplicatively
-    as $\mathcal{O}(M \cdot n)$ gates), this constructor loads the stencil weights into a
-    $d$-qubit shift register ($d = \lceil \log_2(\max_m k_m - \min_m k_m + 1) \rceil$) and executes
-    a **single** quantum-quantum register addition (`Sünderhauf et al., 2024 <https://arxiv.org/abs/2302.10949>`_),
-    achieving additive $\mathcal{O}(2^d + n)$ gate complexity with zero comparator circuits.
-
     Parameters
     ----------
     cls : type[BlockEncoding]
@@ -238,19 +232,6 @@ def build_from_diags(
     ValueError
         If ``diagonals`` or ``offsets`` is empty or not 1-D, if their lengths do not match, if
         ``diagonals`` contains non-finite values, or if all diagonal weights sum to zero.
-
-    Notes
-    -----
-    - **Ancillas:** For multiple diagonals spanning width $D = \max_m k_m - \min_m k_m + 1$,
-      uses $\lceil \log_2 D \rceil + 1$ persistent ancilla qubits when ``periodic=False`` and
-      $\lceil \log_2 D \rceil$ persistent ancilla qubits when ``periodic=True`` (independent of
-      the operand qubit count $n$).
-    - **Boundary validity:** When ``periodic=False``, the single overflow MSB qubit relies on
-      $|\text{offset}| \le 2^n$ for an $n$-qubit operand (which holds automatically for every
-      diagonal that exists inside a $2^n \times 2^n$ matrix, $|\text{offset}| \le 2^n - 1$).
-    - **Controlled efficiency:** When all diagonal weights are concretely real and non-negative,
-      state preparation uses :func:`~qrisp.conjugate`, so controlling the block-encoding only
-      controls the inner addition.
 
     Examples
     --------
