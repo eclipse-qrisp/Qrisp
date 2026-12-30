@@ -78,8 +78,19 @@ extensions = [
     "sphinx_copybutton",
     "sphinx_design",
     "sphinx_thebe",
+    "sphinxcontrib.bibtex",
     "tutorial_authors",
     "dispatch_method_doc",
+]
+
+# Shared bibliography for citations across tutorials and RST pages.
+bibtex_bibfiles = ["references.bib"]
+bibtex_default_style = "plain"
+# Each page has its own reference list, so the same key can legitimately
+# appear in several local bibliographies.
+suppress_warnings = [
+    "bibtex.duplicate_citation",
+    "bibtex.duplicate_label",
 ]
 
 # Configure sphinx-copybutton to only copy input lines (with >>> prompts) and strip the prompts

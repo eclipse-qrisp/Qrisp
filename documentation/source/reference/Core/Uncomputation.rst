@@ -137,7 +137,7 @@ We will now redefine this function with the *auto_uncompute* decorator ::
     QuantumBool c
     QuantumBool result
 
-We see that the multi-controlled X-gate acting on the local :ref:`QuantumBool` has been replaced by a gate called ``pt2cx`` which stands for phase tolerant two controlled X. For the case of two controls, this is the so called `Margolus gate <https://arxiv.org/abs/quant-ph/0312225>`_. This gate performs the logical operation of a Toffoli gate at only 3 CNOT gates, but introduces an extra phase for each input. Since the inputs here stay unchanged, this extra phase is reversed, once the second inverted Margolus gate is performed.
+We see that the multi-controlled X-gate acting on the local :ref:`QuantumBool` has been replaced by a gate called ``pt2cx`` which stands for phase tolerant two controlled X. For the case of two controls, this is the so-called Margolus gate (:cite:t:`song2003simplified`). This gate performs the logical operation of a Toffoli gate at only 3 CNOT gates, but introduces an extra phase for each input. Since the inputs here stay unchanged, this extra phase is reversed, once the second inverted Margolus gate is performed.
 
 The second way of calling uncomputation is the :meth:`uncompute<qrisp.QuantumVariable.uncompute>` method of the :ref:`QuantumVariable` class. We demonstrate the use with our established example ::
 
@@ -527,3 +527,8 @@ We see that the uncomputation of ``u`` is no longer delayed but performed instan
 6
 
 We can see how ``u`` is calculated into ``workspace_0`` and then uncomputed. Subsequently, ``result`` is computed into the recycled qubit and uncomputed afterwards. Finally ``u`` is recomputed, used to uncompute ``v`` and finally uncomputed for good. Performing the recomputation therefore gave us a circuit with one less qubit at the cost of two additional Margolus gates. This example is of course trivial but depending on the amount of qubits occupied by ``u`` and the amount of extra gates to perform a recomputation, this can be really beneficial (especially when working with a simulator, where qubits are a more costly resource than gates).
+
+**References**
+
+.. bibliography::
+   :filter: docname in docnames

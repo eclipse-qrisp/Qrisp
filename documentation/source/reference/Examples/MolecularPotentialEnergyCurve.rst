@@ -110,7 +110,7 @@ We further investigate the problem size:
     print(H.len())
 
 In the chosen sto-3g basis, there are 14 molecular orbitals (qubits) and 6 electrons. The problem Hamiltonian has 666 terms.
-For `reducing the problem size <https://arxiv.org/abs/2009.01872>`_, an active space reduction is applied: We consider 6 **active orbitals** and 2 **active electrons**, that is, 
+For reducing the problem size (:cite:t:`rossmannek2020quantum`), an active space reduction is applied: We consider 6 **active orbitals** and 2 **active electrons**, that is, 
 
 * 4 electrons occupy the 4 lowest energy molecular orbitals
 
@@ -158,3 +158,8 @@ Finally, we visualize the results.
 .. figure:: /_static/BeH2_PEC_4_2.png
    :alt: Beryllium Hydrate Potential Energy Curve
    :align: center
+
+**References**
+
+.. bibliography::
+   :filter: docname in docnames

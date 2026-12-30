@@ -12,7 +12,7 @@ Problem description
 
 Given a universe :math:`[n]` and :math:`m` subsets :math:`\mathcal S = (S_j)^m_{j=1}` , :math:`S_j \subset [n]`, find the maximum
 cardinality subcollection :math:`\mathcal S' \subset \mathcal S` of pairwise disjoint subsets.
-Following the work of `Hadfield et al. <https://arxiv.org/abs/1709.03489>`_, the MaxSetPacking problem is solved by solving the :ref:`MaxIndepSet <maxIndepSetQAOA>` problem on the constraint graph $G=(V,E)$
+Following the work of :cite:t:`hadfield2019from`, the MaxSetPacking problem is solved by solving the :ref:`MaxIndepSet <maxIndepSetQAOA>` problem on the constraint graph $G=(V,E)$
 where vertices correspond to subsets in $\mathcal S$ and edges correspond to pairs of intersecting subsets.
 
 
@@ -59,3 +59,8 @@ That's it! In the following, we print the 5 most likely solutions together with 
     max_five = sorted(results.items(), key=lambda item: item[1], reverse=True)[:5]
     for res, prob in max_five:
         print([sets[index] for index, value in enumerate(res) if value == '1'], prob, cl_cost({res : 1}))
+
+**References**
+
+.. bibliography::
+   :filter: docname in docnames

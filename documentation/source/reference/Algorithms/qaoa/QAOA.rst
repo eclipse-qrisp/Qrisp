@@ -14,7 +14,7 @@ Quantum Approximate Optimization Algorithm
    QAOAMixers
    JaspQAOA
 
-This modules facilitates the execution of The `Quantum Approximate Optimization Algorithm (QAOA) <https://arxiv.org/abs/1411.4028>`_  and related techniques called the `Quantum Alternating Operator Ansatz <https://arxiv.org/abs/1709.03489>`_. 
+This module facilitates the execution of the Quantum Approximate Optimization Algorithm (QAOA) (:cite:t:`farhi2014quantum`) and related techniques called the Quantum Alternating Operator Ansatz (:cite:t:`hadfield2019from`). 
 
 The end goal in QAOA is to optimize the variational parameters $\gamma_p$ and $\beta_p$ in order to minimize the expectation value of the cost function with respect to the final state $\ket{\psi_p}$. You can read more about the theoretical fundamentals behind QAOA in the tutorial :ref:`Theoretical Overview <TheoryQAOA>`. You can also find efficient implementations of this algorithm for :ref:`MaxCut <MaxCutQAOA>` and :ref:`MkCSQAOA` in an easy to read, insightful tutorials in which we describe the recipe to implement QAOA for other problem instances in a modular way, and independent of the encoding used. 
 
@@ -95,6 +95,9 @@ The following problem instances have already been successfully implemented using
      -    ✅
    * - :ref:`Max-$\\kappa$-Colorable Subgraph <MkCSQAOA>`
      - XY mixer
-     -    ✅ 
-     
+     -    ✅
 
+**References**
+
+.. bibliography::
+   :filter: docname in docnames

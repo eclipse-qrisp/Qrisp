@@ -11,7 +11,7 @@ Problem description
 -------------------
 
 Given a Graph  :math:`G = (V,E)` find a maximal independent set, i.e., a subset of vertices :math:`V' \subset V` such that all pairs of vertices are mutually non-adjacent in the graph $G$.
-The QAOA implementation is based on the work of `Hadfield et al. <https://arxiv.org/abs/1709.03489>`_
+The QAOA implementation is based on the work of :cite:t:`hadfield2019from`
 
 
 Mixer
@@ -79,3 +79,8 @@ Finally, we visualize the most likely solution.
 .. image:: ./maxIndepSet.png
   :scale: 60%
   :align: center
+
+**References**
+
+.. bibliography::
+   :filter: docname in docnames

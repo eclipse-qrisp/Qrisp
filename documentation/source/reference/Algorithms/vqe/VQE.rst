@@ -13,7 +13,7 @@ Variational Quantum Eigensolver
    VQEImplementations
    JaspVQE
 
-This modules implements the `Variational Quantum Eigensolver (VQE) <https://arxiv.org/pdf/2111.05176>`_. 
+This module implements the Variational Quantum Eigensolver (VQE) (:cite:t:`tilly2022variational`). 
 
 The VQE is a hybrid quantum-classical algorithm for finding eigenvalues of a quantum Hamiltonian. 
 It is an alternative to pure quantum algorithms such as quantum phase estimation that have higher requirements on quantum hardware.
@@ -73,4 +73,9 @@ The following problem instances have already been successfully implemented using
      -    ✅
    * - :ref:`Electronic structure <VQEElectronicStructure>`
      - QCCSD
-     -    ✅ 
+     -    ✅
+
+**References**
+
+.. bibliography::
+   :filter: docname in docnames

@@ -5,7 +5,7 @@ VQE Heisenberg model
 
 .. currentmodule:: qrisp.vqe.problems.heisenberg
 
-We proivde an implementation of the Variational Quantum Eigensolver for Heisenberg models following `Bosse and Montanaro <https://journals.aps.org/prb/abstract/10.1103/PhysRevB.105.094409>`_ and `Kattemölle and van Wezel <https://journals.aps.org/prb/abstract/10.1103/PhysRevB.106.214429>`_.
+We provide an implementation of the Variational Quantum Eigensolver for Heisenberg models following :cite:t:`bosse2022probing` and :cite:t:`kattemolle2022variational`.
 
 Heisenberg problem
 ------------------
@@ -23,3 +23,8 @@ Ansatz
 .. autofunction:: create_heisenberg_ansatz
 
 .. autofunction:: create_heisenberg_init_function
+
+**References**
+
+.. bibliography::
+   :filter: docname in docnames
