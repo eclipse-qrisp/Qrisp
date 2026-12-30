@@ -7,8 +7,6 @@ build:
   os: ubuntu-24.04
   tools:
     python: "3.12"
-  apt_packages:
-    - pandoc
   jobs:
     # The CUDA-Q Interface page documents qrisp-cudaq. Install the version
     # pinned in requirements-cudaq.txt (bumped by Dependabot) without CUDA-Q

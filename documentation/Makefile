@@ -15,7 +15,6 @@ BUILDDIR      = build
 docs-install:
 	pip install -e "..[docs,xdsl]"
 	pip install --no-deps -r requirements-cudaq.txt
-	sudo apt install -y pandoc
 
 # Put it first so that "make" without argument is like "make help".
 help:
