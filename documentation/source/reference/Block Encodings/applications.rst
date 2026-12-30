@@ -5,8 +5,8 @@ Algorithms & Applications
 
 .. currentmodule:: qrisp.block_encodings
 
-Utilizing block-encodings as programming abstraction -- in principle -- enables the realization of a vast array of fundamental tasks in quantum computation [Martyn2021]_.
-Through (Generalized) Quantum Signal Processing (QSP) [Motlagh2024]_ and its derivatives Quantum Eigenvalue Transform (QET) and Quantum Singular Value Transformation (QSVT) [Gilyén2019]_, [Sünderhauf2023]_,
+Utilizing block-encodings as programming abstraction -- in principle -- enables the realization of a vast array of fundamental tasks in quantum computation :cite:p:`martyn2021grand`.
+Through (Generalized) Quantum Signal Processing (QSP) :cite:p:`motlagh2024generalized` and its derivatives Quantum Eigenvalue Transform (QET) and Quantum Singular Value Transformation (QSVT) :cite:p:`gilyen2019quantum`, :cite:p:`sunderhauf2023generalized`,
 diverse algorithms -- ranging from Hamiltonian simulation to linear systems solvers -- can be expressed as polynomial transformations of a block-encoded matrix.
 
 While it serves as a powerful toolbox for designing algorithms with rigorous performance bounds, its practical viability depends heavily on the specific application and the underlying hardware constraints. 
@@ -16,18 +16,18 @@ Ultimately, block-encodings should be viewed as a modular and expressive languag
 
 Key applications of block-encodings are:
 
-- **Matrix Inversion:** Solves the Quantum Linear Systems Problem (QLSP) by applying a polynomial transformation approximating :math:`1/x` to the eigenvalues of an encoded matrix [Childs2017]_.
+- **Matrix Inversion:** Solves the Quantum Linear Systems Problem (QLSP) by applying a polynomial transformation approximating :math:`1/x` to the eigenvalues of an encoded matrix :cite:p:`childs2017quantum`.
   See :func:`~qrisp.block_encodings.BlockEncoding.inv`.
 
 - **Threshold Matrix Pseudoinverse:** : Approximates the pseudoinverse of a matrix by ignoring singular values below a specified threshold.
   In ill-conditioned linear systems, tiny singular values amplify noise and cause large numerical errors; discarding them trades a small amount of exact accuracy for a significantly more stable solution.
-  In Quantum Machine Learning (QML), this thresholding acts as a powerful regularizer that prevents models from overfitting to noisy data. [Martyn2021]_
+  In Quantum Machine Learning (QML), this thresholding acts as a powerful regularizer that prevents models from overfitting to noisy data. :cite:p:`martyn2021grand`
   See :func:`~qrisp.block_encodings.BlockEncoding.pseudo_inv`.
 
 - **Ground State Preparation:** Efficiently prepares eigenstates using eigenstate filtering -- applying a polynomial that acts as a band-pass filter on the spectrum of the Hamiltonian.
   See :func:`~qrisp.block_encodings.BlockEncoding.poly`.
 
-- **Hamiltonian Simulation:** Implements time-evolution :math:`e^{-iHt}` by approximating the exponential function with a low-degree polynomial [Low2019]_.
+- **Hamiltonian Simulation:** Implements time-evolution :math:`e^{-iHt}` by approximating the exponential function with a low-degree polynomial :cite:p:`low2019hamiltonian`.
   See :func:`~qrisp.block_encodings.BlockEncoding.sim`.
 
 
@@ -50,10 +50,6 @@ Key applications of block-encodings are:
 
 To understand the theoretical framework underpinning these algorithms, refer to the following seminal works:
 
-.. [Childs2017] Childs et al. (2017). `Quantum algorithm for systems of linear equations with exponentially improved dependence on precision <https://arxiv.org/abs/1511.02306>`_
-.. [Gilyén2019] Gilyén et al. (2019). `Quantum singular value transformation and beyond <https://dl.acm.org/doi/10.1145/3313276.3316366>`_.
-.. [Low2019] Low & Chuang (2019). `Hamiltonian Simulation by Qubitization <https://quantum-journal.org/papers/q-2019-07-12-163/>`_.
-.. [Martyn2021] Martyn et al. (2021). `Grand Unification of Quantum Algorithms <https://journals.aps.org/prxquantum/abstract/10.1103/PRXQuantum.2.040203>`_.
-.. [Motlagh2024] Motlagh & Wiebe (2024). `Generalized Quantum Signal Processing <https://journals.aps.org/prxquantum/pdf/10.1103/PRXQuantum.5.020368>`_
-.. [Sünderhauf2023] Sünderhauf (2023). `Generalized Quantum Singular Value Transformation <https://arxiv.org/pdf/2312.00723>`_.
+.. bibliography::
+   :filter: docname in docnames
 

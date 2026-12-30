@@ -57,13 +57,13 @@ As elaborated on in the `Fault-Tolerant compilation tutorial <https://www.qrisp.
 
 As of right now, the following list of adders have been pre-implemented:
 
-* The :meth:`fourier_adder <qrisp.fourier_adder>` (`paper <https://arxiv.org/abs/quant-ph/0008033>`__) requires minimal qubit overhead and has a very efficient :meth:`custom_control <qrisp.custom_control>` but uses a lot of parametized phase gates, which increases the T-depth. The low qubit count makes it suitable for simulation, which is why it is the default adder.
+* The :meth:`fourier_adder <qrisp.fourier_adder>` (:cite:t:`draper2000addition`) requires minimal qubit overhead and has a very efficient :meth:`custom_control <qrisp.custom_control>` but uses a lot of parametized phase gates, which increases the T-depth. The low qubit count makes it suitable for simulation, which is why it is the default adder.
 
-* The :meth:`cucarro_adder <qrisp.cuccaro_adder>` (`paper <https://arxiv.org/abs/quant-ph/0410184>`__) also requires minimal qubits but no parametrized phase gates. It doesn't have a custom controlled version.
+* The :meth:`cucarro_adder <qrisp.cuccaro_adder>` (:cite:t:`cuccaro2004new`) also requires minimal qubits but no parametrized phase gates. It doesn't have a custom controlled version.
 
-* The :meth:`gidney_adder <qrisp.gidney_adder>` (`paper <https://arxiv.org/abs/1709.06648>`__) requires $n$ ancillae but uses the ``gidney`` Toffoli method described above, making it very fast in terms of T-depth but also economical in terms of T-count.
+* The :meth:`gidney_adder <qrisp.gidney_adder>` (:cite:t:`gidney2018halving`) requires $n$ ancillae but uses the ``gidney`` Toffoli method described above, making it very fast in terms of T-depth but also economical in terms of T-count.
 
-* The :meth:`qcla <qrisp.qcla>` (`paper <https://arxiv.org/abs/2304.02921>`__) requires quite a lot of ancillae but has only logarithmic scaling when it comes to T-depth. It is faster than the Gidney adder for any input size larger than 7.
+* The :meth:`qcla <qrisp.qcla>` (:cite:t:`wang2023higher`) requires quite a lot of ancillae but has only logarithmic scaling when it comes to T-depth. It is faster than the Gidney adder for any input size larger than 7.
 
 Using a diffent adder is as easy as adding an ``inpl_adder`` keyword to the :ref:`QuantumModulus <QuantumModulus>` variable. Literally!
 
@@ -111,5 +111,5 @@ We see that the T-depth is reduced by $\approx 20 \%$. Due to the logarithmic sc
 
 The comparison analysis is intriguing on its own, but here we wanted to emphasize the simplicity of improving the performance of Shor's algorithm by the means of implementing possible new shiny adders with the least amount of headaches. Future 👏🏻 proven 👏🏻
 
-
-
+.. bibliography::
+   :filter: docname in docnames

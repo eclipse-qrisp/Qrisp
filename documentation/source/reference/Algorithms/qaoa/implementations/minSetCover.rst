@@ -11,7 +11,7 @@ Problem description
 
 Given a universe :math:`[n]` and :math:`m` subsets :math:`\mathcal S = (S_j)^m_{j=1}` , :math:`S_j \subset [n]` find the minimum
 cardinality subcollection :math:`\mathcal S' \subset \mathcal S` of the :math:`S_j` such that their union recovers :math:`[n]`.
-The QAOA implementation is based on the work of `Hadfield et al. <https://arxiv.org/abs/1709.03489>`_
+The QAOA implementation is based on the work of :cite:t:`hadfield2019from`
 
 
 Mixer
@@ -66,3 +66,6 @@ That’s it! In the following, we print the 5 most likely solutions together wit
    max_five = sorted(results.items(), key=lambda item: item[1], reverse=True)[:5]
    for res, prob in max_five:
       print([sets[index] for index, value in enumerate(res) if value == '1'], prob, cl_cost({res : 1}))
+
+.. bibliography::
+   :filter: docname in docnames

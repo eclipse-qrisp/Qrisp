@@ -41,7 +41,7 @@ Once encoded, these operators can be manipulated using two powerful paradigms:
   By adopting concepts from signal processing—specifically through the use of polynomial filters—one can isolate specific energy ranges.
 
 These abstractions help bridge the gap for domain experts in fields like 
-`machine learning <https://journals.aps.org/prl/abstract/10.1103/PhysRevLett.113.130503>`_,
+machine learning (:cite:t:`rebentrost2014quantum`),
 scientific computing, and computational dynamics, allowing them to design quantum algorithms using the mathematical tools they already master.
 
 
@@ -128,4 +128,7 @@ In general, implementing **non-unitary Hermitian operators** on a quantum comput
     print("qrisp:", amps)
     # qrisp: [0.44630489 0.66211377 0.41182956 0.43910558]
 
-The results agree within the approximation error of the quantum matrix inversion. 
+The results agree within the approximation error of the quantum matrix inversion.
+
+.. bibliography::
+   :filter: docname in docnames

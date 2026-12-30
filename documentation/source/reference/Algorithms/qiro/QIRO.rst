@@ -12,7 +12,7 @@ Quantum Informed Recursive Optimization
     QIROImplementations
 
 
-An algorithm to facilitate the functionality of Quantum Informed Recursive Optimizations, as developed by J. Finzgar et. al. in `Quantum-Informed Recursive Optimization Algorithms (2023) <https://journals.aps.org/prxquantum/abstract/10.1103/PRXQuantum.5.020327>`_ .
+An algorithm to facilitate the functionality of Quantum Informed Recursive Optimizations, as developed by :cite:t:`finzgar2024quantum`.
 
 It is based on updating the problem instance based on correlations, that are in turn established with a QAOA protocol. For further info have a look at our `tutorial on QIRO <https://www.qrisp.eu/general/tutorial/QIROtutorial.html>`_!
 
@@ -47,7 +47,5 @@ QIRO implementations of problem instances
 
 For implemented problem instances see :ref:`the QIRO implementations page <QIROImplementations>`
 
-
-
-
-
+.. bibliography::
+   :filter: docname in docnames
