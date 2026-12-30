@@ -15,6 +15,8 @@ Constructors
 
    * - :func:`~qrisp.block_encodings.BlockEncoding.from_array`
      - Constructs a BlockEncoding from a 2-D array.
+   * - :func:`~qrisp.block_encodings.BlockEncoding.from_diags`
+     - Constructs a BlockEncoding of a constant-diagonal (banded Toeplitz or Circulant) operator.
    * - :func:`~qrisp.block_encodings.BlockEncoding.from_eye`
      - Constructs a BlockEncoding of a 2-D array with ones on the diagonal and zeros elsewhere.
    * - :func:`~qrisp.block_encodings.BlockEncoding.from_lcu`
@@ -32,6 +34,7 @@ Constructors
    :hidden:
 
    methods/from_array
+   methods/from_diags
    methods/from_eye
    methods/from_lcu
    methods/from_operator
