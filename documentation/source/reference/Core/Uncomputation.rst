@@ -528,5 +528,7 @@ We see that the uncomputation of ``u`` is no longer delayed but performed instan
 
 We can see how ``u`` is calculated into ``workspace_0`` and then uncomputed. Subsequently, ``result`` is computed into the recycled qubit and uncomputed afterwards. Finally ``u`` is recomputed, used to uncompute ``v`` and finally uncomputed for good. Performing the recomputation therefore gave us a circuit with one less qubit at the cost of two additional Margolus gates. This example is of course trivial but depending on the amount of qubits occupied by ``u`` and the amount of extra gates to perform a recomputation, this can be really beneficial (especially when working with a simulator, where qubits are a more costly resource than gates).
 
+**References**
+
 .. bibliography::
    :filter: docname in docnames

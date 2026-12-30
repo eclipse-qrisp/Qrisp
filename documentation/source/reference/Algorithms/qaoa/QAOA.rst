@@ -97,5 +97,7 @@ The following problem instances have already been successfully implemented using
      - XY mixer
      -    ✅
 
+**References**
+
 .. bibliography::
    :filter: docname in docnames

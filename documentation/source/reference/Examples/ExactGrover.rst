@@ -74,5 +74,7 @@ And evaluate Grover's algorithm ::
 
 We see that contrary to regular Grover's algorithm, the states which have not been tagged by the oracle have 0 percent measurement probability.
 
+**References**
+
 .. bibliography::
    :filter: docname in docnames

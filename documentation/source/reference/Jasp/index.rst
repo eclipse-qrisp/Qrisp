@@ -145,5 +145,7 @@ If you are interested in how the QIR representation looks like, try calling
    Scalable Integer Type
    Ported Features
 
+**References**
+
 .. bibliography::
    :filter: docname in docnames

@@ -60,5 +60,7 @@ That's it! In the following, we print the 5 most likely solutions together with 
     for res, prob in max_five:
         print([sets[index] for index, value in enumerate(res) if value == '1'], prob, cl_cost({res : 1}))
 
+**References**
+
 .. bibliography::
    :filter: docname in docnames

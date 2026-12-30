@@ -111,5 +111,7 @@ We see that the T-depth is reduced by $\approx 20 \%$. Due to the logarithmic sc
 
 The comparison analysis is intriguing on its own, but here we wanted to emphasize the simplicity of improving the performance of Shor's algorithm by the means of implementing possible new shiny adders with the least amount of headaches. Future 👏🏻 proven 👏🏻
 
+**References**
+
 .. bibliography::
    :filter: docname in docnames

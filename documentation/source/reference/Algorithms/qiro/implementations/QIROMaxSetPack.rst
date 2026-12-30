@@ -62,5 +62,7 @@ That’s it! In the following, we print the 5 most likely solutions together wit
     print("Networkx solution")
     print([sets[index] for index in nx.approximation.maximum_independent_set(G)])
 
+**References**
+
 .. bibliography::
    :filter: docname in docnames

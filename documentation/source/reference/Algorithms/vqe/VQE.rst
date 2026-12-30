@@ -75,5 +75,7 @@ The following problem instances have already been successfully implemented using
      - QCCSD
      -    ✅
 
+**References**
+
 .. bibliography::
    :filter: docname in docnames

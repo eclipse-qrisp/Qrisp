@@ -130,5 +130,7 @@ In general, implementing **non-unitary Hermitian operators** on a quantum comput
 
 The results agree within the approximation error of the quantum matrix inversion.
 
+**References**
+
 .. bibliography::
    :filter: docname in docnames

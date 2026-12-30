@@ -54,5 +54,7 @@ Contents
    LCU
    view_LCU
 
+**References**
+
 .. bibliography::
    :filter: docname in docnames

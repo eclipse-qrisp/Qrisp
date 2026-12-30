@@ -159,5 +159,7 @@ Finally, we visualize the results.
    :alt: Beryllium Hydrate Potential Energy Curve
    :align: center
 
+**References**
+
 .. bibliography::
    :filter: docname in docnames

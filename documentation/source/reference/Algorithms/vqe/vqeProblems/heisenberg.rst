@@ -24,5 +24,7 @@ Ansatz
 
 .. autofunction:: create_heisenberg_init_function
 
+**References**
+
 .. bibliography::
    :filter: docname in docnames

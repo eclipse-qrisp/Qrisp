@@ -47,5 +47,7 @@ QIRO implementations of problem instances
 
 For implemented problem instances see :ref:`the QIRO implementations page <QIROImplementations>`
 
+**References**
+
 .. bibliography::
    :filter: docname in docnames

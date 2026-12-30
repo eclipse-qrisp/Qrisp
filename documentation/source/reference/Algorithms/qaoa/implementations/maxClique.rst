@@ -69,5 +69,7 @@ Finally, we visualize the most likely solution.
   :scale: 60%
   :align: center
 
+**References**
+
 .. bibliography::
    :filter: docname in docnames
