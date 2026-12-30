@@ -378,8 +378,8 @@ def test_block_encoding_from_eye_validation():
         BlockEncoding.from_eye(True)
     with pytest.raises(TypeError):
         BlockEncoding.from_eye(1, periodic=1)
-    with pytest.raises(ValueError, match="smaller than"):
-        BlockEncoding.from_eye(5, periodic=False).apply(QuantumFloat(2))
+    with pytest.raises(ValueError, match="out of bounds"):
+        BlockEncoding.from_eye(4, periodic=False).apply(QuantumFloat(2))
 
 
 def test_block_encoding_from_projector():

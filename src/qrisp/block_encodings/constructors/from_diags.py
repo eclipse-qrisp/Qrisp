@@ -106,7 +106,7 @@ def _build_multi_diag(
     *,
     periodic: bool,
 ) -> BlockEncoding:
-    """Unified concrete/traced multi-diagonal PREP - ADD - UNPREP block-encoding construction."""
+    """Multi-diagonal PREP - ADD - UNPREP block-encoding construction (`Sünderhauf et al., 2024 <https://arxiv.org/abs/2302.10949>`_)."""
     xp: Any = jnp if any(not _is_static_scalar(v) for v in active.values()) else np
 
     shifts = [-off for off in active]
@@ -220,9 +220,9 @@ def build_from_diags(
         $k$-th upper diagonal, and ``k < 0`` is the $|k|$-th lower diagonal. Duplicate offsets
         are summed. Defaults to ``(0,)``.
     periodic : bool, optional
-        If ``False`` (default), out-of-bounds shifts truncate to zero (Toeplitz boundary conditions)
-        using a single overflow ancilla qubit. If ``True``, shifts wrap around modulo $2^n$
-        (Circulant / periodic boundary conditions) without an overflow ancilla.
+        Whether off-diagonal entries wrap around at the matrix boundaries. If ``False``
+        (default), entries beyond the matrix boundary are omitted (Toeplitz matrix). If
+        ``True``, diagonals wrap around periodically to the opposite side (Circulant matrix).
 
     Returns
     -------

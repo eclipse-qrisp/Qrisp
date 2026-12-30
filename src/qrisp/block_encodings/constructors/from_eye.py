@@ -42,7 +42,7 @@ def build_from_eye(
     - **Non-periodic** (``periodic=False``, default): $\ket{j} \mapsto \ket{j - k}$ for
       $0 \le j - k < N$ (and $0$ outside $[0, N - 1]$), matching ``np.eye(N, k=diagonal_index)``.
     - **Periodic / cyclic** (``periodic=True``): $\ket{j} \mapsto \ket{(j - k) \bmod N}$,
-      implementing a unitary cyclic shift with zero persistent ancillas.
+      implementing a unitary cyclic shift.
 
     Parameters
     ----------
@@ -52,8 +52,9 @@ def build_from_eye(
         Index of the diagonal to set to one: ``0`` (the default) refers to the main diagonal,
         a positive value refers to an upper diagonal, and a negative value to a lower diagonal.
     periodic : bool, optional
-        If ``False`` (default), out-of-bounds shifts truncate to zero using a single overflow
-        ancilla qubit. If ``True``, shifts wrap around modulo $2^n$ with zero ancilla qubits.
+        Whether the diagonal wraps around at the matrix boundaries. If ``False`` (default),
+        entries beyond the matrix boundary are omitted. If ``True``, the diagonal wraps
+        around periodically to the opposite side of the matrix.
 
     Returns
     -------
@@ -63,10 +64,10 @@ def build_from_eye(
     Raises
     ------
     TypeError
-        If ``diagonal_index`` is not an integer (or is a ``bool``), or if ``periodic`` is not a ``bool``.
+        If ``diagonal_index`` is not an integer, or if ``periodic`` is not a ``bool``.
     ValueError
-        If ``periodic=False`` and the block-encoding is applied in static mode to an $n$-qubit
-        operand with $2^n < |\text{diagonal\_index}|$.
+        If ``periodic=False`` and ``diagonal_index`` lies outside the matrix dimensions
+        when applied (i.e., ``abs(diagonal_index) >= N`` for an $N \times N$ matrix).
 
     Examples
     --------
@@ -104,11 +105,9 @@ def build_from_eye(
     >>> np.allclose(list(res.values()), 1 / 6)
     True
 
-    With ``periodic=True``, shifts wrap around modulo $2^n$ using zero persistent ancillas:
+    With ``periodic=True``, the diagonal wraps around periodically at the matrix boundaries:
 
     >>> BE_cyc = BlockEncoding.from_eye(diagonal_index=1, periodic=True)
-    >>> BE_cyc.num_ancs
-    0
     >>> @terminal_sampling
     ... def main_cyc():
     ...     return BE_cyc.apply_rus(lambda: QuantumFloat(2))()
@@ -143,11 +142,8 @@ def build_from_eye(
 
     @qache
     def unitary_toeplitz(anc, operand):
-        if not check_for_tracing_mode() and (1 << operand.size) < max_abs:
-            raise ValueError(
-                f"Operand dimension 2^{operand.size} = {1 << operand.size} is smaller than "
-                f"diagonal_index magnitude {max_abs}."
-            )
+        if not check_for_tracing_mode() and (1 << operand.size) <= max_abs:
+            raise ValueError(f"Diagonal index {k} is out of bounds for matrix dimension {1 << operand.size}.")
         # Append anc as an extra MSB so one (n + 1)-bit semi-classical addition computes both
         # (operand - k) mod 2^n and the exact overflow/underflow flag in anc.
         ext = operand[:] + anc[:]
