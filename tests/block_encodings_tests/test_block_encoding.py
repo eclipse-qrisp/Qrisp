@@ -20,18 +20,6 @@ import warnings
 
 import numpy as np
 import pytest
-from scipy.sparse import (
-    bsr_array,
-    coo_array,
-    coo_matrix,
-    csc_array,
-    csr_array,
-    csr_matrix,
-    dia_array,
-    dok_array,
-    lil_array,
-)
-
 from qrisp import (
     QuantumBool,
     QuantumFloat,
@@ -51,6 +39,17 @@ from qrisp import (
 from qrisp.block_encodings import BlockEncoding
 from qrisp.misc.exceptions import QrispDeprecationWarning
 from qrisp.operators import P1, A, C, X, Y, Z, a, c
+from scipy.sparse import (
+    bsr_array,
+    coo_array,
+    coo_matrix,
+    csc_array,
+    csr_array,
+    csr_matrix,
+    dia_array,
+    dok_array,
+    lil_array,
+)
 
 
 def _operator_to_le_matrix(op, num_qubits: int) -> np.ndarray:
@@ -347,6 +346,40 @@ def test_block_encoding_from_eye():
 
     res_dict = main()
     assert res_dict == pytest.approx({(0.0, 4.0): 0.25, (1.0, 5.0): 0.25, (2.0, 6.0): 0.25, (3.0, 7.0): 0.25})
+
+
+@pytest.mark.parametrize("k", [-3, -1, 0, 1, 2])
+@pytest.mark.parametrize("periodic", [False, True])
+def test_block_encoding_from_eye_periodic_and_non_periodic(k, periodic):
+    """Verify BlockEncoding.from_eye across positive/negative shifts, periodic mode, and dagger."""
+    BE = BlockEncoding.from_eye(diagonal_index=k, periodic=periodic)
+    expected_ancs = 0 if (k == 0 or periodic) else 1
+    assert BE.num_ancs == expected_ancs
+    assert BE.is_hermitian is (k == 0)
+
+    N = 8
+    if periodic:
+        M = np.zeros((N, N), dtype=float)
+        for j in range(N):
+            M[(j - k) % N, j] = 1.0
+    else:
+        M = np.eye(N, k=k, dtype=float)
+
+    b = np.array([1.0, -0.5, 0.4, 0.8, -0.3, 0.6, -0.7, 0.9])
+    _assert_block_encoding_matches_matrix(BE, M, b)
+    _assert_block_encoding_matches_matrix(BE.dagger(), M.T, b)
+
+
+def test_block_encoding_from_eye_validation():
+    """Verify BlockEncoding.from_eye rejects invalid diagonal_index and periodic types."""
+    with pytest.raises(TypeError):
+        BlockEncoding.from_eye(1.5)
+    with pytest.raises(TypeError):
+        BlockEncoding.from_eye(True)
+    with pytest.raises(TypeError):
+        BlockEncoding.from_eye(1, periodic=1)
+    with pytest.raises(ValueError, match="smaller than"):
+        BlockEncoding.from_eye(5, periodic=False).apply(QuantumFloat(2))
 
 
 def test_block_encoding_from_projector():

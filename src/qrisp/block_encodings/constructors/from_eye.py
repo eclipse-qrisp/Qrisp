@@ -14,32 +14,59 @@
 # * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
 # ********************************************************************************
 
-"""Builds a BlockEncoding of a shifted identity matrix with ones on a chosen diagonal."""
+"""Builds a BlockEncoding of a shifted identity matrix (non-periodic or periodic) with ones on a chosen diagonal."""
 
+from __future__ import annotations
+
+from numbers import Integral
+
+import numpy as np
+
+from qrisp.alg_primitives.arithmetic.adders.gidney_adder import gidney_adder
 from qrisp.block_encodings.block_encoding_base import BlockEncoding
-from qrisp.jasp import qache
+from qrisp.environments import invert
+from qrisp.jasp import check_for_tracing_mode, qache
 from qrisp.qtypes import QuantumBool
 
 
 def build_from_eye(
     cls: type[BlockEncoding],
     diagonal_index: int = 0,
+    *,
+    periodic: bool = False,
 ) -> BlockEncoding:
-    r"""Constructs a BlockEncoding of a 2-D array with ones on the diagonal and zeros elsewhere.
+    r"""Constructs a BlockEncoding of a 2-D array with ones on a chosen diagonal and zeros elsewhere.
+
+    For an $n$-qubit operand ($N = 2^n$), ``diagonal_index = k`` encodes the shift operator:
+
+    - **Non-periodic** (``periodic=False``, default): $\ket{j} \mapsto \ket{j - k}$ for
+      $0 \le j - k < N$ (and $0$ outside $[0, N - 1]$), matching ``np.eye(N, k=diagonal_index)``.
+    - **Periodic / cyclic** (``periodic=True``): $\ket{j} \mapsto \ket{(j - k) \bmod N}$,
+      implementing a unitary cyclic shift with zero persistent ancillas.
 
     Parameters
     ----------
     cls : type[BlockEncoding]
         The class on which this constructor is invoked.
-    diagonal_index : int
-        Index of the diagonal to set to one: 0 (the default) refers to the main diagonal,
+    diagonal_index : int, optional
+        Index of the diagonal to set to one: ``0`` (the default) refers to the main diagonal,
         a positive value refers to an upper diagonal, and a negative value to a lower diagonal.
+    periodic : bool, optional
+        If ``False`` (default), out-of-bounds shifts truncate to zero using a single overflow
+        ancilla qubit. If ``True``, shifts wrap around modulo $2^n$ with zero ancilla qubits.
 
     Returns
     -------
     BlockEncoding
-        A BlockEncoding representing an array where all elements are equal to zero,
-        except for the $k$-th diagonal, whose values are equal to one.
+        A BlockEncoding with normalization $\alpha = 1$ representing the diagonal shift matrix.
+
+    Raises
+    ------
+    TypeError
+        If ``diagonal_index`` is not an integer (or is a ``bool``), or if ``periodic`` is not a ``bool``.
+    ValueError
+        If ``periodic=False`` and the block-encoding is applied in static mode to an $n$-qubit
+        operand with $2^n < |\text{diagonal\_index}|$.
 
     Examples
     --------
@@ -77,65 +104,57 @@ def build_from_eye(
     >>> np.allclose(list(res.values()), 1 / 6)
     True
 
+    With ``periodic=True``, shifts wrap around modulo $2^n$ using zero persistent ancillas:
+
+    >>> BE_cyc = BlockEncoding.from_eye(diagonal_index=1, periodic=True)
+    >>> BE_cyc.num_ancs
+    0
+    >>> @terminal_sampling
+    ... def main_cyc():
+    ...     return BE_cyc.apply_rus(lambda: QuantumFloat(2))()
+    >>>
+    >>> main_cyc()
+    {3.0: 1.0}
+
     """
-    if diagonal_index == 0:
+    if isinstance(diagonal_index, (bool, np.bool_)) or not isinstance(diagonal_index, Integral):
+        raise TypeError(f"Expected 'diagonal_index' to be an integer, got {type(diagonal_index).__name__}.")
+    if not isinstance(periodic, bool):
+        raise TypeError(f"Expected 'periodic' to be a bool, got {type(periodic).__name__}.")
+
+    k = int(diagonal_index)
+    if k == 0:
         return cls(1, [], lambda operand: None, is_hermitian=True)
 
-    if diagonal_index > 0:
-        # Shift |x> -> |x - diagonal_index> can be implemented as cyclic shift |x> -> |x - diagonal_index mod N>
-        # followed by a comparator checking if x >= 2**n - diagonal_index.
+    shift = -k
+    if periodic:
 
         @qache
-        def unitary(*args):
-            anc = args[0]
-            operand = args[1]
-            operand -= diagonal_index
-            n = operand.size
-
-            if diagonal_index == 1:
-                # Comparator for x >= 2**n - 1 is equivalent to comparator for x == 2**n - 1.
-
-                def comp(a, b):
-                    return a == b
-
-                injected_comp = anc << comp
-                injected_comp(operand, 2**n - 1)
-
+        def unitary_periodic(operand):
+            if shift > 0:
+                gidney_adder(shift, operand)
             else:
+                with invert():
+                    gidney_adder(-shift, operand)
 
-                def comp(a, b):
-                    return a >= b
+        return cls(1, [], unitary_periodic)
 
-                injected_comp = anc << comp
-                injected_comp(operand, 2**n - diagonal_index)
+    max_abs = abs(k)
 
-        return cls(1, [QuantumBool().template()], unitary)
+    @qache
+    def unitary_toeplitz(anc, operand):
+        if not check_for_tracing_mode() and (1 << operand.size) < max_abs:
+            raise ValueError(
+                f"Operand dimension 2^{operand.size} = {1 << operand.size} is smaller than "
+                f"diagonal_index magnitude {max_abs}."
+            )
+        # Append anc as an extra MSB so one (n + 1)-bit semi-classical addition computes both
+        # (operand - k) mod 2^n and the exact overflow/underflow flag in anc.
+        ext = operand[:] + anc[:]
+        if shift > 0:
+            gidney_adder(shift, ext)
+        else:
+            with invert():
+                gidney_adder(-shift, ext)
 
-    if diagonal_index < 0:
-        # Shift |x> -> |x - diagonal_index> can be implemented as cyclic shift |x> -> |x - diagonal_index mod N>
-        # followed by a comparator checking if x < -diagonal_index.
-
-        @qache
-        def unitary(*args):
-            anc = args[0]
-            operand = args[1]
-            operand -= diagonal_index
-
-            if diagonal_index == -1:
-                # Comparator for x < 1 is equivalent to comparator for x == 0.
-
-                def comp(a, b):
-                    return a == b
-
-                injected_comp = anc << comp
-                injected_comp(operand, 0)
-
-            else:
-
-                def comp(a, b):
-                    return a < b
-
-                injected_comp = anc << comp
-                injected_comp(operand, -diagonal_index)
-
-        return cls(1, [QuantumBool().template()], unitary)
+    return cls(1, [QuantumBool().template()], unitary_toeplitz)

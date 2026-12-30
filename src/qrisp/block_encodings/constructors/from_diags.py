@@ -27,6 +27,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from qrisp.alg_primitives.arithmetic.adders.cuccaro_adder import cuccaro_adder
+from qrisp.alg_primitives.arithmetic.adders.gidney_adder import gidney_adder
 from qrisp.alg_primitives.state_preparation import prepare
 from qrisp.block_encodings.block_encoding_base import BlockEncoding
 from qrisp.block_encodings.constructors.from_eye import build_from_eye
@@ -79,13 +80,15 @@ def _validate_and_merge_diags(diagonals: Any, offsets: Any) -> dict[int, Any]:
 
 
 def _apply_shift_addition(s_reg: QuantumFloat, target: Any, k: int) -> None:
-    """Apply ``target += s_reg - k`` in place using purely unitary Cuccaro addition."""
+    """Apply ``target += s_reg - k`` in place."""
+    # Use cuccaro_adder for quantum-quantum addition because gidney_adder's
+    # quantum-quantum path currently has a bug when executed under control.
     cuccaro_adder(s_reg, target)
     if k > 0:
         with invert():
-            cuccaro_adder(k, target)
+            gidney_adder(k, target)
     elif k < 0:
-        cuccaro_adder(-k, target)
+        gidney_adder(-k, target)
 
 
 def _check_static_operand_bound(operand: Any, max_abs_offset: int) -> None:
@@ -95,45 +98,6 @@ def _check_static_operand_bound(operand: Any, max_abs_offset: int) -> None:
             f"Operand dimension 2^{operand.size} = {1 << operand.size} is smaller than "
             f"maximum diagonal offset magnitude {max_abs_offset}."
         )
-
-
-def _build_single_diag(
-    cls: type[BlockEncoding],
-    off0: int,
-    val0: Any,
-    *,
-    periodic: bool,
-) -> BlockEncoding:
-    """Fast path for a single active diagonal (0 ancillas on main/periodic shift; 1 ancilla on non-periodic)."""
-    if off0 == 0:
-        return build_from_eye(cls, 0) * val0
-
-    shift0 = -off0
-    if periodic:
-
-        @qache
-        def single_periodic_unitary(operand):
-            if shift0 > 0:
-                cuccaro_adder(shift0, operand)
-            else:
-                with invert():
-                    cuccaro_adder(-shift0, operand)
-
-        return cls(1.0, [], single_periodic_unitary) * val0
-
-    max_abs0 = abs(off0)
-
-    @qache
-    def single_toeplitz_unitary(ovf, operand):
-        _check_static_operand_bound(operand, max_abs0)
-        ext = operand[:] + ovf[:]
-        if shift0 > 0:
-            cuccaro_adder(shift0, ext)
-        else:
-            with invert():
-                cuccaro_adder(-shift0, ext)
-
-    return cls(1.0, [QuantumBool().template()], single_toeplitz_unitary) * val0
 
 
 def _build_multi_diag(
@@ -329,6 +293,6 @@ def build_from_diags(
 
     if len(active) == 1:
         (off0, val0) = next(iter(active.items()))
-        return _build_single_diag(cls, off0, val0, periodic=periodic)
+        return build_from_eye(cls, off0, periodic=periodic) * val0
 
     return _build_multi_diag(cls, active, periodic=periodic)

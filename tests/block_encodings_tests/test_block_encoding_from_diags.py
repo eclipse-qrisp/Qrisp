@@ -204,8 +204,8 @@ def test_from_diags_kron_and_resources_scaling():
     L1 = BlockEncoding.from_diags(diags_5, offs_5)
     res_4 = L1.resources(QuantumFloat(4))
     res_10 = L1.resources(QuantumFloat(10))
-    # Peak qubits = 2*n + d + 3 (14 at n=4, 26 at n=10 -> delta = 2 * 6 = 12)
-    expected_qubits_n4 = 14
+    # Peak qubits = 2*n + d + 1 (12 at n=4, 24 at n=10 -> delta = 2 * 6 = 12)
+    expected_qubits_n4 = 12
     expected_qubit_delta = 12
     assert res_4["qubits"] == expected_qubits_n4
     assert res_10["qubits"] - res_4["qubits"] == expected_qubit_delta
