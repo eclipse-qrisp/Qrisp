@@ -71,49 +71,58 @@ def build_from_eye(
 
     Examples
     --------
+    Construct a shifted identity matrix and apply it to an input state via :ref:`RUS`:
+
     >>> import numpy as np
-    >>> from qrisp import QuantumFloat, cx, h, terminal_sampling
+    >>> from qrisp import QuantumFloat, prepare, terminal_sampling
     >>> from qrisp.block_encodings import BlockEncoding
     >>>
-    >>> # diagonal_index = 0: ones on the main diagonal
-    >>> BE1 = BlockEncoding.from_eye(diagonal_index=0)
+    >>> A = np.eye(4, k=1)
+    >>> print(A)
+    [[0. 1. 0. 0.]
+     [0. 0. 1. 0.]
+     [0. 0. 0. 1.]
+     [0. 0. 0. 0.]]
     >>>
-    >>> # diagonal_index = -2: ones on the second lower subdiagonal
-    >>> # (non-circular) shift |x> -> |x+2>
-    >>> BE2 = BlockEncoding.from_eye(diagonal_index=-2)
-    >>> BE3 = BE1.kron(BE2)
-    >>>
+    >>> v = np.array([1.0, 1.0, 0.0, 0.0]) / np.sqrt(2)
     >>> def operand_prep():
-    ...     operand1 = QuantumFloat(3)
-    ...     operand2 = QuantumFloat(3)
-    ...     h(operand1)
-    ...     cx(operand1, operand2)
-    ...     return operand1, operand2
+    ...     qf = QuantumFloat(2)
+    ...     prepare(qf, v)
+    ...     return qf
     >>>
+    >>> BE = BlockEncoding.from_eye(diagonal_index=1)
     >>> @terminal_sampling
     ... def main():
-    ...     operand1, operand2 = BE3.apply_rus(operand_prep)()
-    ...     return operand1, operand2
+    ...     return BE.apply_rus(operand_prep)()
     >>>
     >>> res = main()
     >>> print(res)  # doctest: +SKIP
-    {(0.0, 2.0): 0.16666666666666666, (1.0, 3.0): 0.16666666666666666,
-     (2.0, 4.0): 0.16666666666666666, (3.0, 5.0): 0.16666666666666666,
-     (4.0, 6.0): 0.16666666666666666, (5.0, 7.0): 0.16666666666666666}
-    >>> sorted(res)
-    [(0.0, 2.0), (1.0, 3.0), (2.0, 4.0), (3.0, 5.0), (4.0, 6.0), (5.0, 7.0)]
-    >>> np.allclose(list(res.values()), 1 / 6)
+    {0.0: 1.0}
+    >>> w = A @ v
+    >>> np.allclose([res.get(k, 0.0) for k in range(A.shape[0])], w**2 / np.sum(w**2))
     True
 
-    With ``periodic=True``, the diagonal wraps around periodically at the matrix boundaries:
+    Setting ``periodic=True`` wraps the diagonal around at the matrix boundaries:
 
+    >>> from scipy.linalg import circulant
+    >>> A_circ = circulant([0.0, 0.0, 0.0, 1.0])
+    >>> print(A_circ)
+    [[0. 1. 0. 0.]
+     [0. 0. 1. 0.]
+     [0. 0. 0. 1.]
+     [1. 0. 0. 0.]]
+    >>>
     >>> BE_circ = BlockEncoding.from_eye(diagonal_index=1, periodic=True)
     >>> @terminal_sampling
     ... def main_circ():
-    ...     return BE_circ.apply_rus(lambda: QuantumFloat(2))()
+    ...     return BE_circ.apply_rus(operand_prep)()
     >>>
-    >>> main_circ()
-    {3.0: 1.0}
+    >>> res_circ = main_circ()
+    >>> print(res_circ)  # doctest: +SKIP
+    {0.0: 0.5, 3.0: 0.5}
+    >>> w_circ = A_circ @ v
+    >>> np.allclose([res_circ.get(k, 0.0) for k in range(A_circ.shape[0])], w_circ**2 / np.sum(w_circ**2))
+    True
 
     """
     if isinstance(diagonal_index, (bool, np.bool_)) or not isinstance(diagonal_index, Integral):
