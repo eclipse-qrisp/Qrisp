@@ -233,6 +233,17 @@ def build_from_diags(
         If ``diagonals`` or ``offsets`` is empty or not 1-D, if their lengths do not match, if
         ``diagonals`` contains non-finite values, or if the resulting matrix is zero.
 
+    Notes
+    -----
+    - **Resources**: Circuit cost scales linearly with the diagonal bandwidth
+      $\max(\text{offsets}) - \min(\text{offsets})$ and only logarithmically with the matrix
+      dimension $N$.
+    - **Best suited for**: **Large banded matrices** (narrow offset span, such as finite-difference
+      stencils or local convolutions) and **small-to-moderate full Toeplitz / Circulant matrices**.
+    - **Widely separated diagonals**: When only a few diagonals are separated by a large gap in
+      ``offsets``, combining individual shifts via :meth:`~BlockEncoding.linear_combination` and
+      :meth:`~BlockEncoding.from_eye` is more efficient.
+
     Examples
     --------
     Construct a 1-D discrete Laplace operator and apply it to $\ket{0}$ via :ref:`RUS`:
