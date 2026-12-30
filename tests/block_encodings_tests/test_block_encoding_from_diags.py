@@ -18,7 +18,7 @@
 
 import numpy as np
 import pytest
-from _helpers import check_distribution
+from _helpers import assert_controlled_encoded_matrix, assert_encoded_matrix
 from qrisp import (
     QuantumFloat,
     jaspify,
@@ -65,28 +65,50 @@ def _build_dense_diags_matrix(diagonals, offsets, n_qubits: int, *, periodic: bo
     ],
 )
 def test_from_diags_toeplitz_and_circulant(diagonals, offsets, periodic, n_qubits):
-    """Verify post-selected action of BlockEncoding.from_diags across boundary modes and types."""
+    """Verify coherent state action and alpha of BlockEncoding.from_diags across modes and types."""
     BE = BlockEncoding.from_diags(diagonals, offsets, periodic=periodic)
     expected_alpha = sum(abs(complex(v)) for v in diagonals)
     assert np.isclose(BE.alpha, expected_alpha)
 
     M = _build_dense_diags_matrix(diagonals, offsets, n_qubits, periodic=periodic)
-    rng = np.random.default_rng(42 + n_qubits)
-    v = rng.standard_normal(1 << n_qubits) + 0.3j * rng.standard_normal(1 << n_qubits)
-    check_distribution(BE, M, v=v)
+    assert_encoded_matrix(BE, M)
+
+
+@pytest.mark.parametrize(
+    ("diagonals", "offsets", "periodic", "n_qubits"),
+    [
+        # Real non-negative (conjugate(prepare) branch)
+        ([0.5, 2.0, 0.25], [-1, 0, 1], False, 2),
+        ([0.5, 2.0, 0.25], [-1, 0, 1], True, 2),
+        # Signed asymmetric ((prep_l, prep_r) branch)
+        ([-2.0, 4.0, -1.0], [-1, 0, 1], False, 2),
+        # Complex non-Hermitian
+        ([0.4 - 0.3j, 1.5, -0.2 + 0.5j], [-1, 0, 1], False, 2),
+        # Single-diagonal fast paths (0-ancilla main/periodic and 1-ancilla shift)
+        ([-2.5], [0], False, 2),
+        ([1.5j], [1], True, 2),
+        ([-1.25], [-2], False, 2),
+    ],
+)
+def test_from_diags_controlled(diagonals, offsets, periodic, n_qubits):
+    """Verify controlled BE.unitary coherently implements I on |0> and M / alpha on |1> in Jasp."""
+    BE = BlockEncoding.from_diags(diagonals, offsets, periodic=periodic)
+    M = _build_dense_diags_matrix(diagonals, offsets, n_qubits, periodic=periodic)
+    assert_controlled_encoded_matrix(BE, M)
 
 
 @pytest.mark.parametrize("periodic", [False, True])
 def test_from_diags_apply_and_dagger(periodic):
-    """Verify post-selected BE.apply() and BE.dagger() match M and M.conj().T."""
+    """Verify BE and BE.dagger() match M and M.conj().T both uncontrolled and controlled."""
     diags_vals = [0.6 - 0.4j, 2.0 + 0.5j, -0.8 + 0.2j]
     offs = [-2, 0, 1]
     BE = BlockEncoding.from_diags(diags_vals, offs, periodic=periodic)
     M = _build_dense_diags_matrix(diags_vals, offs, n_qubits=3, periodic=periodic)
 
     v = np.array([1.0, -0.5, 0.25, 0.75, -0.2, 0.6, -0.4, 0.9])
-    check_distribution(BE, M, v=v)
-    check_distribution(BE.dagger(), M.conj().T, v=v)
+    assert_encoded_matrix(BE, M, v=v)
+    assert_encoded_matrix(BE.dagger(), M.conj().T, v=v)
+    assert_controlled_encoded_matrix(BE.dagger(), M.conj().T, v=v)
 
 
 def test_from_diags_duplicate_and_zero_pruning():
@@ -98,36 +120,39 @@ def test_from_diags_duplicate_and_zero_pruning():
     assert BE.num_ancs == expected_ancs
 
     M = _build_dense_diags_matrix([2.5, 0.25], [0, 1], n_qubits=2, periodic=False)
-    check_distribution(BE, M, v=[0.8, -0.4, 0.6, 1.0])
+    assert_encoded_matrix(BE, M, v=[0.8, -0.4, 0.6, 1.0])
 
 
 def test_from_diags_single_diagonal_fast_paths_and_phase():
-    """Single active diagonal uses minimal ancillas and preserves relative phase in sums."""
+    """Single active diagonal uses minimal ancillas and preserves global and relative phases."""
     # Main diagonal: 0 ancillas, Hermitian iff real
     BE_main_real = BlockEncoding.from_diags([-2.5], [0])
     assert BE_main_real.num_ancs == 0
     assert BE_main_real.is_hermitian is True
     assert np.isclose(BE_main_real.alpha, 2.5)
+    assert_controlled_encoded_matrix(BE_main_real, -2.5 * np.eye(4))
 
     BE_main_cplx = BlockEncoding.from_diags([1.0 + 1.0j])
     assert BE_main_cplx.num_ancs == 0
     assert BE_main_cplx.is_hermitian is False
+    assert_controlled_encoded_matrix(BE_main_cplx, (1.0 + 1.0j) * np.eye(4))
 
     # Single periodic off-diagonal: 0 ancillas (purely unitary circular shift)
     BE_cyc = BlockEncoding.from_diags([1.5j], [1], periodic=True)
     assert BE_cyc.num_ancs == 0
     M_cyc = _build_dense_diags_matrix([1.5j], [1], n_qubits=2, periodic=True)
+    assert_encoded_matrix(BE_cyc, M_cyc)
 
-    # Sum tests phase preservation of single-diagonal encodings
+    # Sum tests LCU composition of single-diagonal encodings
     BE_sum = BE_main_cplx + BE_cyc
     M_sum = (1.0 + 1.0j) * np.eye(4) + M_cyc
-    check_distribution(BE_sum, M_sum, v=[1.0, 0.5, -0.5, 0.8])
+    assert_encoded_matrix(BE_sum, M_sum, v=[1.0, 0.5, -0.5, 0.8])
 
     # Single non-periodic off-diagonal: 1 overflow ancilla
     BE_shift = BlockEncoding.from_diags([-1.25], [-2], periodic=False)
     assert np.isclose(BE_shift.alpha, 1.25)
     M_shift = _build_dense_diags_matrix([-1.25], [-2], n_qubits=3, periodic=False)
-    check_distribution(BE_shift, M_shift)
+    assert_encoded_matrix(BE_shift, M_shift)
 
 
 def test_from_diags_expectation_value_static_and_jasp():
