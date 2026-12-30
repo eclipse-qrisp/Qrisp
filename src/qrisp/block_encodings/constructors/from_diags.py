@@ -231,17 +231,27 @@ def build_from_diags(
         traced JAX values.
     ValueError
         If ``diagonals`` or ``offsets`` is empty or not 1-D, if their lengths do not match, if
-        ``diagonals`` contains non-finite values, or if all diagonal weights sum to zero.
+        ``diagonals`` contains non-finite values, or if the resulting matrix is zero.
 
     Examples
     --------
-    Construct a 1-D discrete Laplace stencil $A = 2I - S_{+1} - S_{-1}$ and apply it via :ref:`RUS`:
+    Construct a 1-D discrete Laplace operator and apply it to $\ket{0}$ via :ref:`RUS`:
 
     >>> import numpy as np
+    >>> from scipy.sparse import diags
     >>> from qrisp import QuantumFloat, terminal_sampling
     >>> from qrisp.block_encodings import BlockEncoding
     >>>
-    >>> BE = BlockEncoding.from_diags([-1.0, 2.0, -1.0], [-1, 0, 1])
+    >>> diagonals = [-1.0, 2.0, -1.0]
+    >>> offsets = [-1, 0, 1]
+    >>> A = diags(diagonals, offsets, shape=(4, 4)).toarray()
+    >>> print(A)
+    [[ 2. -1.  0.  0.]
+     [-1.  2. -1.  0.]
+     [ 0. -1.  2. -1.]
+     [ 0.  0. -1.  2.]]
+    >>>
+    >>> BE = BlockEncoding.from_diags(diagonals, offsets)
     >>> BE.alpha
     4.0
     >>>
@@ -252,18 +262,26 @@ def build_from_diags(
     >>> res = main()
     >>> print(res)  # doctest: +SKIP
     {0.0: 0.8, 1.0: 0.2}
-    >>> np.allclose([res[0.0], res[1.0]], [0.8, 0.2])
+    >>> np.allclose([res.get(k, 0.0) for k in range(A.shape[0])], A[:, 0]**2 / np.sum(A[:, 0]**2))
     True
 
-    Setting ``periodic=True`` wraps off-diagonal shifts modulo $2^n$ (Circulant matrix):
+    Setting ``periodic=True`` wraps the diagonals around at the matrix boundaries (Circulant matrix):
 
-    >>> BE_circ = BlockEncoding.from_diags([-1.0, 2.0, -1.0], [-1, 0, 1], periodic=True)
+    >>> from scipy.linalg import circulant
+    >>> A_circ = circulant([2.0, -1.0, 0.0, -1.0])
+    >>> print(A_circ)
+    [[ 2. -1.  0. -1.]
+     [-1.  2. -1.  0.]
+     [ 0. -1.  2. -1.]
+     [-1.  0. -1.  2.]]
+    >>>
+    >>> BE_circ = BlockEncoding.from_diags(diagonals, offsets, periodic=True)
     >>> @terminal_sampling
     ... def main_circ():
     ...     return BE_circ.apply_rus(lambda: QuantumFloat(2))()
     >>>
     >>> res_circ = main_circ()
-    >>> np.allclose([res_circ[0.0], res_circ[1.0], res_circ[3.0]], [2 / 3, 1 / 6, 1 / 6])
+    >>> np.allclose([res_circ.get(k, 0.0) for k in range(A_circ.shape[0])], A_circ[:, 0]**2 / np.sum(A_circ[:, 0]**2))
     True
 
     """

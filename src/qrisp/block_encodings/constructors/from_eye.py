@@ -41,8 +41,8 @@ def build_from_eye(
 
     - **Non-periodic** (``periodic=False``, default): $\ket{j} \mapsto \ket{j - k}$ for
       $0 \le j - k < N$ (and $0$ outside $[0, N - 1]$), matching ``np.eye(N, k=diagonal_index)``.
-    - **Periodic / cyclic** (``periodic=True``): $\ket{j} \mapsto \ket{(j - k) \bmod N}$,
-      implementing a unitary cyclic shift.
+    - **Periodic / circular** (``periodic=True``): $\ket{j} \mapsto \ket{(j - k) \bmod N}$,
+      implementing a unitary circular shift.
 
     Parameters
     ----------
@@ -79,7 +79,7 @@ def build_from_eye(
     >>> BE1 = BlockEncoding.from_eye(diagonal_index=0)
     >>>
     >>> # diagonal_index = -2: ones on the second lower subdiagonal
-    >>> # (non-cyclic) shift |x> -> |x+2>
+    >>> # (non-circular) shift |x> -> |x+2>
     >>> BE2 = BlockEncoding.from_eye(diagonal_index=-2)
     >>> BE3 = BE1.kron(BE2)
     >>>
@@ -107,12 +107,12 @@ def build_from_eye(
 
     With ``periodic=True``, the diagonal wraps around periodically at the matrix boundaries:
 
-    >>> BE_cyc = BlockEncoding.from_eye(diagonal_index=1, periodic=True)
+    >>> BE_circ = BlockEncoding.from_eye(diagonal_index=1, periodic=True)
     >>> @terminal_sampling
-    ... def main_cyc():
-    ...     return BE_cyc.apply_rus(lambda: QuantumFloat(2))()
+    ... def main_circ():
+    ...     return BE_circ.apply_rus(lambda: QuantumFloat(2))()
     >>>
-    >>> main_cyc()
+    >>> main_circ()
     {3.0: 1.0}
 
     """

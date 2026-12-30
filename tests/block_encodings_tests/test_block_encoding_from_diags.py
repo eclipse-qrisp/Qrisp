@@ -18,65 +18,29 @@
 
 import numpy as np
 import pytest
+from _helpers import check_distribution
 from qrisp import (
-    QuantumBool,
     QuantumFloat,
-    control,
-    h,
     jaspify,
     measure,
-    prepare,
     ry,
-    swap,
     terminal_sampling,
     x,
 )
 from qrisp.block_encodings import BlockEncoding
+from scipy.linalg import circulant
+from scipy.sparse import diags
 
 
 def _build_dense_diags_matrix(diagonals, offsets, n_qubits: int, *, periodic: bool = False) -> np.ndarray:
-    """Build exact classical N x N reference matrix for (diagonals, offsets)."""
+    """Build exact classical N x N reference matrix via SciPy diags / circulant."""
     N = 1 << n_qubits
-    M = np.zeros((N, N), dtype=complex)
+    if not periodic:
+        return diags(diagonals, offsets, shape=(N, N), dtype=complex).toarray()
+    first_col = np.zeros(N, dtype=complex)
     for val, off in zip(diagonals, offsets):
-        off_int = int(off)
-        if periodic:
-            for j in range(N):
-                i = (j - off_int) % N
-                M[i, j] += complex(val)
-        elif abs(off_int) < N:
-            M += complex(val) * np.eye(N, k=off_int, dtype=complex)
-    return M
-
-
-def _assert_be_matches_matrix(BE: BlockEncoding, M: np.ndarray, b: np.ndarray, atol: float = 1e-6) -> None:
-    """Verify BE |b> matches M |b> / ||M |b>|| (amplitudes and relative phases) via swap test."""
-    n = int(np.log2(len(b)))
-    expected = M @ b
-    expected = expected / np.linalg.norm(expected)
-
-    def operand_prep():
-        operand = QuantumFloat(n)
-        prepare(operand, b)
-        return operand
-
-    @terminal_sampling
-    def main():
-        operand = BE.apply_rus(operand_prep)()
-
-        psi = QuantumFloat(n)
-        prepare(psi, expected)
-
-        qb = QuantumBool()
-        h(qb)
-        with control(qb):
-            swap(operand, psi)
-        h(qb)
-
-        return qb
-
-    res_dict = main()
-    assert np.isclose(res_dict.get(False, 0.0), 1.0, atol=atol)
+        first_col[(-int(off)) % N] += val
+    return circulant(first_col)
 
 
 @pytest.mark.parametrize(
@@ -100,28 +64,29 @@ def _assert_be_matches_matrix(BE: BlockEncoding, M: np.ndarray, b: np.ndarray, a
         ([-0.5, 1.0, 0.75], [-3, 0, 3], False, 2),
     ],
 )
-def test_from_diags_toeplitz_and_circulant_swap(diagonals, offsets, periodic, n_qubits):
-    """Verify coherent state action of BlockEncoding.from_diags across boundary modes and types."""
+def test_from_diags_toeplitz_and_circulant(diagonals, offsets, periodic, n_qubits):
+    """Verify post-selected action of BlockEncoding.from_diags across boundary modes and types."""
     BE = BlockEncoding.from_diags(diagonals, offsets, periodic=periodic)
     expected_alpha = sum(abs(complex(v)) for v in diagonals)
     assert np.isclose(BE.alpha, expected_alpha)
 
     M = _build_dense_diags_matrix(diagonals, offsets, n_qubits, periodic=periodic)
     rng = np.random.default_rng(42 + n_qubits)
-    b = rng.standard_normal(1 << n_qubits) + 0.3j * rng.standard_normal(1 << n_qubits)
-    _assert_be_matches_matrix(BE, M, b)
+    v = rng.standard_normal(1 << n_qubits) + 0.3j * rng.standard_normal(1 << n_qubits)
+    check_distribution(BE, M, v=v)
 
 
 @pytest.mark.parametrize("periodic", [False, True])
-def test_from_diags_dagger(periodic):
-    """Verify BE.dagger() matches the conjugate transpose M.conj().T."""
-    diags = [0.6 - 0.4j, 2.0 + 0.5j, -0.8 + 0.2j]
+def test_from_diags_apply_and_dagger(periodic):
+    """Verify post-selected BE.apply() and BE.dagger() match M and M.conj().T."""
+    diags_vals = [0.6 - 0.4j, 2.0 + 0.5j, -0.8 + 0.2j]
     offs = [-2, 0, 1]
-    BE = BlockEncoding.from_diags(diags, offs, periodic=periodic)
-    M = _build_dense_diags_matrix(diags, offs, n_qubits=3, periodic=periodic)
+    BE = BlockEncoding.from_diags(diags_vals, offs, periodic=periodic)
+    M = _build_dense_diags_matrix(diags_vals, offs, n_qubits=3, periodic=periodic)
 
-    b = np.array([1.0, -0.5, 0.25, 0.75, -0.2, 0.6, -0.4, 0.9])
-    _assert_be_matches_matrix(BE.dagger(), M.conj().T, b)
+    v = np.array([1.0, -0.5, 0.25, 0.75, -0.2, 0.6, -0.4, 0.9])
+    check_distribution(BE, M, v=v)
+    check_distribution(BE.dagger(), M.conj().T, v=v)
 
 
 def test_from_diags_duplicate_and_zero_pruning():
@@ -133,8 +98,7 @@ def test_from_diags_duplicate_and_zero_pruning():
     assert BE.num_ancs == expected_ancs
 
     M = _build_dense_diags_matrix([2.5, 0.25], [0, 1], n_qubits=2, periodic=False)
-    b = np.array([0.8, -0.4, 0.6, 1.0])
-    _assert_be_matches_matrix(BE, M, b)
+    check_distribution(BE, M, v=[0.8, -0.4, 0.6, 1.0])
 
 
 def test_from_diags_single_diagonal_fast_paths_and_phase():
@@ -149,7 +113,7 @@ def test_from_diags_single_diagonal_fast_paths_and_phase():
     assert BE_main_cplx.num_ancs == 0
     assert BE_main_cplx.is_hermitian is False
 
-    # Single periodic off-diagonal: 0 ancillas (purely unitary cyclic shift)
+    # Single periodic off-diagonal: 0 ancillas (purely unitary circular shift)
     BE_cyc = BlockEncoding.from_diags([1.5j], [1], periodic=True)
     assert BE_cyc.num_ancs == 0
     M_cyc = _build_dense_diags_matrix([1.5j], [1], n_qubits=2, periodic=True)
@@ -157,14 +121,13 @@ def test_from_diags_single_diagonal_fast_paths_and_phase():
     # Sum tests phase preservation of single-diagonal encodings
     BE_sum = BE_main_cplx + BE_cyc
     M_sum = (1.0 + 1.0j) * np.eye(4) + M_cyc
-    b = np.array([1.0, 0.5, -0.5, 0.8])
-    _assert_be_matches_matrix(BE_sum, M_sum, b)
+    check_distribution(BE_sum, M_sum, v=[1.0, 0.5, -0.5, 0.8])
 
     # Single non-periodic off-diagonal: 1 overflow ancilla
     BE_shift = BlockEncoding.from_diags([-1.25], [-2], periodic=False)
     assert np.isclose(BE_shift.alpha, 1.25)
     M_shift = _build_dense_diags_matrix([-1.25], [-2], n_qubits=3, periodic=False)
-    _assert_be_matches_matrix(BE_shift, M_shift, np.ones(8))
+    check_distribution(BE_shift, M_shift)
 
 
 def test_from_diags_expectation_value_static_and_jasp():
