@@ -298,6 +298,11 @@ source_suffix = {
 html_extra_path = ["_extra"]  # copies contents of docs/_extra/ to _build/html/
 
 
+# myst-nb does not copy source notebooks into the HTML output like nbsphinx
+# did, but the sidebar's "Download Jupyter Notebook" links point to those paths.
+# Copy the source notebooks after a successful HTML build (with their committed
+# outputs, since notebook execution is off). If execution is enabled later,
+# copy the executed notebooks from jupyter_execute instead.
 def copy_notebooks(app, exception):
     if exception is not None or app.builder.format != "html":
         return

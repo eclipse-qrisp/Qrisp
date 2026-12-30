@@ -937,9 +937,6 @@ New Tutorials/ Updated Documentation
   bibliography using ``sphinxcontrib-bibtex``
   (`PR #1143 <https://github.com/eclipse-qrisp/Qrisp/pull/1143>`_).
 
-* Switched the documentation build from ``nbsphinx`` to ``myst-nb`` and
-  removed the external ``pandoc`` dependency.
-
 .. Add new tutorials above this line
 
 API Changes
