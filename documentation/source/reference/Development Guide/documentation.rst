@@ -68,6 +68,49 @@ Do not hardcode generated ``*.html`` paths such as
 ``<a href="...html">``. Those point at build output rather than source, so the
 link checker cannot verify them and they silently rot when pages are renamed.
 
+Citing references
+-----------------
+
+Scientific papers are stored in ``documentation/source/references.bib`` and
+rendered with ``sphinxcontrib-bibtex``. Entries are organized alphabetically by
+citation key. Add the paper to ``references.bib`` in the right place (reuse an
+existing entry instead of duplicating it), then cite it with a Sphinx role:
+
+- ``:cite:t:`key``` produces a textual citation such as "Seidel et al. [1]".
+- ``:cite:p:`key``` produces a parenthetical citation such as "[1]".
+
+RST pages
+^^^^^^^^^
+
+In RST pages, cite papers with ``:cite:t:`` or ``:cite:p:`` and include a
+References section at the end of the page:
+
+.. code-block:: rst
+
+    **References**
+
+    .. bibliography::
+       :filter: docname in docnames
+
+The ``:filter:`` option limits the reference list to entries cited on that
+page.
+
+Docstrings
+^^^^^^^^^^
+
+Docstrings are parsed as reStructuredText, so the same ``:cite:t:`` and
+``:cite:p:`` roles work in docstrings. Ensure that the RST page rendering the
+docstring has a References section with the bibliography directive above so
+the cited entries appear alongside the generated API documentation.
+
+Tutorials
+^^^^^^^^^
+
+Citations in tutorial notebooks are currently a work in progress. They depend
+on `issue #558 <https://github.com/eclipse-qrisp/Qrisp/issues/558>`_ being
+resolved first, so do not add tutorial citations until the notebook workflow is
+agreed.
+
 Checklist for documentation contributions:
 
 - All docstring ``Examples`` blocks execute correctly.
@@ -75,6 +118,7 @@ Checklist for documentation contributions:
 - Internal links use Sphinx roles (or relative ``.rst``/``.ipynb`` paths in
   notebook Markdown), not hardcoded ``*.html`` paths or raw anchors.
 - Cross-references (e.g., ``:ref:`QuantumFloat```) resolve without warnings.
+- Paper citations use ``:cite:`` roles, and pages with citations include a References section.
 - The build produces zero new Sphinx warnings.
 
 Useful references
@@ -84,3 +128,4 @@ Useful references
 - NumPy docstring style: https://numpydoc.readthedocs.io/en/latest/format.html
 - Google docstring style: https://google.github.io/styleguide/pyguide.html#38-comments-and-docstrings
 - reStructuredText primer: https://www.sphinx-doc.org/en/master/usage/restructuredtext/basics.html
+- sphinxcontrib-bibtex: https://sphinxcontrib-bibtex.readthedocs.io/
