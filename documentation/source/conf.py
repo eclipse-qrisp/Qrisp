@@ -28,8 +28,10 @@
 # documentation root, use os.path.abspath to make it absolute, like shown here.
 #
 import os
+import shutil
 import sys
 import warnings
+from pathlib import Path
 
 sys.path.insert(0, os.path.abspath("../../src/qrisp"))
 sys.path.insert(0, os.path.abspath("_ext"))
@@ -63,7 +65,7 @@ copyright = "2026, Qrisp developers"
 # ones.
 
 extensions = [
-    "nbsphinx",
+    "myst_nb",
     "sphinx.ext.autosummary",
     "sphinx.ext.autodoc",
     "sphinx.ext.doctest",
@@ -105,16 +107,11 @@ highlight_language = "python"
 # Use a preferred Pygments style (e.g., "sphinx" or "monokai"):
 pygments_style = "sphinx"
 
-# Recognize code cells as Python 3 for highlighting:
-nbsphinx_codecell_lexer = "ipython3"
-
 imgmath_latex_preamble = r"\usepackage{braket}\n\usepackage{xcolor}"
 
 thebe_config = {
     "repository_url": "https://github.com/fraunhoferfokus/Qrisp",
     "repository_branch": "thebe_branch",
-    "selector": "div.input_area",
-    "selector_output": "span.go",
 }
 
 
@@ -130,6 +127,7 @@ templates_path = ["_templates"]
 # This pattern also affects html_static_path and html_extra_path.
 exclude_patterns = [
     "**/.ipynb_checkpoints",
+    "_static/**",
 ]
 
 # Changelogs of released versions are frozen and no longer edited, so do not
@@ -170,7 +168,21 @@ linkcheck_retries = 3
 intersphinx_mapping = {
     "python": ("https://docs.python.org/3", None),
 }
-nbsphinx_timeout = 60
+myst_enable_extensions = [
+    "amsmath",
+    "colon_fence",
+    "deflist",
+    "dollarmath",
+    "html_image",
+    "smartquotes",
+]
+myst_heading_anchors = 4
+
+# Tutorial notebooks are shipped with pre-rendered outputs; executing them during
+# the docs build would require optional dependencies and can time out on large
+# tutorials.
+nb_execution_mode = "off"
+nb_execution_timeout = 60
 
 master_doc = "index"
 
@@ -271,7 +283,11 @@ html_css_files = [
     "css/custom09.css",
 ]
 
-source_suffix = [".rst"]
+source_suffix = {
+    ".rst": "restructuredtext",
+    ".md": "myst-nb",
+    ".ipynb": "myst-nb",
+}
 # Adds 'Edit on gitlab' in the upper right corner
 # html_context = {
 #     "display_gitlab": True, # Integrate Gitlab
@@ -280,3 +296,25 @@ source_suffix = [".rst"]
 # }
 
 html_extra_path = ["_extra"]  # copies contents of docs/_extra/ to _build/html/
+
+
+# myst-nb does not copy source notebooks into the HTML output like nbsphinx
+# did, but the sidebar's "Download Jupyter Notebook" links point to those paths.
+# Copy the source notebooks after a successful HTML build (with their committed
+# outputs, since notebook execution is off). If execution is enabled later,
+# copy the executed notebooks from jupyter_execute instead.
+def copy_notebooks(app, exception):
+    if exception is not None or app.builder.format != "html":
+        return
+    srcdir = Path(app.srcdir)
+    outdir = Path(app.outdir)
+    for notebook in srcdir.rglob("*.ipynb"):
+        if "_static" in notebook.parts or ".ipynb_checkpoints" in notebook.parts:
+            continue
+        target = outdir / notebook.relative_to(srcdir)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(notebook, target)
+
+
+def setup(app):
+    app.connect("build-finished", copy_notebooks)
