@@ -259,6 +259,34 @@ def test_from_diags_dynamic_traced_weights():
     assert main_pruned_periodic() == {1.0: 1.0}
 
 
+def test_from_diags_small_scale_weights_and_phases():
+    """Small nonzero weights (<= 1e-12) are not pruned and preserve their exact signs and phases."""
+    # Small nonzero real weights scale alpha without being rejected as a zero matrix
+    BE_small = BlockEncoding.from_diags([1e-13, 2e-13], [0, 1])
+    assert np.isclose(BE_small.alpha, 3e-13, rtol=1e-12, atol=0.0)
+    M_small = _build_dense_diags_matrix([1e-13, 2e-13], [0, 1], n_qubits=2)
+    assert_encoded_matrix(BE_small, M_small)
+
+    # Small complex weight retains its imaginary component and phase
+    w_cplx = 2e-12 + 1e-12j
+    BE_cplx = BlockEncoding.from_diags([w_cplx], [0])
+    assert np.isclose(BE_cplx.alpha, abs(w_cplx), rtol=1e-12, atol=0.0)
+    assert_controlled_encoded_matrix(BE_cplx, w_cplx * np.eye(4))
+
+    # Small negative traced weight preserves its minus sign in interference
+    @terminal_sampling
+    def main_small_traced():
+        qf_param = QuantumFloat(1)
+        x(qf_param[0])
+        one = measure(qf_param)  # dynamic JAX tracer = 1
+        BE_tr = BlockEncoding.from_diags([-1e-13 * one, 2e-13 * one], [-1, 0]) + BlockEncoding.from_diags([1e-13], [-1])
+        return BE_tr.apply_rus(lambda: QuantumFloat(2))()
+
+    # -1e-13 and +1e-13 on offset -1 cancel on col 0 -> state |0> with probability 1.0
+    res_tr = main_small_traced()
+    assert np.isclose(res_tr.get(0.0, 0.0), 1.0, atol=1e-5)
+
+
 @pytest.mark.parametrize(
     ("diagonals", "offsets", "kwargs", "err_type"),
     [

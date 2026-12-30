@@ -68,9 +68,9 @@ def _validate_and_merge_diags(diagonals: Any, offsets: Any) -> dict[int, Any]:
     active: dict[int, Any] = {}
     for off, val in merged.items():
         if _is_static_scalar(val):
-            if abs(val) <= _TOLERANCE:
+            if val == 0:
                 continue
-            active[off] = float(np.real(val)) if abs(np.imag(val)) <= _TOLERANCE else complex(val)
+            active[off] = float(np.real(val)) if abs(np.imag(val)) <= _TOLERANCE * abs(val) else complex(val)
         else:
             active[off] = val
 
@@ -144,11 +144,11 @@ def _build_multi_diag(
 
     # Signed, complex, or dynamically traced weights: asymmetric state-preparation pair (PREP_L, PREP_R)
     # where PREP_R is strictly real non-negative so <0| PREP_R^dagger * PREP_L |0> -> c_s / alpha.
-    safe_abs = xp.where(abs_c > _TOLERANCE, abs_c, xp.ones_like(abs_c))
+    safe_abs = xp.where(abs_c > 0, abs_c, xp.ones_like(abs_c))
     amps_mag = xp.sqrt(abs_c / alpha)
-    phases = xp.where(abs_c > _TOLERANCE, c / safe_abs, xp.ones_like(c))
+    phases = xp.where(abs_c > 0, c / safe_abs, xp.ones_like(c))
     prep_l = amps_mag * phases
-    if xp is np and np.all(np.abs(np.imag(prep_l)) <= _TOLERANCE):
+    if xp is np and np.all(np.abs(np.imag(prep_l)) <= _TOLERANCE * amps_mag):
         prep_l = np.real(prep_l)
     prep_r = amps_mag
 
@@ -231,7 +231,8 @@ def build_from_diags(
         traced JAX values.
     ValueError
         If ``diagonals`` or ``offsets`` is empty or not 1-D, if their lengths do not match, if
-        ``diagonals`` contains non-finite values, or if the resulting matrix is zero.
+        ``diagonals`` contains non-finite values, if the resulting matrix is zero, or if
+        ``periodic=False`` and a diagonal offset exceeds the matrix dimension when applied.
 
     Notes
     -----
