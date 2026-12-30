@@ -935,7 +935,10 @@ New Tutorials/ Updated Documentation
 
 * Consolidated paper citations in the RST documentation into a shared BibTeX
   bibliography using ``sphinxcontrib-bibtex``
-  (`PR #1143 <https://github.com/eclipse-qrisp/Qrisp/pull/1143>`_).
+  (`PR #1143 <https://github.com/eclipse-qrisp/Qrisp/pull/1143>`_), and
+  switched the documentation build from ``nbsphinx`` to ``myst-nb``, removing
+  the ``pandoc`` dependency
+  (`PR #1144 <https://github.com/eclipse-qrisp/Qrisp/pull/1144>`_).
 
 .. Add new tutorials above this line
 
