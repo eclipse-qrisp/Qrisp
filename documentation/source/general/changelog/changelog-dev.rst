@@ -117,16 +117,16 @@ New Features
     matrices with relatively few Pauli terms, or when Hermitian structure
     matters.
   * :ref:`"fable" <BlockEncoding.from_array-fable>`
-    (`arXiv:2205.00081 <https://arxiv.org/abs/2205.00081>`_): suited for
+    (:cite:t:`camps2022fable`): suited for
     **dense or structured** matrices (real or complex). Exact by default; pass
     ``threshold > 0`` to trade a small error for far fewer gates on smooth or
     structured matrices.
   * :ref:`"sfable" <BlockEncoding.from_array-sfable>`
-    (`arXiv:2401.04234 <https://arxiv.org/abs/2401.04234>`_): tailored for
+    (:cite:t:`kuklinski2024sfable`): tailored for
     **unstructured sparse** matrices (real or complex) when you want an exact or
     tunably compressed encoding.
   * :ref:`"lsfable" <BlockEncoding.from_array-lsfable>`
-    (`arXiv:2401.04234 <https://arxiv.org/abs/2401.04234>`_): tailored for
+    (:cite:t:`kuklinski2024sfable`): tailored for
     **unstructured sparse real** matrices when you want a compact circuit (at
     most :math:`\mathrm{nnz}(A) + 1` rotations) and can tolerate a small
     approximation error (bounded to 1% by default).
@@ -315,9 +315,9 @@ Other New Features
 - **Dicke state preparation via divide-and-conquer**
   :func:`~qrisp.dicke_state` now accepts a ``method`` keyword argument.  In
   addition to the existing ``"deterministic"`` method
-  (`arXiv:1904.07358 <https://arxiv.org/abs/1904.07358>`_), the new
+  (:cite:t:`bartschi2019deterministic`), the new
   ``"divide-and-conquer"`` method
-  (`arXiv:2112.12435 <https://arxiv.org/abs/2112.12435>`_) prepares the two
+  (:cite:t:`aktar2022divide`) prepares the two
   halves of the variable on disjoint qubits, roughly halving the circuit
   depth.  It requires the input to have Hamming weight exactly ``k``, whereas
   ``"deterministic"`` implements the full Dicke state unitary and therefore
@@ -599,7 +599,7 @@ Bug Fixes
 * Fixed the inverse scheduling function ``g(lam)`` in
   :class:`~qrisp.cold.DCQOProblem`, which stored the dimensionful time ``t``
   rather than the normalised ``t/T`` of Eq. (18) of
-  `COLD <https://doi.org/10.1103/PRXQuantum.4.010312>`_, and its derivative as
+  COLD (:cite:t:`cepaite2023counterdiabatic`), and its derivative as
   ``dt/dlambda`` rather than ``dg/dlambda``. Both feed the chain rule for the
   control-pulse derivative, so it ran at a frequency ``T`` times too high with an
   amplitude ``T`` times too large. The two errors cancel exactly at ``T = 1``,
@@ -919,7 +919,7 @@ New Tutorials/ Updated Documentation
 
 * :doc:`Dynamical Cooling tutorial </general/tutorial/dynamical_cooling>` - A new tutorial
   on using Qrisp to implement the ground state preparation algorithm
-  by `Motlagh et al. <https://arxiv.org/abs/2404.05810>`_ with BlockEncodings
+  by :cite:t:`motlagh2024ground` with BlockEncodings
   (`PR #987 <https://github.com/eclipse-qrisp/Qrisp/pull/987>`_).
 
 * Added the missing ``convert_to_prx`` pass to the pass table on the
@@ -1032,7 +1032,7 @@ API Changes
   :func:`~qrisp.dicke_state` from ``split_cycle_shift`` to
   ``_split_cycle_shift``, marking it private.  Its parameters were renamed
   from ``highIndex``/``lowIndex`` to ``n``/``k`` to match the notation of
-  `arXiv:1904.07358 <https://arxiv.org/abs/1904.07358>`_.  The unitary
+  :cite:t:`bartschi2019deterministic`.  The unitary
   implemented is unchanged
   (`PR #814 <https://github.com/eclipse-qrisp/Qrisp/pull/814>`_).
 
@@ -1343,3 +1343,8 @@ First Time Contributors 🎉
 * `Joswin-10 <https://github.com/Joswin-10>`_
 * `Mittalnew <https://github.com/Mittalnew>`_
 * `Ujjawal0711 <https://github.com/Ujjawal0711>`_
+
+**References**
+
+.. bibliography::
+   :filter: docname in docnames
