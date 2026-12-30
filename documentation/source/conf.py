@@ -78,9 +78,14 @@ extensions = [
     "sphinx_copybutton",
     "sphinx_design",
     "sphinx_thebe",
+    "sphinxcontrib.bibtex",
     "tutorial_authors",
     "dispatch_method_doc",
 ]
+
+# Shared bibliography for citations across tutorials and RST pages.
+bibtex_bibfiles = ["references.bib"]
+bibtex_default_style = "plain"
 
 # Configure sphinx-copybutton to only copy input lines (with >>> prompts) and strip the prompts
 copybutton_prompt_text = r">>> |\.\.\. "
