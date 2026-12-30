@@ -13,7 +13,7 @@ Research from within the Qrisp community
     .. grid-item-card:: Qrisp: A Framework for Compilable High-Level Programming of Gate-Based Quantum Computers
 
         | Raphael Seidel, Sebastian Bock, René Zander, Matic Petrič, Niklas Steinmann, Nikolay Tcholtchev, Manfred Hauswirth 
-        | :cite:t:`seidel2024qrisp`
+        | `ArXiv, 2024 <https://arxiv.org/abs/2406.14792>`__
 
         .. dropdown:: :fa:`eye me-1` Abstract
             :color: primary
@@ -35,7 +35,7 @@ Research from within the Qrisp community
     .. grid-item-card:: Double-Bracket Quantum Algorithms for Quantum Imaginary-Time Evolution
 
         | Marek Gluza, Jeongrak Son, Bi Hong Tiang, René Zander, Raphael Seidel, Yudai Suzuki, Zoë Holmes, Nelly H. Y. Ng
-        | :cite:t:`gluza2026double`
+        | `Physical Review Letters, 2026 <https://link.springer.com/chapter/10.1007/978-3-032-03924-8_11>`__
 
         .. dropdown:: :fa:`eye me-1` Abstract
             :color: primary
@@ -56,7 +56,7 @@ Research from within the Qrisp community
     .. grid-item-card:: Methods and Tools for Secure Quantum Clouds with a specific Case Study on Homomorphic Encryption
 
         | Aurelia Kusumastuti, Nikolay Tcholtchev, Philipp Lämmel, Sebastian Bock, Manfred Hauswirth
-        | :cite:t:`kusumastuti2025methods`
+        | `ArXIv, 2025 <https://arxiv.org/abs/2512.17748>`__
 
         .. dropdown:: :fa:`eye me-1` Abstract
             :color: primary
@@ -77,7 +77,7 @@ Research from within the Qrisp community
     .. grid-item-card:: Role of Riemannian geometry in double-bracket quantum imaginary-time evolution
 
         | René Zander, Raphael Seidel, Li Xiaoyue, Marek Gluza
-        | :cite:t:`zander2025role`
+        | `International Conference on Geometric Science of Information, 2025 <https://link.springer.com/chapter/10.1007/978-3-032-03924-8_11>`__
 
         .. dropdown:: :fa:`eye me-1` Abstract
             :color: primary
@@ -92,7 +92,7 @@ Research from within the Qrisp community
     .. grid-item-card:: End-to-end compilable implementation of quantum elliptic curve logarithm in Qrisp
 
         | Diego Polimeni, Raphael Seidel
-        | :cite:t:`polimeni2025end`
+        | `ArXiv, 2025 <https://arxiv.org/abs/2501.10228>`__
 
         .. dropdown:: :fa:`eye me-1` Abstract
             :color: primary
@@ -110,7 +110,7 @@ Research from within the Qrisp community
     .. grid-item-card:: Designing a Meta-Model for the Eclipse Qrisp eDSL for High-Level Quantum Programming
 
         | Sebastian Bock, Raphael Seidel, Matic Petrič , Nikolay Tcholtchev, Andreas Hoffmann and Niklas Porges
-        | :cite:t:`bock2025designing`
+        | `MODELSWARD 2025, 13th International Conference on Model-Based Software and Systems Engineering. <https://www.scitepress.org/Papers/2025/131210/131210.pdf>`__
 
         .. dropdown:: :fa:`eye me-1` Abstract
             :color: primary
@@ -130,7 +130,7 @@ Research from within the Qrisp community
     .. grid-item-card:: Automatic quantum function parallelization and memory management in Qrisp
 
         | Raphael Seidel
-        | :cite:t:`seidel2024automatic`
+        | `6th International Workshop on Quantum Compilation, 2024 <https://quantum-compilers.github.io/iwqc2024/papers/IWQC2024_paper_16.pdf>`__
 
         .. dropdown:: :fa:`eye me-1` Abstract
             :color: primary
@@ -150,7 +150,7 @@ Research from within the Qrisp community
     .. grid-item-card:: Solving the Product Breakdown Structure Problem with constrained QAOA
 
         | René Zander, Raphael Seidel, Matteo Inajetovic, Niklas Steinmann, Matic Petrič 
-        | :cite:t:`zander2024solving`
+        | `ArXiv, 2024 <https://arxiv.org/abs/2406.15228>`__
 
         .. dropdown:: :fa:`eye me-1` Abstract
             :color: primary
@@ -178,7 +178,7 @@ Research from within the Qrisp community
     .. grid-item-card:: **Quantum Backtracking in Qrisp Applied to Sudoku Problems** 
 
         | Raphael Seidel, René Zander, Matic Petrič, Niklas Steinmann, David Q.\ Liu, Nikolay Tcholtchev, Manfred Hauswirth
-        | :cite:t:`seidel2024quantum` 
+        | `ArXiv, 2024 <https://arxiv.org/abs/2402.10060>`__ 
 
         .. dropdown:: :fa:`eye me-1` Abstract
             :color: primary
@@ -201,7 +201,7 @@ Research from within the Qrisp community
     .. grid-item-card:: Uncomputation in the Qrisp high-level Quantum Programming Framework
 
         | Raphael Seidel, Nikolay Tcholtchev, Sebastian Bock, Manfred Hauswirth
-        | :cite:t:`seidel2023uncomputation`
+        | `International Conference on Reversible Computation, 2023 <https://link.springer.com/chapter/10.1007/978-3-031-38100-3_11>`__
 
         .. dropdown:: :fa:`eye me-1` Abstract
             :color: primary
@@ -228,146 +228,141 @@ External research utilizing or citing Qrisp
     * - Title
       - Authors
       - Year
-    * - Integrating Quantum Software Tools with (in) MLIR (:cite:p:`hopf2026integrating`)
+    * - `Integrating Quantum Software Tools with (in) MLIR <https://dl.acm.org/doi/full/10.1145/3773656.3773658>`_
       - P\. Hopf, E\. Ochoa, Y\. Stade, D\. Rovara, N\. Quetschlich, I\. A\. Florea, J\. Izaac, R\. Wille, L\. Burgholzer
       - 2026
-    * - Leveraging quantum computing for heat conduction analysis: A case study in thermal engineering (:cite:p:`asinari2026leveraging`)
+    * - `Leveraging quantum computing for heat conduction analysis: A case study in thermal engineering <https://www.sciencedirect.com/science/article/pii/S2214157X26001759>`_
       - P\. Asinari, M\. M\. Piredda, G\. Barletta, P\. De Angelis, N\. Alghamdi, G\. Trezza, M\. Provenzano, M\. Fasano, E\. Chiavazzo
       - 2026
-    * - Investigating Retargetability Claims for Quantum Compilers (:cite:p:`southall2026investigating`)
+    * - `Investigating Retargetability Claims for Quantum Compilers <https://arxiv.org/abs/2601.16779>`_
       - L\. Southall, J\. Ammermann, R\. Kelmendi, D\. Eichhorn, I\. Schaefer
       - 2026
-    * - The grand challenge of quantum applications (:cite:p:`babbush2025the`)
+    * - `The grand challenge of quantum applications <https://arxiv.org/abs/2511.09124>`_
       - R\. Babbush, R\. King, S\. Boixo, W\. Huggins, T\. Khattar, G\. H\. Low, J\. R\. McClean, T\. O'Brien, N\. C\. Rubin
       - 2025
-    * - Analysis of Surface Code Algorithms on Quantum Hardware Using the Qrisp Framework (:cite:p:`krzyszkowski2025analysis`)
+    * - `Analysis of Surface Code Algorithms on Quantum Hardware Using the Qrisp Framework <https://www.mdpi.com/2079-9292/14/23/4707>`_
       - J\. Krzyszkowski, M\. Niemiec
       - 2025
-    * - Qrisp Implementation and Resource Analysis of a T-Count-Optimized Non-Restoring Quantum Square-Root Circuit (:cite:p:`kupryianau2025qrisp`)
+    * - `Qrisp Implementation and Resource Analysis of a T-Count-Optimized Non-Restoring Quantum Square-Root Circuit <https://arxiv.org/pdf/2507.12603>`_
       - H\. Kupryianau, M\. Niemiec
       - 2025
-    * - "A Framework for Debugging Quantum Programs (:cite:p:`rovara2025framework`)
+    * - `"A Framework for Debugging Quantum Programs <https://ieeexplore.ieee.org/abstract/document/11134329>`_
       - D\. Rovara, L\. Burgholzer, R\. Wille
       - 2025
-    * - "Pilot-Quantum: A Middleware for Quantum-HPC Resource, Workload and Task Management (:cite:p:`mantha2025pilot`)
+    * - `"Pilot-Quantum: A Middleware for Quantum-HPC Resource, Workload and Task Management <https://ieeexplore.ieee.org/abstract/document/11044846>`_
       - P\. Mantha, F\. J\. Kiwit, N\. Saurabh. S\. Jha. A\. Luckow
       - 2025
-    * - Quantum Computing Today: A Status Overview (:cite:p:`liu2025quantum`)
+    * - `Quantum Computing Today: A Status Overview <https://ieeexplore.ieee.org/document/11285931>`_
       - Y\. Liu
       - 2025
-    * - Provideq: A quantum optimization toolbox (:cite:p:`eichhorn2025provideq`)
+    * - `Provideq: A quantum optimization toolbox <https://www.computer.org/csdl/proceedings-article/qsw/2025/672000a206/29zHhWKtMUU>`_
       - D\. Eichhorn, N\. Poser, M\. Schweikart, I\. Schaefer
       - 2025
-    * - Qwerty: A Basis-Oriented Quantum Programming Language (:cite:p:`adams2025qwerty`)
+    * - `Qwerty: A Basis-Oriented Quantum Programming Language <https://ieeexplore.ieee.org/document/11285931>`_
       - A\. J\. Adams, S\. Khan, A\. S\. Bhamra, R\. R\. Abusaada, T\. S\. Humble, J\. S\. Young, T\. M\. Conte
       - 2025  
-    * - QML-Essentials–A Framework for Working with Quantum Fourier Models (:cite:p:`strobl2025qml`)
+    * - `QML-Essentials–A Framework for Working with Quantum Fourier Models <https://ieeexplore.ieee.org/abstract/document/11134334>`_
       - M\. Strobl, M\. Franz, E\. Kuehn, W\. Mauerer, A\. Streit
       - 2025  
-    * - SLURM Heterogeneous Jobs for Hybrid Classical-Quantum Workflows (:cite:p:`esposito2025slurm`)
+    * - `SLURM Heterogeneous Jobs for Hybrid Classical-Quantum Workflows <https://arxiv.org/abs/2506.03846>`_
       - Y\. Liu
       - 2025  
-    * - First Practical Experiences Integrating Quantum Computers with HPC Resources: A Case Study With a 20-qubit Superconducting Quantum Computer (:cite:p:`mansfield2025first`)
+    * - `First Practical Experiences Integrating Quantum Computers with HPC Resources: A Case Study With a 20-qubit Superconducting Quantum Computer <https://dl.acm.org/doi/full/10.1145/3731599.3767551>`_
       - E\. Mansfield, S\. Seegerer, P\. Vesanen, J\. Echavarria, M\. N\. Farooqi, B\. Mete, L\. Schulz
       - 2025
-    * - QML-ESSENTIALS-A Framework for Working with Quantum Fourier Models (:cite:p:`strobl2025qml`)
+    * - `QML-ESSENTIALS-A Framework for Working with Quantum Fourier Models <https://www.lfdr.de/Publications/2025/StFrKu+25.pdf>`_
       - M\. Strobl, M\. Franz, E\. Kuehn, W\. Mauerer, A\. Streit
       - 2025
-    * - The Internet of Quantum Things (IoQT)-A New Frontier in Quantum Emulation and Simulation (:cite:p:`kefaloukos2025the`)
+    * - `The Internet of Quantum Things (IoQT)-A New Frontier in Quantum Emulation and Simulation <https://ceur-ws.org/Vol-3962/paper43.pdf>`_
       - I\. Kefaloukos, N\. Tcholtchev, M\.A\. Kourtis, G\. Oikonomakis
       - 2025
-    * - Verifiable End-to-End Delegated Variational Quantum Algorithms (:cite:p:`inajetovic2026verifiable`)
+    * - `Verifiable End-to-End Delegated Variational Quantum Algorithms <https://arxiv.org/abs/2504.15410>`_
       - M\. Inajetovic, P\. Wallten, A\. Pappa
       - 2025
-    * - Is Productivity in Quantum Programming Equivalent to Expressiveness? (:cite:p:`corralesgarro2025productivity`)
+    * - `Is Productivity in Quantum Programming Equivalent to Expressiveness? <https://arxiv.org/abs/2504.08876v2>`_
       - F\. Corrales-Garro, D\. Valerio-Ramírez, et al.
       - 2025
-    * - Exploration of Design Alternatives for Reducing Idle Time in Shor's Algorithm: A Study on Monolithic and Distributed Quantum Systems (:cite:p:`schmidt2025exploration`)
+    * - `Exploration of Design Alternatives for Reducing Idle Time in Shor's Algorithm: A Study on Monolithic and Distributed Quantum Systems <https://arxiv.org/abs/2503.22564>`_
       - M\. Schmidt, A\. Kole, L\. Wichette, R\. Drechsler, F\. Kirchner, E\. Mounzer
       - 2025
-    * - Scalable Memory Recycling for Large Quantum Programs (:cite:p:`reichental2025scalable`)
+    * - `Scalable Memory Recycling for Large Quantum Programs <https://arxiv.org/abs/2503.00822>`_
       - I\. Reichental, R\. Alon, L\. Preminger, M\. Vax
       - 2025
-    * - A parameter study for LLL and BKZ with application to shortest vector problems (:cite:p:`koppl2025parameter`)
+    * - `A parameter study for LLL and BKZ with application to shortest vector problems <https://arxiv.org/abs/2502.05160>`_
       - T\. Köppl, R\. Zander, L\. Henkel, N\. Tcholtchev
       - 2025
-    * - Solving Drone Routing Problems with Quantum Computing: A Hybrid Approach Combining Quantum Annealing and Gate-Based Paradigms (:cite:p:`osaba2025solving`)
+    * - `Solving Drone Routing Problems with Quantum Computing: A Hybrid Approach Combining Quantum Annealing and Gate-Based Paradigms <https://arxiv.org/abs/2501.18432>`_
       - E\. Osaba, P\. Miranda-Rodriguez, A\. Oikonomakis
       - 2025
-    * - A Static Analysis of Entanglement (:cite:p:`assolini2025static2`)
+    * - `A Static Analysis of Entanglement <https://link.springer.com/chapter/10.1007/978-3-031-82703-7_3>`_
       - N\. Assolini, A\. Di Pierro, I\. Mastroeni
       - 2025
-    * - CQ: A high-level imperative classical-quantum programming language (:cite:p:`binkowski2025high`)
+    * - `CQ: A high-level imperative classical-quantum programming language <https://www.thi.uni-hannover.de/fileadmin/thi/abschlussarbeiten/2025/Bachelorarbeit_Lennart_Binkowski_Website.pdf>`_
       - L\. Binkowski, H\. Vollmer
       - 2025
-    * - Static Analysis of Quantum Programs (:cite:p:`assolini2025static`)
+    * - `Static Analysis of Quantum Programs <https://link.springer.com/chapter/10.1007/978-3-031-74776-2_1>`_
       - N\. Assolini, A\. Di Pierro, I\. Mastroeni
       - 2025
-    * - Qurts: Automatic Quantum Uncomputation by Affine Types with Lifetime (:cite:p:`hirata2025qurts`)
+    * - `Qurts: Automatic Quantum Uncomputation by Affine Types with Lifetime <https://dl.acm.org/doi/abs/10.1145/3704842>`_
       - K\. Hirata, C\. Heunen
       - 2025
-    * - D-Wave's Nonlinear-Program Hybrid Solver: Description and Performance Analysis (:cite:p:`osaba2025wave`)
+    * - `D-Wave's Nonlinear-Program Hybrid Solver: Description and Performance Analysis <https://ieeexplore.ieee.org/abstract/document/10820320>`_
       - E\. Osaba, P\. Miranda-Rodriguez
       - 2025
-    * - Improving Quantum Developer Experience with Kubernetes and Jupyter Notebooks (:cite:p:`kinanen2024improving`)
+    * - `Improving Quantum Developer Experience with Kubernetes and Jupyter Notebooks <https://ieeexplore.ieee.org/document/10821037>`_
       - O\. Kinaen, A\. D\. Muñoz-Moller, V\. Stirbu et al.
       - 2024
-    * - A Framework for Debugging Quantum Programs (:cite:p:`rovara2025framework`)
+    * - `A Framework for Debugging Quantum Programs <https://arxiv.org/abs/2412.12269>`_
       - D\. Rovara, L\. Burgholzer, R\. Wille
       - 2024
-    * - Resilience of lattice-based Cryptosystems to Quantum Attacks (:cite:p:`koppl2024resilience`)
+    * - `Resilience of lattice-based Cryptosystems to Quantum Attacks <https://ieeexplore.ieee.org/document/10733570>`_
       - T\. Köppl, R\. Zander, N\. Tcholtchev
       - 2024
-    * - Quff: A Dynamically Typed Hybrid Quantum-Classical Programming Language (:cite:p:`wright2024quff`)
+    * - `Quff: A Dynamically Typed Hybrid Quantum-Classical Programming Language <https://dl.acm.org/doi/abs/10.1145/3679007.3685063>`_
       - C\. J\. Wright, M\. Luján, P\. Petoumenos et al.
       - 2024
-    * - Quantum types: going beyond qubits and quantum gates (:cite:p:`varga2024quantum`)
+    * - `Quantum types: going beyond qubits and quantum gates <https://dl.acm.org/doi/abs/10.1145/3643667.3648225?casa_token=b2839-ZSiG8AAAAA:IW2Fb22kgZlzyuvK8gFIs7ZprzZwsRZGbwWMdTbho1Keh3u2Ul39GuFgU2h9b4mXdQmaD5Cd1Dg1Fw>`_
       - T\. Varga, Y\. Aragonés-Soria, M\. Oriol
       - 2024
-    * - Towards Continuous Development for Quantum Programming in Decentralized IoT environments (:cite:p:`kourtis2024towards`)
+    * - `Towards Continuous Development for Quantum Programming in Decentralized IoT environments <https://www.sciencedirect.com/science/article/pii/S1877050924012286>`_
       - M\. Kourtis, N\. Tcholtchev, I.D\. Gheorghe-Pop et al.
       - 2024
-    * - Testing multi-subroutine quantum programs: From unit testing to integration testing (:cite:p:`long2024testing`)
+    * - `Testing multi-subroutine quantum programs: From unit testing to integration testing <https://dl.acm.org/doi/full/10.1145/3656339>`_
       - P\. Long, J\. Zhao
       - 2024
-    * - The T-Complexity Costs of Error Correction for Control Flow in Quantum Computation (:cite:p:`yuan2024the`)
+    * - `The T-Complexity Costs of Error Correction for Control Flow in Quantum Computation <https://dl.acm.org/doi/abs/10.1145/3656397>`_
       - C\. Yuan, M\. Carbin
       - 2024
-    * - Eclipse Qrisp QAOA: description and preliminary comparison with Qiskit counterparts (:cite:p:`osaba2024eclipse`)
+    * - `Eclipse Qrisp QAOA: description and preliminary comparison with Qiskit counterparts <https://arxiv.org/abs/2405.20173>`_
       - E\. Osaba, M\. Petrič, I.\ Oregi et al.
       - 2024
-    * - An Abstraction Hierarchy Toward Productive Quantum Programming (:cite:p:`matteo2024abstraction`)
+    * - `An Abstraction Hierarchy Toward Productive Quantum Programming <https://arxiv.org/abs/2405.13918>`_
       - O\. Di Matteo, S\. Núñez-Corrales, M\. Stęchły et al.
       - 2024
-    * - Quantum Software Ecosystem Design (:cite:p:`basermann2024quantum`)
+    * - `Quantum Software Ecosystem Design <https://arxiv.org/abs/2405.13244>`_
       - A\. Basermann, M\. Epping et al.
       - 2024
-    * - Hybrid Meta-Solving for Practical Quantum Computing (:cite:p:`eichhorn2024hybrid`)
+    * - `Hybrid Meta-Solving for Practical Quantum Computing <https://arxiv.org/abs/2405.09115>`_
       - D\. Eichhorn, M\. Schweikart, N\. Poser et al.
       - 2024
-    * - Quantum computing with Qiskit (:cite:p:`javadiabhari2024quantum`)
+    * - `Quantum computing with Qiskit <https://arxiv.org/abs/2405.08810>`_
       - A\. Javadi-Abhari, M\. Treinish, K\. Krsulich et al.
       - 2024
-    * - UAV Swarm Management Platform for Autonomous Area and Infrastructure Inspection (:cite:p:`batistatos2024uav`)
+    * - `UAV Swarm Management Platform for Autonomous Area and Infrastructure Inspection <https://ieeexplore.ieee.org/abstract/document/10497082>`_
       - M\. Batistatos; A\. Mazilu et al.
       - 2024
-    * - Automated Software Engineering (2024) 31:36 (:cite:p:`sarkar2024automated`)
+    * - `Automated Software Engineering (2024) 31:36 <https://link.springer.com/article/10.1007/s10515-024-00436-x>`_
       - A\. Sarkar
       - 2024
-    * - Towards Higher Abstraction Levels in Quantum Computing (:cite:p:`furntratt2024towards`)
+    * - `Towards Higher Abstraction Levels in Quantum Computing <https://link.springer.com/chapter/10.1007/978-981-97-0989-2_13>`_
       - H\. Fürntratt, P\. Schnabel et al.
       - 2024
-    * - Quantum Software Ecosystem: Stakeholders, Interactions and Challenges (:cite:p:`stirbu2024quantum`)
+    * - `Quantum Software Ecosystem: Stakeholders, Interactions and Challenges <https://www.researchgate.net/publication/378066784_Quantum_Software_Ecosystem_Stakeholders_Interactions_and_Challenges>`_
       - V\. Stirbu, T\. Mikkonen
       - 2024
-    * - High-Level Quantum Programming (:cite:p:`bichsel2023high`)
+    * - `High-Level Quantum Programming <https://www.research-collection.ethz.ch/handle/20.500.11850/634879>`_
       - B\. Bichsel
       - 2023
-    * - A Testing Pipeline for Quantum Computing Applications (:cite:p:`becker2023testing`)
+    * - `A Testing Pipeline for Quantum Computing Applications <https://publica.fraunhofer.de/entities/publication/ff4f1dc4-ab7d-41a6-8157-0b663aee83eb/details>`_
       - C\. Becker, I.D\. Gheorghe-Pop, N\. Tcholtchev
       - 2023
-
-**References**
-
-.. bibliography::
-   :filter: docname in docnames
