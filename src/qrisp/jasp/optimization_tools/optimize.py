@@ -62,42 +62,33 @@ def minimize(fun, x0, args=(), method="COBYLA", options={}):
 
         \ket{\psi_{\theta}} = \cos(\theta/2)\ket{0} + \sin(\theta/2)\ket{1}
 
-    ::
-
-        from qrisp import QuantumFloat, ry
-        from qrisp.jasp import expectation_value, minimize, jaspify
-        import jax.numpy as jnp
-
-        def state_prep(theta):
-            qv = QuantumFloat(1)
-            ry(theta[0], qv)
-            return qv
+    >>> import jax.numpy as jnp
+    >>> from qrisp import QuantumFloat, ry
+    >>> from qrisp.jasp import expectation_value, jaspify, minimize
+    >>>
+    >>> def state_prep(theta):
+    ...     qv = QuantumFloat(1)
+    ...     ry(theta[0], qv)
+    ...     return qv
 
     Next, we define the objective function calculating the expectation value from the prepared state
 
-    ::
-
-        def objective(theta, state_prep):
-            return expectation_value(state_prep, shots=100)(theta)
+    >>> def objective(theta, state_prep):
+    ...     return expectation_value(state_prep, shots=100)(theta)
 
     Finally, we use ``minimize`` to find the optimal choice of the parameter $\theta_0$
     that minimizes the objective function
 
-    ::
-
-        @jaspify(terminal_sampling=True)
-        def main():
-
-            x0 = jnp.array([1.0])
-
-            return minimize(objective, x0, args=(state_prep,))
-
-        results = main()
-        print(results.x)
-        print(results.fun)
-        # Yields e.g.
-        # [0.098]
-        # 0.0
+    >>> @jaspify(terminal_sampling=True)
+    ... def main():
+    ...     x0 = jnp.array([1.0])
+    ...     return minimize(objective, x0, args=(state_prep,))
+    >>>
+    >>> results = main()
+    >>> print(results.x, results.fun)  # doctest: +SKIP
+    [0.098] 0.0
+    >>> float(results.fun) < 0.2
+    True
 
     """
     if method == "SPSA":

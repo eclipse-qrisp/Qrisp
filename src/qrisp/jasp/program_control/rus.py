@@ -90,35 +90,29 @@ def RUS(*trial_function, **jit_kwargs):
     cancels the loop. After the repetition is canceled we are therefore
     guaranteed to have the latter state.
 
-    ::
-
-        from qrisp.jasp import RUS, make_jaspr
-        from qrisp import QuantumFloat, h, cx, measure
-
-        @RUS
-        def rus_trial_function():
-            qf = QuantumFloat(5)
-            h(qf[0])
-
-            for i in range(1, 5):
-                cx(qf[0], qf[i])
-
-            cancelation_bool = measure(qf[0])
-            return cancelation_bool, qf
-
-        def call_RUS_example():
-
-            qf = rus_trial_function()
-
-            return measure(qf)
+    >>> from qrisp import QuantumFloat, cx, h, measure
+    >>> from qrisp.jasp import RUS, make_jaspr
+    >>>
+    >>> @RUS
+    ... def rus_trial_function():
+    ...     qf = QuantumFloat(5)
+    ...     h(qf[0])
+    ...
+    ...     for i in range(1, 5):
+    ...         cx(qf[0], qf[i])
+    ...
+    ...     cancelation_bool = measure(qf[0])
+    ...     return cancelation_bool, qf
+    >>>
+    >>> def call_RUS_example():
+    ...     qf = rus_trial_function()
+    ...     return measure(qf)
 
     Create the ``jaspr`` and simulate:
 
-    ::
-
-        jaspr = make_jaspr(call_RUS_example)()
-        print(jaspr())
-        # Yields, 31 which is the decimal version of 11111
+    >>> jaspr = make_jaspr(call_RUS_example)()
+    >>> float(jaspr())
+    31.0
 
     **Static arguments**
 
@@ -144,14 +138,12 @@ def RUS(*trial_function, **jit_kwargs):
     A two qubit uniform superposition and a function that brings only the first
     qubit into superpostion.
 
-    ::
-
-        def state_prep_full(qv):
-            h(qv[0])
-            h(qv[1])
-
-        def state_prep_half(qv):
-            h(qv[0])
+    >>> def state_prep_full(qv):
+    ...     h(qv[0])
+    ...     h(qv[1])
+    >>>
+    >>> def state_prep_half(qv):
+    ...     h(qv[0])
 
     For the first one we have $c_0 = c_1 = c_2 = c_3 = \sqrt{0.25}$. The second one
     gives $c_0 = c_1 = \sqrt{0.5}$ and $c_2 = c_3 = 0$.
@@ -159,28 +151,28 @@ def RUS(*trial_function, **jit_kwargs):
     The next step is to define the unitaries $U_i$ in the form of a tuple
     of functions.
 
-    ::
-
-        from qrisp.jasp import *
-        from qrisp import *
-
-        def case_function_0(x):
-            x += 3
-
-        def case_function_1(x):
-            x += 4
-
-        def case_function_2(x):
-            x += 5
-
-        def case_function_3(x):
-            x += 6
-
-        case_functions = (case_function_0,
-                          case_function_1,
-                          case_function_2,
-                          case_function_3)
-
+    >>> import numpy as np
+    >>> from qrisp import QuantumFloat, conjugate, control, h, measure
+    >>> from qrisp.jasp import RUS, terminal_sampling
+    >>>
+    >>> def case_function_0(x):
+    ...     x += 3
+    >>>
+    >>> def case_function_1(x):
+    ...     x += 4
+    >>>
+    >>> def case_function_2(x):
+    ...     x += 5
+    >>>
+    >>> def case_function_3(x):
+    ...     x += 6
+    >>>
+    >>> case_functions = (
+    ...     case_function_0,
+    ...     case_function_1,
+    ...     case_function_2,
+    ...     case_function_3,
+    ... )
 
     These functions each represent the unitary:
 
@@ -194,63 +186,48 @@ def RUS(*trial_function, **jit_kwargs):
 
         \left( \sum_{i = 0}^N c_i U_i \right) \ket{0} = \sum_{i = 0}^N c_i \ket{i+3}
 
-
     Now we implement the LCU procedure.
 
-    ::
-
-        # Specify the corresponding arguments of the block encoding as "static",
-        # i.e. compile time constants. Argument positions are 0-indexed, so
-        # this marks "state_preparation" (position 1) and "case_functions"
-        # (position 2).
-
-        @RUS(static_argnums = [1,2])
-        def block_encoding(return_size, state_preparation, case_functions):
-
-            # This QuantumFloat will be returned
-            qf = QuantumFloat(return_size)
-
-            # Specify the QuantumVariable that indicates, which
-            # case to execute
-            n = int(np.ceil(np.log2(len(case_functions))))
-            case_indicator = QuantumFloat(n)
-
-            # Turn into a list of qubits
-            case_indicator_qubits = [case_indicator[i] for i in range(n)]
-
-            # Perform the LCU protocoll
-            with conjugate(state_preparation)(case_indicator):
-                for i in range(len(case_functions)):
-                    with control(case_indicator_qubits, ctrl_state = i):
-                        case_functions[i](qf)
-
-            # Compute the success condition
-            success_bool = (measure(case_indicator) == 0)
-
-            return success_bool, qf
+    >>> @RUS(static_argnums=[1, 2])
+    ... def block_encoding(return_size, state_preparation, case_functions):
+    ...     qf = QuantumFloat(return_size)
+    ...
+    ...     n = int(np.ceil(np.log2(len(case_functions))))
+    ...     case_indicator = QuantumFloat(n)
+    ...     case_indicator_qubits = [case_indicator[i] for i in range(n)]
+    ...
+    ...     with conjugate(state_preparation)(case_indicator):
+    ...         for i in range(len(case_functions)):
+    ...             with control(case_indicator_qubits, ctrl_state=i):
+    ...                 case_functions[i](qf)
+    ...
+    ...     success_bool = measure(case_indicator) == 0
+    ...     return success_bool, qf
 
     Finally, evaluate via the :ref:`terminal_sampling <terminal_sampling>`
     feature:
 
-    ::
-
-        @terminal_sampling
-        def main():
-            return block_encoding(4, state_prep_full, case_functions)
-
-        print(main())
-        # Yields: {3.0: 0.25, 4.0: 0.25, 5.0: 0.25, 6.0: 0.25}
+    >>> @terminal_sampling
+    ... def main():
+    ...     return block_encoding(4, state_prep_full, case_functions)
+    >>>
+    >>> res = main()
+    >>> print(res)  # doctest: +SKIP
+    {3.0: 0.25, 4.0: 0.25, 5.0: 0.25, 6.0: 0.25}
+    >>> sorted(res) == [3.0, 4.0, 5.0, 6.0] and np.allclose(list(res.values()), 0.25)
+    True
 
     Evaluate the other state preparation function
 
-    ::
-
-        @terminal_sampling
-        def main():
-            return block_encoding(4, state_prep_half, case_functions)
-
-        print(main())
-        # Yields: {3.0: 0.5, 4.0: 0.5}
+    >>> @terminal_sampling
+    ... def main():
+    ...     return block_encoding(4, state_prep_half, case_functions)
+    >>>
+    >>> res = main()
+    >>> print(res)  # doctest: +SKIP
+    {3.0: 0.5, 4.0: 0.5}
+    >>> sorted(res) == [3.0, 4.0] and np.allclose(list(res.values()), 0.5)
+    True
 
     As expected, the full state preparation function yields a state proportional
     to

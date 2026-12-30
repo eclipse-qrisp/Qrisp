@@ -1274,6 +1274,10 @@ Development
   doesn't show up in the test output
   (`PR #1119 <https://github.com/eclipse-qrisp/Qrisp/pull/1119>`_).
 
+* Extended the doctest workflow to ``qrisp.jasp``
+  and converted its docstring examples to be doctest-compatible
+  (`PR #1103 <https://github.com/eclipse-qrisp/Qrisp/pull/1103>`_).
+
 Dependency Upgrades
 -------------------
 

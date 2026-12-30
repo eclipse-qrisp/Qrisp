@@ -129,44 +129,34 @@ def parity(*measurements, expectation=0, observable=False):
 
         \ket{\text{GHZ}} = \frac{\ket{0000} + \ket{1111}}{\sqrt{2}}
 
-    ::
-
-        from qrisp import *
-
-        @jaspify
-        def main():
-
-            qv = QuantumVariable(4)
-            h(qv[0])
-            cx(qv[0], qv[1])
-            cx(qv[0], qv[2])
-            cx(qv[0], qv[3])
-
-            a, b, c, d = tuple(measure(qv[i]) for i in range(4))
-            return parity(a, b, c, d)
-
-        print(main())
-        # Yields False
+    >>> from qrisp import QuantumVariable, cx, h, measure
+    >>> from qrisp.jasp import jaspify, parity
+    >>>
+    >>> @jaspify
+    ... def main():
+    ...     qv = QuantumVariable(4)
+    ...     h(qv[0])
+    ...     cx(qv[0], qv[1])
+    ...     cx(qv[0], qv[2])
+    ...     cx(qv[0], qv[3])
+    ...     a, b, c, d = tuple(measure(qv[i]) for i in range(4))
+    ...     return parity(a, b, c, d)
+    >>>
+    >>> bool(main())
+    False
 
     Array example with element-wise parity:
 
-    ::
-
-        from qrisp import *
-        import jax.numpy as jnp
-
-        @jaspify
-        def array_parity():
-            # Create arrays of measurements
-            a = jnp.array([True, False, True])
-            b = jnp.array([True, False, True])
-
-            # Compute element-wise parity
-            result = parity(a, b)
-            return result
-
-        print(array_parity())
-        # Yields [False, False, False]
+    >>> import jax.numpy as jnp
+    >>>
+    >>> @jaspify
+    ... def array_parity():
+    ...     a = jnp.array([True, False, True])
+    ...     b = jnp.array([True, False, True])
+    ...     return parity(a, b)
+    >>>
+    >>> list(map(bool, array_parity()))
+    [False, False, False]
 
     """
     expectation = int(expectation)

@@ -83,40 +83,35 @@ def expectation_value(sampling_kernel, shots, post_processor=None):
 
         \ket{\psi_k} = \frac{1}{\sqrt{2}} \left(\ket{0}\ket{0}\ket{\text{False}} + \ket{k}\ket{k}\ket{\text{True}}\right)
 
-    ::
-
-        from qrisp import *
-        from qrisp.jasp import *
-
-
-        def sampling_kernel(k):
-            a = QuantumFloat(4)
-            b = QuantumFloat(4)
-
-            qbl = QuantumBool()
-            h(qbl)
-
-            with control(qbl[0]):
-                a[:] = k
-
-            cx(a, b)
-
-            return a, b
+    >>> import numpy as np
+    >>> from qrisp import QuantumBool, QuantumFloat, control, cx, h
+    >>> from qrisp.jasp import expectation_value, jaspify
+    >>>
+    >>> def sampling_kernel(k):
+    ...     a = QuantumFloat(4)
+    ...     b = QuantumFloat(4)
+    ...
+    ...     qbl = QuantumBool()
+    ...     h(qbl)
+    ...
+    ...     with control(qbl[0]):
+    ...         a[:] = k
+    ...
+    ...     cx(a, b)
+    ...     return a, b
 
     And compute the expectation value of the QuantumFloats
 
-    ::
-
-        @jaspify
-        def main(k):
-
-            ev_function = expectation_value(sampling_kernel, shots = 50)
-
-            return ev_function(k)
-
-        print(main(3))
-        # Yields e.g.
-        # (Array(1.44, dtype=float64), Array(1.44, dtype=float64))
+    >>> @jaspify
+    ... def main(k):
+    ...     ev_function = expectation_value(sampling_kernel, shots=50)
+    ...     return ev_function(k)
+    >>>
+    >>> ev_a, ev_b = main(3)
+    >>> print((ev_a, ev_b))  # doctest: +SKIP
+    (Array(1.44, dtype=float64), Array(1.44, dtype=float64))
+    >>> bool(np.isclose(ev_a, ev_b)) and 0.0 <= float(ev_a) <= 3.0
+    True
 
     The true value 1.5 is not reached exactly because of `shot noise <https://en.wikipedia.org/wiki/Shot_noise>`_ —
     the printed value fluctuates around 1.5 from run to run. To improve the
@@ -125,22 +120,21 @@ def expectation_value(sampling_kernel, shots, post_processor=None):
     To demonstrate the ``post_processor`` keyword we define a simple post processing
     function
 
-    ::
-
-        def post_processor(x, y):
-            return x*y
-
-        @jaspify
-        def main(k):
-
-            ev_function = expectation_value(sampling_kernel, shots = 50,
-                                             post_processor = post_processor)
-
-            return ev_function(k)
-
-        print(main(3))
-        # Yields e.g.
-        # 4.86
+    >>> def post_processor(x, y):
+    ...     return x * y
+    >>>
+    >>> @jaspify
+    ... def main(k):
+    ...     ev_function = expectation_value(
+    ...         sampling_kernel, shots=50, post_processor=post_processor
+    ...     )
+    ...     return ev_function(k)
+    >>>
+    >>> ev = main(3)
+    >>> print(ev)  # doctest: +SKIP
+    4.86
+    >>> 0.0 <= float(ev) <= 9.0
+    True
 
     This result is expected because the inputs of ``post_processor`` are
     either (0,0) or (3,3) with 50% probability, so the expectation value is

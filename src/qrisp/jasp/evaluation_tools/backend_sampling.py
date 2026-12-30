@@ -234,82 +234,82 @@ def backend_sampler(backend):
     --------
     Basic sampling through a backend:
 
-    .. code-block:: python
-
-        from qrisp import QuantumFloat, h, measure
-        from qrisp.jasp import sample, expectation_value, backend_sampler
-        from qrisp.interface import QrispSimulatorBackend
-
-        backend = QrispSimulatorBackend()
-
-        @backend_sampler(backend=backend)
-        def main(k):
-            def kernel(k):
-                qf = QuantumFloat(4)
-                h(qf[0])
-                return measure(qf)
-            return sample(kernel, shots=100)(k)
-
-        result = main(1)
-        # result is a JAX array of shape (100,) with backend results
+    >>> from qrisp import QuantumFloat, h, measure
+    >>> from qrisp.jasp import backend_sampler, expectation_value, sample
+    >>> from qrisp.interface import QrispSimulatorBackend
+    >>>
+    >>> backend = QrispSimulatorBackend()
+    >>>
+    >>> @backend_sampler(backend=backend)
+    ... def main(k):
+    ...     def kernel(k):
+    ...         qf = QuantumFloat(4)
+    ...         h(qf[0])
+    ...         return measure(qf)
+    ...     return sample(kernel, shots=100)(k)
+    >>>
+    >>> result = main(1)
+    >>> result.shape
+    (100,)
 
     Using a different backend -- any :class:`~qrisp.interface.Backend` works,
     for instance Qiskit's ``AerSimulator``:
 
-    .. code-block:: python
-
-        from qiskit_aer import AerSimulator
-        from qrisp.interface import QiskitBackend
-
-        backend = QiskitBackend(backend=AerSimulator())
-
-        @backend_sampler(backend=backend)
-        def main():
-            def kernel():
-                qv = QuantumFloat(3)
-                h(qv)
-                return measure(qv)
-            return sample(kernel, shots=200)()
-
-        result = main()
+    >>> from qiskit_aer import AerSimulator
+    >>> from qrisp.interface import QiskitBackend
+    >>>
+    >>> backend = QiskitBackend(backend=AerSimulator())
+    >>>
+    >>> @backend_sampler(backend=backend)
+    ... def main():
+    ...     def kernel():
+    ...         qv = QuantumFloat(3)
+    ...         h(qv)
+    ...         return measure(qv)
+    ...     return sample(kernel, shots=200)()
+    >>>
+    >>> result = main()
+    >>> result.shape
+    (200,)
 
     Using :func:`~qrisp.jasp.expectation_value`:
 
-    .. code-block:: python
-
-        @backend_sampler(backend=backend)
-        def main():
-            def kernel():
-                qf = QuantumFloat(4)
-                h(qf[0])
-                h(qf[1])
-                return measure(qf)
-            return expectation_value(kernel, shots=500)()
-
-        ev = main()  # scalar or vector JAX array
+    >>> @backend_sampler(backend=backend)
+    ... def main():
+    ...     def kernel():
+    ...         qf = QuantumFloat(4)
+    ...         h(qf[0])
+    ...         h(qf[1])
+    ...         return measure(qf)
+    ...     return expectation_value(kernel, shots=500)()
+    >>>
+    >>> ev = main()
+    >>> 0.5 < float(ev) < 2.5
+    True
 
     Multiple sample / expectation_value calls in the same function:
 
-    .. code-block:: python
+    >>> @backend_sampler(backend=backend)
+    ... def main():
+    ...     def kernel_a():
+    ...         qf = QuantumFloat(3)
+    ...         h(qf[0])
+    ...         return measure(qf)
+    ...
+    ...     def kernel_b():
+    ...         qf = QuantumFloat(3)
+    ...         h(qf[1])
+    ...         return measure(qf)
+    ...
+    ...     samples_a = sample(kernel_a, shots=100)()
+    ...     samples_b = sample(kernel_b, shots=50)()
+    ...     return samples_a, samples_b
+    >>>
+    >>> a, b = main()
+    >>> (a.shape, b.shape)
+    ((100,), (50,))
 
-        @backend_sampler(backend=backend)
-        def main():
-            def kernel_a():
-                qf = QuantumFloat(3)
-                h(qf[0])
-                return measure(qf)
-
-            def kernel_b():
-                qf = QuantumFloat(3)
-                h(qf[1])
-                return measure(qf)
-
-            samples_a = sample(kernel_a, shots=100)()
-            samples_b = sample(kernel_b, shots=50)()
-            return samples_a, samples_b
-
-        a, b = main()
-        # Each call is independently routed through the backend.
+    Each call is independently routed through the backend.
 
     """
     return lambda func: _make_backend_sampler_wrapper(func, backend)

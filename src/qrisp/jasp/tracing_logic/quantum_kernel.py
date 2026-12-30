@@ -77,50 +77,39 @@ def quantum_kernel(func):
     we define a state preparation procedure and call it from a kernelized
     function.
 
-    ::
-
-        from qrisp import *
-        from qrisp.jasp import *
-
-        def state_prep(k):
-            qf = QuantumFloat(5)
-            h(qf[k])
-            return qf
-
-        @quantum_kernel
-        def sampling_kernel(k):
-            # Receives a classical (!) integer k
-
-            qf = state_prep(k)
-
-            # Returns a classical integer
-            return measure(qf)
+    >>> from qrisp import QuantumFloat, h, measure
+    >>> from qrisp.jasp import jaspify, quantum_kernel
+    >>>
+    >>> def state_prep(k):
+    ...     qf = QuantumFloat(5)
+    ...     h(qf[k])
+    ...     return qf
+    >>>
+    >>> @quantum_kernel
+    ... def sampling_kernel(k):
+    ...     # Receives a classical (!) integer k
+    ...     qf = state_prep(k)
+    ...     # Returns a classical integer
+    ...     return measure(qf)
 
     We now call the kernel within a purely classical Jax script.
 
-    ::
-
-        @jaspify
-        def main(k):
-
-            shots = 100
-
-            res = 0
-            for i in range(shots):
-                res += sampling_kernel(k)
-
-            return res/shots
+    >>> @jaspify
+    ... def main(k):
+    ...     shots = 100
+    ...
+    ...     res = 0
+    ...     for i in range(shots):
+    ...         res += sampling_kernel(k)
+    ...
+    ...     return res / shots
 
     Perform some experiments:
 
-    ::
-
-        print(main(3))
-        # Yields: 3.92
-        # Expected: 2**3/2 = 4
-        print(main(4))
-        # Yields: 8.96
-        # Expected: 2**4/2 = 8
+    >>> ev3 = float(main(3))
+    >>> ev4 = float(main(4))
+    >>> 1.0 < ev3 < 7.0 and 2.0 < ev4 < 14.0
+    True
 
     """
     func = qache(

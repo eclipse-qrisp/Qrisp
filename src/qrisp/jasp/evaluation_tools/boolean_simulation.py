@@ -120,35 +120,30 @@ def boolean_simulation(
     --------
     We create a simple script that demonstrates the functionality:
 
-    ::
-
-        from qrisp import QuantumFloat, measure
-        from qrisp.jasp import boolean_simulation, jrange
-
-        @boolean_simulation
-        def main(i, j):
-
-            a = QuantumFloat(10)
-
-            b = QuantumFloat(10)
-
-            a[:] = i
-            b[:] = j
-
-            c = QuantumFloat(30)
-
-            for i in jrange(150):
-                c += a*b
-
-            return measure(c)
+    >>> from qrisp import QuantumFloat, measure
+    >>> from qrisp.jasp import boolean_simulation, jrange
+    >>>
+    >>> @boolean_simulation
+    ... def main(i, j):
+    ...     a = QuantumFloat(10)
+    ...     b = QuantumFloat(10)
+    ...     a[:] = i
+    ...     b[:] = j
+    ...
+    ...     c = QuantumFloat(30)
+    ...
+    ...     for i in jrange(150):
+    ...         c += a * b
+    ...
+    ...     return measure(c)
 
     This script evaluates the multiplication of the two inputs 150 times and adds
     them into the same QuantumFloat. The expected result is therefore ``i*j*150``.
 
-    >>> main(1,2)
-    Array(300., dtype=float64)
-    >>> main(3,4)
-    Array(1800., dtype=float64)
+    >>> float(main(1, 2))
+    300.0
+    >>> float(main(3, 4))
+    1800.0
 
     Next we demonstrate the behavior under a faulty uncomputation:
 
@@ -162,18 +157,17 @@ def boolean_simulation(
             a.delete()
             return
 
-
-    >>> main(0)
-    >>> main(1)
-    WARNING: Faulty uncomputation found during simulation.
-    >>> main(3)
-    WARNING: Faulty uncomputation found during simulation.
-    WARNING: Faulty uncomputation found during simulation.
+        main(0)
+        main(1)
+        # WARNING: Faulty uncomputation found during simulation.
+        main(3)
+        # WARNING: Faulty uncomputation found during simulation.
+        # WARNING: Faulty uncomputation found during simulation.
 
     For the first case, the deletion is valid, because ``a`` is initialized in the
-    $\\ket{0}$ state. For the second case, the first qubit is in the $\\ket{1}$
+    $\ket{0}$ state. For the second case, the first qubit is in the $\ket{1}$
     state, so the deletion is not valid. The third case has both the first and
-    the second qubit in the $\\ket{1}$ state (because 3 = ``11`` in binary) so
+    the second qubit in the $\ket{1}$ state (because 3 = ``11`` in binary) so
     there are two warnings.
 
     **Padding**
@@ -181,30 +175,25 @@ def boolean_simulation(
     We demonstrate the effects of the padding feature. For this we recreate the
     above script but with different padding selections.
 
-    ::
-
-        @boolean_simulation(bit_array_padding = 64)
-        def main(i, j):
-
-            a = QuantumFloat(10)
-
-            b = QuantumFloat(10)
-
-            a[:] = i
-            b[:] = j
-
-            c = QuantumFloat(30)
-
-            for i in jrange(150):
-                c += a*b
-
-            return measure(c)
-
-    >>> main(1,2)
-    Array(8.92323439e+08, dtype=float64)
+    >>> @boolean_simulation(bit_array_padding=64)
+    ... def main(i, j):
+    ...     a = QuantumFloat(10)
+    ...     b = QuantumFloat(10)
+    ...     a[:] = i
+    ...     b[:] = j
+    ...
+    ...     c = QuantumFloat(30)
+    ...
+    ...     for i in jrange(150):
+    ...         c += a * b
+    ...
+    ...     return measure(c)
+    >>> float(main(1, 2))
+    0.0
 
     A faulty result (instead of the expected one) because the script
-    needs more than 64 qubits.
+    needs more than 64 qubits, and each QuantumVariable is clamped to
+    ``bit_array_padding // 64 = 1`` qubit.
 
     Increasing the padding ensures that enough qubits are available at the cost
     of simulation speed.
