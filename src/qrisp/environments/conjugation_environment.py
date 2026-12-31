@@ -159,10 +159,14 @@ class ConjugationEnvironment(QuantumEnvironment):
 
     def _enter_tracing(self):
         """Trace the forward conjugator ``V`` once inside a marker environment."""
+        # Wrap V in _ConjugatorEnvironment so collect_environments isolates V as
+        # body_jaspr.eqns[0], separate from the center body U in body_jaspr.eqns[1:].
         try:
             with _ConjugatorEnvironment():
                 return self.conjugation_function(*list(self.args), **self.kwargs)
         except Exception as e:
+            # Close the outer ConjugationEnvironment already entered in __enter__
+            # so a failed conjugator call does not leave an unclosed q_env on the trace.
             QuantumEnvironment.__exit__(self, type(e), e, None)
             raise
 
@@ -222,6 +226,8 @@ class ConjugationEnvironment(QuantumEnvironment):
             conjugation_center_data = list(self.env_qs.data)
             self.env_qs.data = []
             self.perform_conjugation(conjugation_center_data)
+        # In Jasp tracing mode nothing is emitted here: V^dagger is derived
+        # structurally from V's Jaspr during jcompile instead of re-running Python.
 
         QuantumEnvironment.__exit__(self, exception_type, exception_value, traceback)
 
@@ -361,9 +367,16 @@ def conjugate(conjugation_function, allocation_management=True):
 
 
 class _ConjugatorEnvironment(QuantumEnvironment):
-    """Internal marker environment capturing the forward conjugator ``V`` during Jasp tracing."""
+    """Internal marker environment capturing the forward conjugator ``V`` during Jasp tracing.
+
+    After ``collect_environments``, this environment appears as ``body_jaspr.eqns[0]``
+    of the enclosing ``ConjugationEnvironment``. It never runs its own ``jcompile``
+    because ``ConjugationEnvironment.jcompile`` extracts ``eqn.params["jaspr"]`` directly.
+    """
 
 
+# Dummy primitive used by _bind_jaspr_pjit to record a pjit call with the right
+# input/output abstract values in O(1) time without re-tracing sub_jaspr's equations.
 _jaspr_call_stub_p = QuantumPrimitive("_jaspr_call_stub")
 _jaspr_call_stub_p.multiple_results = True
 
@@ -376,9 +389,14 @@ def _jaspr_call_stub_abstract_eval(*_, out_avals):
 def _bind_jaspr_pjit(sub_jaspr: Jaspr, operands: Sequence[Any], name: str) -> tuple[Any, ...]:
     """Emit a ``pjit`` equation calling ``sub_jaspr`` on ``operands`` without re-tracing its body."""
     if sub_jaspr.effects:
+        # Rare fallback when sub_jaspr carries JAX effects (e.g. jax.debug.print),
+        # so JAX propagates those effects onto the enclosing pjit equation.
         raw = jax.jit(sub_jaspr.eval)(*operands)
         res = raw if isinstance(raw, tuple) else (raw,)
     else:
+        # Avoid re-interpreting sub_jaspr.eqns (which would cause O(2^d) work for
+        # nested conjugations): trace a 1-equation stub with matching output avals,
+        # then point the recorded pjit equation at sub_jaspr.
         out_avals = tuple(var.aval for var in sub_jaspr.outvars)
         res = tuple(jax.jit(lambda *a: _jaspr_call_stub_p.bind(*a, out_avals=out_avals))(*operands))
     jit_eqn = get_last_equation()
@@ -398,17 +416,25 @@ def _conjugator_names(conjugation_function: Any) -> tuple[str, str]:
 
 def _compile_conjugation_jaspr(body_jaspr: Jaspr, v_name: str, v_inv_name: str) -> Jaspr:
     """Build ``V ; U ; V^dagger`` and its center-only controlled/inverted variants from ``body_jaspr``."""
+    # 1. Extract the forward conjugator V from the leading _ConjugatorEnvironment equation.
     v_env_eqn = body_jaspr.eqns[0]
     if not isinstance(v_env_eqn.primitive, _ConjugatorEnvironment):
         raise RuntimeError("Malformed ConjugationEnvironment body: missing leading conjugator equation.")
 
+    # In every Jaspr, the last invar/outvar is the threaded AbstractQuantumState;
+    # all preceding entries are classical or qubit/QubitArray SSA variables.
     outer_invars = list(body_jaspr.invars[:-1])
     outer_outvars = list(body_jaspr.outvars[:-1])
 
+    # Map V's non-state inputs to indices in outer_invars, and record any non-state
+    # values produced inside V (e.g. `with conjugate(V)(...) as val:`) in v_carry_vars.
     v_in_positions = [next(i for i, ov in enumerate(outer_invars) if ov is var) for var in v_env_eqn.invars[:-1]]
     v_carry_vars = list(v_env_eqn.outvars[:-1])
     v_jaspr = v_env_eqn.params["jaspr"].flatten_environments()
 
+    # 2. Derive V^dagger structurally from V. Drop v_carry_vars from outvars before
+    # inverting: V^dagger only uncomputes V's quantum action on QuantumState and does
+    # not re-emit `as`-bound values.
     v_for_inv = Jaspr(
         constvars=list(v_jaspr.constvars),
         invars=list(v_jaspr.invars),
@@ -421,9 +447,13 @@ def _compile_conjugation_jaspr(body_jaspr: Jaspr, v_name: str, v_inv_name: str) 
     v_inv_jaspr = v_for_inv.inverse()
     v_inv_jaspr.envs_flattened = True
 
+    # 3. Isolate the center body U (everything after _ConjugatorEnvironment) as its
+    # own standalone Jaspr so control and inversion can be applied to U alone.
     u_eqns = list(body_jaspr.eqns[1:])
     available_before_u = [*outer_invars, *v_carry_vars]
+    # Escaping outputs of the `with` block that are computed by U (rather than V).
     u_only_outvars = [var for var in outer_outvars if not any(var is vc for vc in v_carry_vars)]
+    # Subset of (outer_invars + v_carry_vars) actually read by equations in U.
     u_used_vars = VarTracker(u_eqns).find_invars()
     u_in_vars = [var for var in available_before_u if any(var is uv for uv in u_used_vars)]
     u_in_positions = [next(i for i, av in enumerate(available_before_u) if av is var) for var in u_in_vars]
@@ -437,6 +467,9 @@ def _compile_conjugation_jaspr(body_jaspr: Jaspr, v_name: str, v_inv_name: str) 
     )
     u_jaspr = u_raw_jaspr.flatten_environments()
 
+    # 4. Assemble `V ; center_jaspr ; V^dagger` into a flattened Jaspr.
+    # V and V^dagger are always bound as uncontrolled pjit calls; only center_jaspr
+    # varies across base (U), controlled (CU), inverted (U^dagger), and ctrl-inv (CU^dagger).
     def assemble(center_jaspr: Jaspr, has_ctrl: bool = False) -> Jaspr:
         ctrl_avals = (AbstractQubit(),) if has_ctrl else ()
         in_avals = (*ctrl_avals, *(var.aval for var in outer_invars), AbstractQuantumState())
@@ -448,19 +481,23 @@ def _compile_conjugation_jaspr(body_jaspr: Jaspr, v_name: str, v_inv_name: str) 
             else:
                 ctrl_args, outer_args = (), fn_args[:-1]
 
+            # Forward conjugator V (pjit call)
             v_operands = [*(outer_args[i] for i in v_in_positions), qst]
             v_outs = _bind_jaspr_pjit(v_jaspr, v_operands, v_name)
             v_carries, qst = v_outs[:-1], v_outs[-1]
 
+            # Center body (inlined so simple gates do not incur an extra pjit wrapper)
             available = (*outer_args, *v_carries)
             u_operands = [*ctrl_args, *(available[i] for i in u_in_positions), qst]
             u_raw_outs = eval_jaxpr(center_jaspr)(*u_operands)
             u_outs = u_raw_outs if isinstance(u_raw_outs, tuple) else (u_raw_outs,)
             u_results, qst = u_outs[:-1], u_outs[-1]
 
+            # Inverse conjugator V^dagger (pjit call)
             v_inv_operands = [*(outer_args[i] for i in v_in_positions), qst]
             (qst,) = _bind_jaspr_pjit(v_inv_jaspr, v_inv_operands, v_inv_name)
 
+            # Reassemble escaping non-state outputs in body_jaspr's original outvar order.
             out_map = {id(var): val for var, val in zip(v_carry_vars, v_carries)}
             out_map.update({id(var): val for var, val in zip(u_only_outvars, u_results)})
             return (*(out_map[id(var)] for var in outer_outvars), qst)
@@ -475,7 +512,19 @@ def _compile_conjugation_jaspr(body_jaspr: Jaspr, v_name: str, v_inv_name: str) 
 
 
 def _attach_conjugation_variants(res: Jaspr, u_jaspr: Jaspr, assemble) -> None:
-    """Attach center-only ``ctrl_jaspr`` and ``inv_jaspr`` variants (and deferred binding errors) to ``res``."""
+    """Attach center-only ``ctrl_jaspr`` and ``inv_jaspr`` variants (and deferred binding errors) to ``res``.
+
+    Because ``C(V^dagger U V) = V^dagger (CU) V`` and ``(V^dagger U V)^dagger = V^dagger U^dagger V``,
+    controlling or inverting a conjugation transforms only ``u_jaspr``. Pre-attaching these
+    variants (and cross-linking ``ctrl_jaspr.inv_jaspr <-> inv_jaspr.ctrl_jaspr``) avoids ever
+    controlling ``V``/``V^dagger`` or re-inverting ``V^dagger`` when ``control`` and ``invert``
+    are composed in either order.
+
+    ``VariantBindingError`` from ``@custom_control`` / ``@custom_inversion`` inside ``U`` is
+    recorded on ``_ctrl_error`` / ``_inv_error`` so it only raises if that variant is requested;
+    other exceptions (e.g. a measurement inside ``U``) simply leave the variant unset.
+    """
+    # Controlled variant: V ; ctrl(U) ; V^dagger
     try:
         u_ctrl_jaspr = control_jaspr(u_jaspr)
     except VariantBindingError as exc:
@@ -485,6 +534,7 @@ def _attach_conjugation_variants(res: Jaspr, u_jaspr: Jaspr, assemble) -> None:
     else:
         res.ctrl_jaspr = assemble(u_ctrl_jaspr, has_ctrl=True)
 
+    # Inverted variant: V ; U^dagger ; V^dagger
     try:
         u_inv_jaspr = u_jaspr.inverse()
     except VariantBindingError as exc:
@@ -498,6 +548,8 @@ def _attach_conjugation_variants(res: Jaspr, u_jaspr: Jaspr, assemble) -> None:
         inv_conj.inv_jaspr = res
         res.inv_jaspr = inv_conj
 
+        # Controlled-and-inverted variant: V ; ctrl(U^dagger) ; V^dagger,
+        # shared by both control(invert(res)) and invert(control(res)).
         try:
             u_inv_ctrl_jaspr = control_jaspr(u_inv_jaspr)
         except VariantBindingError as exc:
