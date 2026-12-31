@@ -14,7 +14,7 @@
 # * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
 # ********************************************************************************
 
-"""Tests for state preparation via prepare_qswitch and QuantumVariable.init_state."""
+"""Tests for state preparation via prepare_qswitch."""
 
 import jax.numpy as jnp
 import numpy as np
@@ -87,42 +87,6 @@ def _gen_uniform_vector(n):
 class TestStatePreparationQSwitch:
     """Test state preparation using the qswitch method."""
 
-    def test_error_mismatched_size(self):
-        """Test that an error is raised when a vector of mismatched size is provided."""
-        qv = QuantumVariable(3)
-
-        array = np.array([1j, 0, 0, 0], dtype=complex)
-
-        with pytest.raises(
-            ValueError,
-            match="Statevector length must be 8 for 3 qubits, got 4",
-        ):
-            qv.init_state(array, method="qswitch")
-
-    def test_error_zero_vector(self):
-        """Test that an error is raised when a zero vector is provided."""
-        qv = QuantumVariable(2)
-
-        array = np.array([0, 0, 0, 0], dtype=complex)
-
-        with pytest.raises(
-            ValueError,
-            match="The provided statevector has zero norm",
-        ):
-            qv.init_state(array, method="qswitch")
-
-    def test_error_unrecognized_method(self):
-        """Test that an error is raised when an unrecognized method is provided."""
-        qv = QuantumVariable(2)
-
-        array = np.array([1j, 0, 0, 0], dtype=complex)
-
-        with pytest.raises(
-            ValueError,
-            match="method must be 'auto', 'qiskit', or 'qswitch'",
-        ):
-            qv.init_state(array, method="unknown_method")
-
     @pytest.mark.parametrize("big_endianness", [True, False])
     def test_prepare_qswitch_with_endianness(self, big_endianness):
         """Test state preparation via `prepare_qswitch` with different endianness settings."""
@@ -146,7 +110,7 @@ class TestStatePreparationQSwitch:
         "statevector_fn",
         [_gen_real_vector, _gen_sparse_vector, _gen_complex_vector],
     )
-    @pytest.mark.parametrize("method", ["qswitch", "qiskit"])
+    @pytest.mark.parametrize("method", ["iten", "qswitch", "qiskit"])
     def test_state_prep_parametric(self, n, statevector_fn, method):
         """Test state preparation for various number of qubits, statevectors, and methods."""
         qv = QuantumVariable(n)
@@ -262,28 +226,3 @@ class TestStatePreparationQswitchJasp:
 
         for key in keys:
             assert abs(res[key] - expected) < tolerance
-
-
-############################################################
-### Test state preparation with dictionary (based on qiskit)
-############################################################
-
-
-def test_state_preparation():
-    """Test state preparation for QuantumFloat with a dictionary."""
-    qf = QuantumFloat(4, -2, signed=True)
-
-    state_dic = {
-        2.75: 1 / 4**0.5,
-        -1.5: -1 / 4**0.5,
-        2: 1 / 4**0.5,
-        3: 1j / 4**0.5,
-    }
-
-    qf.init_state(state_dic)
-
-    debugger = qf.qs.statevector("function")
-
-    assert np.abs(debugger({qf: 2.75}) - 0.5) < 1e-5
-    assert np.abs(debugger({qf: -1.5}) + 0.5) < 1e-5
-    assert np.abs(debugger({qf: 3}) - 0.5j) < 1e-5

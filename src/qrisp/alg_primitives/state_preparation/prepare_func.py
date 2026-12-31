@@ -14,26 +14,76 @@
 # * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
 # ********************************************************************************
 
-"""Implements prepare(), dispatching quantum state preparation to the qiskit or qswitch backend."""
+"""Implements prepare(), dispatching quantum state preparation across available backends."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+import jax.numpy as jnp
 import numpy as np
 from jax.errors import TracerArrayConversionError
 
+from qrisp.alg_primitives.state_preparation.iten_state_preparation import (
+    prepare_iten,
+)
+from qrisp.alg_primitives.state_preparation.mottonen_state_preparation import (
+    extract_uniform_phase_real,
+    prepare_mottonen,
+)
 from qrisp.alg_primitives.state_preparation.qiskit_state_preparation import (
     prepare_qiskit,
 )
 from qrisp.alg_primitives.state_preparation.qswitch_state_preparation import (
     prepare_qswitch,
 )
-from qrisp.jasp.tracing_logic import check_for_tracing_mode
+from qrisp.jasp import check_for_tracing_mode
 
 if TYPE_CHECKING:
     from qrisp.core import QuantumVariable
     from qrisp.typing import NDArrayLike
+
+
+def _check_power_of_two(length: int) -> None:
+    """Raise ``ValueError`` if ``length`` is not a positive power of two."""
+    if length == 0 or (length & (length - 1)) != 0:
+        raise ValueError(f"Statevector length must be a power of two, got {length}.")
+
+
+def _coerce_and_validate_state(
+    qv: QuantumVariable,
+    target_array: NDArrayLike,
+) -> Any:
+    """Coerce ``target_array`` to a normalized 1-D NumPy (concrete) or JAX (traced) vector."""
+    try:
+        arr = np.asarray(target_array).reshape(-1)
+    except TracerArrayConversionError:
+        arr_jax = jnp.asarray(target_array).reshape(-1)
+        _check_power_of_two(int(arr_jax.shape[0]))
+        dtype = jnp.complex128 if jnp.iscomplexobj(arr_jax) else jnp.float64
+        arr_jax = arr_jax.astype(dtype)
+        # Scale by max magnitude before taking the norm so small nonzero vectors don't underflow.
+        scale = jnp.max(jnp.abs(arr_jax))
+        scaled = arr_jax / jnp.where(scale > 0, scale, 1.0)
+        norm = jnp.linalg.norm(scaled)
+        return scaled / jnp.where(norm > 0, norm, 1.0)
+
+    length = int(arr.size)
+    if not check_for_tracing_mode():
+        expected = 1 << qv.size
+        if length != expected:
+            raise ValueError(f"Statevector length must be {expected} for {qv.size} qubits, got {length}.")
+    else:
+        _check_power_of_two(length)
+    dtype = np.complex128 if np.iscomplexobj(arr) else np.float64
+    arr = arr.astype(dtype, copy=False)
+    if not np.all(np.isfinite(arr)):
+        raise ValueError("The provided statevector contains non-finite entries.")
+    scale = float(np.max(np.abs(arr)))
+    if scale == 0.0:
+        raise ValueError("The provided statevector has zero norm.")
+    scaled = arr / scale
+    return scaled / float(np.linalg.norm(scaled))
 
 
 def prepare(
@@ -41,6 +91,7 @@ def prepare(
     target_array: NDArrayLike,
     reversed: bool = False,
     method: str = "auto",
+    threshold: float = 0.0,
 ):
     r"""Prepare a quantum state on ``qv`` from a target amplitude vector.
 
@@ -80,15 +131,40 @@ def prepare(
         If ``True``, applies a bit-reversal permutation (big-endian ordering).
         Default is ``False``.
 
-    method : {'qiskit', 'qswitch', 'auto'}, optional
+    method : {'auto', 'iten', 'mottonen', 'qiskit', 'qswitch'}, optional
         Compilation method for state preparation. Possible values are:
 
-        - ``'qiskit'``: requires concrete arrays (e.g. NumPy).
-        - ``'qswitch'``: supports traced arrays (e.g. JAX tracers in Jasp mode).
-          Note that shape validation is not performed in Jasp mode.
-        - ``'auto'``: automatically selects between the above.
+        - ``'auto'``: selects the best native backend automatically —
+          ``'mottonen'`` for real (or uniform-phase) states, traced JAX arrays,
+          and approximate synthesis (``threshold > 0``); ``'iten'`` for exact
+          concrete complex states.
+        - ``'iten'``: `Iten et al. (2016) <https://arxiv.org/abs/1501.06911>`_
+          for exact concrete statevectors (0 ancillas, at most
+          :math:`2^n - n - 1` CNOTs).
+        - ``'mottonen'``: `Möttönen et al. (2004) <https://arxiv.org/abs/quant-ph/0407010>`_
+          (0 ancillas, at most :math:`2^n - 2` CNOTs for real states and
+          :math:`2(2^n - 2)` for complex states). Supports both concrete and
+          traced arrays, as well as optional compression (``threshold > 0``).
+        - ``'qiskit'``: delegates to Qiskit's ``StatePreparation`` (requires
+          concrete arrays and Qiskit).
+        - ``'qswitch'``: supports traced arrays via ``q_switch`` in Jasp mode.
+          Note that only power-of-two length validation is performed in Jasp mode.
 
         Default is ``'auto'``.
+
+    threshold : float, optional
+        Approximation threshold for reducing gate count on concrete inputs
+        (supported for ``method="auto"`` and ``"mottonen"``). Internal
+        Walsh-Hadamard rotation angles with magnitude ``<= threshold`` are
+        omitted and adjacent CNOTs are cancelled by parity, following the
+        compression scheme of `Camps & Van Beeumen (2022)
+        <https://arxiv.org/abs/2205.00081>`_.
+
+        Most effective for smooth or localized distributions (e.g. Gaussians,
+        Lorentzians, PDE grids, smooth wavepackets), where values around
+        ``1e-3`` to ``1e-2`` typically cut CNOT counts by 3x–25x while keeping
+        state fidelity above 0.999. Has little effect on unstructured random
+        states. Default is ``0.0`` (exact synthesis).
 
     Examples
     --------
@@ -135,35 +211,54 @@ def prepare(
     :math:`\ket{1}`, :math:`\ket{2}`, and :math:`\ket{3}` are in the ratio :math:`1 : 2 : 3`,
     exactly matching the input vector :math:`b = (0,1,2,3)` up to normalization.
 
+    For smooth distributions, setting ``threshold > 0`` compresses the circuit
+    by omitting small rotation angles and cancelling redundant CNOTs:
+
+    >>> xs = np.linspace(-3.0, 3.0, 1 << 6)
+    >>> gauss = np.exp(-0.5 * xs**2)
+    >>> gauss /= np.linalg.norm(gauss)
+    >>> qf_exact = QuantumFloat(6)
+    >>> prepare(qf_exact, gauss)
+    >>> qf_approx = QuantumFloat(6)
+    >>> prepare(qf_approx, gauss, threshold=1e-2)
+    >>> qf_exact.qs.compile().count_ops()["cx"], qf_approx.qs.compile().count_ops()["cx"]
+    (62, 30)
+    >>> sv_approx = qf_approx.qs.statevector("function")
+    >>> fidelity = float(abs(sum(np.conj(gauss[i]) * sv_approx({qf_approx: i}) for i in range(1 << 6))))
+    >>> fidelity > 0.9999
+    True
+
     .. note::
 
         It is currently not possible to prepare
         a state with 64 or more qubits using the ``qswitch`` method.
 
     """
-    if method not in {"auto", "qiskit", "qswitch"}:
-        raise ValueError("method must be 'auto', 'qiskit', or 'qswitch'")
+    if method not in {"auto", "iten", "mottonen", "qiskit", "qswitch"}:
+        raise ValueError("method must be 'auto', 'iten', 'mottonen', 'qiskit', or 'qswitch'")
+    if threshold < 0.0:
+        raise ValueError("threshold must be non-negative.")
 
-    is_tracing = check_for_tracing_mode()
-
-    if not is_tracing:
-        expected = 1 << qv.size
-        if target_array.size != expected:
-            raise ValueError(f"Statevector length must be {expected} for {qv.size} qubits, got {target_array.size}.")
-        target_array = np.asarray(target_array)
-        norm = np.linalg.norm(target_array)
-        if np.isclose(norm, 0.0):
-            raise ValueError("The provided statevector has zero norm.")
-        target_array = target_array / norm
+    target_array = _coerce_and_validate_state(qv, target_array)
 
     if method == "auto":
-        try:
-            target_array = np.asarray(target_array)
-            method = "qiskit"
-        except TracerArrayConversionError:
-            method = "qswitch"
-
-    if method == "qiskit":
-        prepare_qiskit(qv, target_array, reversed)
+        use_mottonen = (
+            not isinstance(target_array, np.ndarray)
+            or threshold > 0.0
+            or extract_uniform_phase_real(target_array)[0] is not None
+        )
+        if use_mottonen:
+            prepare_mottonen(qv, target_array, reversed, threshold=threshold)
+        else:
+            prepare_iten(qv, target_array, reversed)
+    elif method == "mottonen":
+        prepare_mottonen(qv, target_array, reversed, threshold=threshold)
     else:
-        prepare_qswitch(qv, target_array, reversed)
+        if threshold > 0.0:
+            raise ValueError("threshold > 0 is only supported for method='auto' or 'mottonen'.")
+        if method == "iten":
+            prepare_iten(qv, target_array, reversed)
+        elif method == "qiskit":
+            prepare_qiskit(qv, target_array, reversed)
+        else:
+            prepare_qswitch(qv, target_array, reversed)
