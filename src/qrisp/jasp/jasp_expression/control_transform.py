@@ -225,16 +225,13 @@ def control_eqn(eqn: JaxprEqn, ctrl_qubit_var: Var) -> JaxprEqn:
 
 # LRU cache controlled by QRISP_COMPILATION_CACHE_SIZE env var
 @qrisp_lru_compilation_cache
-def control_jaspr(jaspr: Jaspr, uncontrolled_indices: tuple[int, ...] = ()) -> Jaspr:
+def control_jaspr(jaspr: Jaspr) -> Jaspr:
     """Return a Jaspr controlled on an additional leading Qubit argument.
 
     Parameters
     ----------
     jaspr : qrisp.jasp.Jaspr
         The Jaspr to control.
-    uncontrolled_indices : tuple[int, ...], optional
-        Equation indices in ``jaspr.eqns`` to leave uncontrolled (for example,
-        the boundary conjugators of a :class:`~qrisp.ConjugationEnvironment`).
 
     Returns
     -------
@@ -251,10 +248,8 @@ def control_jaspr(jaspr: Jaspr, uncontrolled_indices: tuple[int, ...] = ()) -> J
     control_var_count[0] += 1
 
     new_eqns = []
-    for i, eqn in enumerate(jaspr.eqns):
-        if i in uncontrolled_indices:
-            new_eqns.append(eqn)
-        elif eqn.primitive.name == "jasp.quantum_gate" or eqn.primitive.name in [
+    for eqn in jaspr.eqns:
+        if eqn.primitive.name == "jasp.quantum_gate" or eqn.primitive.name in [
             "jit",
             "while",
             "cond",
