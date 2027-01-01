@@ -136,6 +136,15 @@ New Features
 Improvements
 ------------
 
+- **Compositional permeability and** ``qfree`` **effect analysis and** ``@gate_wrap`` **contracts in Jasp**
+  Added :func:`~qrisp.jasp.analyze_jaspr_effects` to infer register-root
+  permeability, strict ``qfree``-ness, and output-to-root aliasing across
+  ``Jaspr`` equations, including automatic ``qfree``-conjugation permeability
+  inference across :class:`~qrisp.ConjugationEnvironment`. Propagated
+  :func:`~qrisp.gate_wrap` ``permeability`` and ``is_qfree`` contracts through
+  Jasp tracing and transformations, and annotated ``jasp_gidney_mcx`` and
+  ``jasp_fourier_adder``.
+
 - **Single-trace structural compilation for** :class:`~qrisp.ConjugationEnvironment` **in Jasp**
   In Jasp tracing mode, :func:`~qrisp.conjugate` now traces the conjugator
   function once and derives its inverse structurally via ``Jaspr.inverse()``

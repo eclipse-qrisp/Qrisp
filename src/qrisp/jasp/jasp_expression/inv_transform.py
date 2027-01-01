@@ -192,7 +192,7 @@ def invert_jaspr(jaspr: "Jaspr") -> "Jaspr":  # noqa: PLR0915
 
     from qrisp.jasp import Jaspr
 
-    res = Jaspr(processed_jaxpr)
+    res = Jaspr(processed_jaxpr).inherit_permeability(jaspr)
     res.envs_flattened = True
 
     res._ctrl_error = jaspr._ctrl_error

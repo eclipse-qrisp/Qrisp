@@ -343,4 +343,156 @@ def qache_helper(func, jax_kwargs):
         # Return the result.
         return res
 
+    # Tag qached callables so `jasp_gate_wrap` can attach permeability/isqfree
+    # directly onto the recorded pjit Jaspr instead of adding an extra wrapper.
+    return_function.qache_jax_kwargs = jax_kwargs
+
     return return_function
+
+
+def jasp_gate_wrap(function, args, kwargs, contract):
+    """Apply :func:`~qrisp.gate_wrap` ``(permeability, is_qfree, name)`` contracts during Jasp tracing.
+
+    If ``function`` already emits a ``pjit`` equation (``@qache``, ``@custom_inversion``, or
+    ``@custom_control``), attaches the specification directly onto its ``Jaspr`` (and any
+    registered ``inv_jaspr`` / ``ctrl_jaspr`` variants). Otherwise, wraps the call inside a
+    :class:`~qrisp.GateWrapEnvironment` that lowers to a ``pjit`` equation upon flattening.
+    """
+    permeability, is_qfree, name = contract
+    jax_kwargs = getattr(function, "qache_jax_kwargs", None)
+
+    if jax_kwargs is None:
+        from qrisp.environments import GateWrapEnvironment
+
+        arg_qubits, arg_permeability = [], []
+        for i, arg in enumerate(args):
+            qubits = _qubit_leaves(arg)
+            arg_qubits.extend(qubits)
+            arg_permeability.extend([_arg_permeability(permeability, i)] * len(qubits))
+        for kw_val in kwargs.values():
+            qubits = _qubit_leaves(kw_val)
+            arg_qubits.extend(qubits)
+            kw_perm = None if permeability is None else (permeability in ("args", "full"))
+            arg_permeability.extend([kw_perm] * len(qubits))
+
+        env = GateWrapEnvironment(
+            name=function.__name__ if name is None else name,
+            arg_qubits=arg_qubits,
+            arg_permeability=arg_permeability,
+            result_permeability=None if permeability is None else (permeability == "full"),
+            is_qfree=is_qfree,
+        )
+        with env:
+            return function(*args, **kwargs)
+
+    res = function(*args, **kwargs)
+
+    eqn = get_last_equation()
+    if name is not None:
+        eqn.params["name"] = name
+
+    static_argnums = jax_kwargs.get("static_argnums", ())
+    if isinstance(static_argnums, int):
+        static_argnums = (static_argnums,)
+    static_set = {i % len(args) for i in static_argnums} if args else set()
+    dynamic_pos = [i for i in range(len(args)) if i not in static_set]
+
+    static_argnames = set(jax_kwargs.get("static_argnames", ()))
+    dynamic_kw_vals = [kwargs[k] for k in sorted(kwargs) if k not in static_argnames]
+
+    _set_gate_wrap_properties(
+        eqn.params["jaxpr"],
+        dynamic_pos,
+        [args[i] for i in dynamic_pos],
+        dynamic_kw_vals,
+        (permeability, is_qfree),
+    )
+    return res
+
+
+def _set_gate_wrap_properties(jaspr, dynamic_pos, dynamic_args, dynamic_kw_vals, contract):
+    """Attach ``(permeability, is_qfree)`` onto ``jaspr`` and its registered ``inv``/``ctrl`` variants."""
+    permeability, is_qfree = contract
+    if is_qfree is not None:
+        jaspr.isqfree = is_qfree
+
+    if permeability is not None:
+        pos_leaf_counts = [len(jax.tree_util.tree_leaves(arg)) for arg in dynamic_args]
+        kw_leaf_counts = [len(jax.tree_util.tree_leaves(val)) for val in dynamic_kw_vals]
+        total_explicit_leaves = sum(pos_leaf_counts) + sum(kw_leaf_counts)
+
+        # JAX places closed-over outer tracers ahead of explicit function parameters
+        # in `jaspr.invars[:-1]`, so start at `n_closure` to align with `dynamic_args`.
+        n_closure = max(0, len(jaspr.invars) - 1 - total_explicit_leaves)
+        invar_index = n_closure
+
+        for arg_pos, n_leaves in zip(dynamic_pos, pos_leaf_counts):
+            perm_val = _arg_permeability(permeability, arg_pos)
+            for var in jaspr.invars[invar_index : invar_index + n_leaves]:
+                if _is_quantum_leaf(var):
+                    jaspr.permeability[var] = perm_val
+            invar_index += n_leaves
+
+        kw_perm_val = permeability in ("args", "full")
+        for n_leaves in kw_leaf_counts:
+            for var in jaspr.invars[invar_index : invar_index + n_leaves]:
+                if _is_quantum_leaf(var):
+                    jaspr.permeability[var] = kw_perm_val
+            invar_index += n_leaves
+
+        invar_set = set(jaspr.invars[:-1])
+        for var in jaspr.outvars[:-1]:
+            if _is_quantum_leaf(var) and var not in invar_set:
+                jaspr.permeability[var] = permeability == "full"
+
+    # Propagate onto already-registered @custom_inversion / @custom_control variants.
+    if jaspr.inv_jaspr is not None:
+        jaspr.inv_jaspr.inherit_permeability(jaspr)
+    if jaspr.ctrl_jaspr is not None:
+        jaspr.ctrl_jaspr.inherit_permeability(jaspr)
+        jaspr.ctrl_jaspr.permeability[jaspr.ctrl_jaspr.invars[0]] = True
+
+
+def _arg_permeability(permeability, arg_index: int) -> bool | None:
+    """Return the boolean permeability for positional argument ``arg_index``."""
+    if permeability is None:
+        return None
+    if isinstance(permeability, list):
+        return arg_index in permeability
+    if permeability not in ("args", "full"):
+        raise ValueError(f"Don't know permeability option {permeability}")
+    return True
+
+
+def _is_quantum_leaf(x) -> bool:
+    """Return ``True`` if ``x`` (a ``Var`` or tracer) has ``AbstractQubit`` or ``AbstractQubitArray`` aval."""
+    from qrisp.jasp.primitives import AbstractQubit, AbstractQubitArray
+
+    return isinstance(getattr(x, "aval", None), (AbstractQubit, AbstractQubitArray))
+
+
+def _qubit_leaves(arg) -> list:
+    """Extract qubit and ``QubitArray`` tracers from ``arg`` without sorting ``dict`` keys.
+
+    Standard ``jax.tree_util.tree_leaves`` sorts dictionary keys via ``<``, which on
+    ``dict[QuantumFloat, ...]`` arguments (such as ``tag_state``) would trace unwanted
+    quantum comparison circuits.
+    """
+    from qrisp.core import QuantumArray, QuantumVariable
+    from qrisp.jasp.tracing_logic import DynamicQubitArray
+
+    if isinstance(arg, QuantumVariable):
+        arg = arg.reg
+    elif isinstance(arg, QuantumArray):
+        arg = arg.qb_array
+    if isinstance(arg, DynamicQubitArray):
+        arg = arg.tracer
+
+    if _is_quantum_leaf(arg):
+        return [arg]
+    if isinstance(arg, dict):
+        items = [elem for pair in arg.items() for elem in pair]
+        return [qb for item in items for qb in _qubit_leaves(item)]
+    if isinstance(arg, (list, tuple)):
+        return [qb for item in arg for qb in _qubit_leaves(item)]
+    return []

@@ -78,7 +78,7 @@ class GidneyLogicalAND(Operation):
         return res
 
 
-from qrisp import custom_inversion
+from qrisp import custom_inversion, gate_wrap
 from qrisp.core import cx, cz, h, measure, s, t, t_dg, x
 from qrisp.environments import control
 
@@ -109,6 +109,7 @@ def gidney_mcx_inv_impl(a, b, c):
         x(c)
 
 
+@gate_wrap(permeability=[0, 1], is_qfree=True)
 @custom_inversion
 def jasp_gidney_mcx(a, b, c, inv=False):
     if not inv:

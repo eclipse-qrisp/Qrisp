@@ -16,8 +16,40 @@
 
 """Defines GateWrapEnvironment, which bundles contained operations into a single wrapped gate instruction."""
 
+from collections.abc import Sequence
+from typing import Any
+
+import jax
+from jax.extend.core import Var
+
 from qrisp.circuit import QuantumCircuit, QubitAlloc, QubitDealloc
 from qrisp.environments import QuantumEnvironment
+from qrisp.jasp.primitives import QuantumPrimitive
+
+_gate_wrap_stub_p = QuantumPrimitive("_gate_wrap_call_stub")
+_gate_wrap_stub_p.multiple_results = True
+
+
+@_gate_wrap_stub_p.def_abstract_eval
+def _gate_wrap_stub_abstract_eval(*_, out_avals):
+    return out_avals
+
+
+def _bind_gate_wrap_pjit(sub_jaspr, operands: Sequence[Any], name: str | None) -> tuple[Any, ...]:
+    """Emit a ``pjit`` equation calling ``sub_jaspr`` on ``operands`` without re-tracing its equations."""
+    from qrisp.jasp import get_last_equation
+
+    if sub_jaspr.effects:
+        raw = jax.jit(sub_jaspr.eval)(*operands)
+        res = raw if isinstance(raw, tuple) else (raw,)
+    else:
+        out_avals = tuple(var.aval for var in sub_jaspr.outvars)
+        res = tuple(jax.jit(lambda *a: _gate_wrap_stub_p.bind(*a, out_avals=out_avals))(*operands))
+    jit_eqn = get_last_equation()
+    jit_eqn.params["jaxpr"] = sub_jaspr
+    if name is not None:
+        jit_eqn.params["name"] = name
+    return res
 
 
 class GateWrapEnvironment(QuantumEnvironment):
@@ -119,11 +151,53 @@ class GateWrapEnvironment(QuantumEnvironment):
 
     """
 
-    def __init__(self, name=None):
-        super().__init__()
-        self.name = name
+    def __init__(self, name=None, arg_qubits=(), arg_permeability=(), result_permeability=None, is_qfree=None):
+        """Initialize a ``GateWrapEnvironment`` with optional Jasp permeability and ``is_qfree`` contracts."""
+        # Pass the wrapped function's quantum argument leaves as `env_args` so `jcompile`
+        # can match them by SSA `Var` identity in the collected equation without touching
+        # `QuantumPrimitive.name` ("jasp.q_env").
+        super().__init__(env_args=list(arg_qubits))
+        self.gate_name = name
 
         self.manual_allocation_management = True
+        self.arg_permeability = list(arg_permeability)
+        self.result_permeability = result_permeability
+        self.is_qfree = is_qfree
+
+    def jcompile(self, eqn, context_dic):
+        """Compile a collected ``GateWrapEnvironment`` into a ``pjit`` call carrying ``permeability``/``isqfree``."""
+        from qrisp.jasp import AbstractQubit, AbstractQubitArray, extract_invalues, insert_outvalues
+
+        num_env_args = len(self.env_args)
+        args = extract_invalues(eqn, context_dic)[num_env_args:]
+        body_jaspr = eqn.params["jaspr"].flatten_environments().copy()
+
+        # If the same register/qubit tracer appears in multiple arguments, it is only
+        # permeable when every argument slot it appears in is marked permeable.
+        qubit_permeability: dict[Var, bool] = {}
+        for var, permeable in zip(eqn.invars[:num_env_args], self.arg_permeability):
+            if isinstance(var, Var) and permeable is not None:
+                qubit_permeability[var] = qubit_permeability.get(var, True) and permeable
+
+        for outer_var, inner_var in zip(eqn.invars[num_env_args:-1], body_jaspr.invars[:-1]):
+            if isinstance(outer_var, Var) and outer_var in qubit_permeability:
+                body_jaspr.permeability[inner_var] = qubit_permeability[outer_var]
+
+        if self.result_permeability is not None:
+            invar_set = set(body_jaspr.invars[:-1])
+            for var in body_jaspr.outvars[:-1]:
+                if (
+                    isinstance(var, Var)
+                    and var not in invar_set
+                    and isinstance(getattr(var, "aval", None), (AbstractQubit, AbstractQubitArray))
+                ):
+                    body_jaspr.permeability[var] = self.result_permeability
+
+        if self.is_qfree is not None:
+            body_jaspr.isqfree = self.is_qfree
+
+        res = _bind_gate_wrap_pjit(body_jaspr, args, self.gate_name)
+        insert_outvalues(eqn, context_dic, res)
 
     def compile(self):
         temp_data_list = list(self.env_qs.data)
@@ -183,7 +257,7 @@ class GateWrapEnvironment(QuantumEnvironment):
 
         translation_dic_inv = {translation_dic[key]: key for key in translation_dic.keys()}
 
-        gate = qc.to_gate(self.name)
+        gate = qc.to_gate(self.gate_name)
 
         alloc_list = list(set(alloc_list))
         for qb in alloc_list:
