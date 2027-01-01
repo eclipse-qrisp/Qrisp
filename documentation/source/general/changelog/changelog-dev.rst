@@ -136,6 +136,15 @@ New Features
 Improvements
 ------------
 
+- **Single-trace structural compilation for** :class:`~qrisp.ConjugationEnvironment` **in Jasp**
+  In Jasp tracing mode, :func:`~qrisp.conjugate` now traces the conjugator
+  function once and derives its inverse structurally via ``Jaspr.inverse()``
+  instead of re-executing the Python function on environment exit (eliminating
+  the :math:`2^d` Python tracing overhead for nested conjugations). Controlled
+  and inverted variants (``V ; ctrl(U) ; V^dagger`` and
+  ``V ; U^dagger ; V^dagger``) are assembled directly from the separate center
+  body ``Jaspr`` rather than relying on positional equation indices.
+
 - **Fewer qubits for block-encoding arithmetic**
   Adding and multiplying multiple :class:`~qrisp.block_encodings.BlockEncoding`
   objects now requires significantly fewer ancilla qubits: instead of
