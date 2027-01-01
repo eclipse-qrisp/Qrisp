@@ -1149,6 +1149,10 @@ Development
   `PR #727 <https://github.com/eclipse-qrisp/Qrisp/pull/727>`_,
   `PR #983 <https://github.com/eclipse-qrisp/Qrisp/pull/983>`_).
 
+* CI workflows now also run for stacked pull requests that target a branch
+  other than ``main``, instead of being skipped
+  (`PR #1145 <https://github.com/eclipse-qrisp/Qrisp/pull/1145>`_).
+
 * Added pip dependency caching to the CI test workflow
   (`PR #685 <https://github.com/eclipse-qrisp/Qrisp/pull/685>`_).
 
