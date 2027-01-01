@@ -6,7 +6,7 @@ Eclipse Qrisp Community Day
 `Click here to register <https://luma.com/56k6pve5>`__ and be part of the very first Eclipse Qrisp Community Day!
 
 .. image:: /_static/EQCD_2026_banner.png
-   :alt: Eclipse Qrisp Community Day 2026 — 29 October 2026, Fraunhofer FOKUS, Berlin. Organised by Eclipse Foundation and Fraunhofer FOKUS.
+   :alt: Eclipse Qrisp Community Day 2026 — 29 October 2026, Fraunhofer FOKUS, Berlin. Organized by Eclipse Foundation and Fraunhofer FOKUS.
    :align: center
    :width: 75%
 

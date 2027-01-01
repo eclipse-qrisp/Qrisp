@@ -195,7 +195,7 @@ running the test a few more times before concluding there is a bug.
 
 .. note::
 
-    The test suite is organised by subsystem and mirrors the layout of the
+    The test suite is organized by subsystem and mirrors the layout of the
     source tree. See :ref:`WritingTests` for the full directory structure and
     guidance on adding new tests.
 
@@ -213,7 +213,7 @@ rest of this guide:
 Further reading 
 ---------------
 
-If you are completly new to open source development of scientific software, please give the resources below a read. 
+If you are completely new to open source development of scientific software, please give the resources below a read. 
 
 * `pythonpackaging.info <https://pythonpackaging.info/>`_
 
