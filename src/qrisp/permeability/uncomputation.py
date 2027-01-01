@@ -25,23 +25,28 @@ from qrisp.circuit import fast_append
 
 def auto_uncompute(*args, recompute=False):
     if args:
-        return auto_uncompute_inner(args[0])
+        return auto_uncompute_inner(args[0], recompute=recompute)
     elif recompute:
         from qrisp import gate_wrap
 
         def auto_uncompute_helper(function):
-            return gate_wrap(auto_uncompute_inner(function))
+            return gate_wrap(auto_uncompute_inner(function, recompute=True))
 
         return auto_uncompute_helper
     else:
-        return auto_uncompute_inner(args[0])
+        return auto_uncompute_inner
 
 
 # Decorator for auto uncomputed function
-def auto_uncompute_inner(function):
+def auto_uncompute_inner(function, recompute=False):
     # Create auto uncomputed function
     @functools.wraps(function)
     def auto_uncomputed_function(*args, **kwargs):
+        from qrisp.jasp import check_for_tracing_mode, jasp_auto_uncompute
+
+        if check_for_tracing_mode():
+            return jasp_auto_uncompute(function, args, kwargs, recompute=recompute)
+
         from qrisp.core import (
             QuantumVariable,
             multi_session_merge,

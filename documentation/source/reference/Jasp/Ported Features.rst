@@ -44,8 +44,8 @@ Since Jasp is a fundamentally different compilation architecture, not all Qrisp 
      -    ✅
    * - :ref:`ConjugationEnvironment`
      -    ✅ 
-   * - :ref:`Automatic Uncomputation <uncomputation>`
-     -   	❌ 
+   * - :ref:`Automatic Uncomputation <jasp_uncomputation>`
+     -   	✅ 
    * - :ref:`QuantumArrays <QuantumArray>`
      -   	✅ 
    * - :ref:`QAOA <QAOA>`

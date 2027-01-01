@@ -17,6 +17,28 @@ changelog enforcement.
 New Features
 ------------
 
+- **Automatic uncomputation via** ``@auto_uncompute`` **in Jasp**
+  :func:`~qrisp.auto_uncompute` now works in Jasp tracing mode via symbolic
+  register-level Permeability-DAG uncomputation (:func:`~qrisp.jasp.jaspr_unqomp`):
+
+  * Automatically uncomputes and deletes local temporary
+    :class:`~qrisp.QuantumVariable`\ s (including intermediate comparisons,
+    boolean expressions, out-of-place arithmetic, and :func:`~qrisp.jasp.jrange`
+    accumulators) after their last use while preserving returned quantum values
+    and in-place updates on input registers.
+  * Supports dynamic register sizes (``QuantumFloat(n)``), iteration- and
+    branch-local temporaries inside :func:`~qrisp.jasp.jrange` loops and
+    :func:`~qrisp.jasp.q_cond` conditionals, and composition with
+    :func:`~qrisp.jasp.qache`, :func:`~qrisp.invert`, and
+    :func:`~qrisp.conjugate`.
+  * Generates control-skipping ``ctrl_jaspr`` variants under
+    :func:`~qrisp.control` that control only computational effects while
+    leaving temporary computations and measurement-based uncomputations (such
+    as Gidney's logical AND) uncontrolled.
+  * Raises :class:`~qrisp.UncomputationError` at compile time when an
+    unreturned temporary undergoes non-``qfree`` operations or participates in
+    a cyclic dependency. See :ref:`Automatic Uncomputation in Jasp <jasp_uncomputation>`.
+
 - **Fixed-point amplitude amplification**
   Added :func:`~qrisp.fixed_point_amplitude_amplification` implementing the
   Yoder–Low–Chuang fixed-point amplitude amplification algorithm.

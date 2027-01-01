@@ -343,9 +343,10 @@ def qache_helper(func, jax_kwargs):
         # Return the result.
         return res
 
-    # Tag qached callables so `jasp_gate_wrap` can attach permeability/isqfree
-    # directly onto the recorded pjit Jaspr instead of adding an extra wrapper.
+    # Tag qached callables so `jasp_gate_wrap` and `jasp_auto_uncompute` can attach
+    # permeability/isqfree or run `jaspr_unqomp` directly on the recorded pjit Jaspr.
     return_function.qache_jax_kwargs = jax_kwargs
+    return_function._is_qached = True
 
     return return_function
 

@@ -133,6 +133,7 @@ If you are interested in how the QIR representation looks like, try calling
    Jaspr
    Quantum Kernel
    qache
+   Uncomputation
    Control Flow/index
    Sampling
    Expectation Value
