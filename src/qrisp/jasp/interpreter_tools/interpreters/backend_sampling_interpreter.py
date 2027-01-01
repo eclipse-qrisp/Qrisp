@@ -217,7 +217,7 @@ def _extract_to_qc_args(inner_jaxpr, body_jaspr, *invals):
     them minus the trailing QuantumState.
 
     This lets JAX's own evaluator handle all captured closure
-    variables, accumulator initialisation, and loop-index setup —
+    variables, accumulator initialization, and loop-index setup —
     no manual position reconstruction needed.
     """
     captured_invalues = []
@@ -393,7 +393,7 @@ def _make_backend_sampling_fn(inner_jaxpr, eval_name, backend):
         # Extract to_qc_args by running inner_jaxpr until the first
         # sampling_body_func call.  This lets JAX's own evaluator
         # handle all captured closure variables, accumulator
-        # initialisation, and loop-index setup — no manual position
+        # initialization, and loop-index setup — no manual position
         # reconstruction needed.  Only pass the actual function args
         # (the last n_expected invals); outer captured vars are
         # consumed by the outer pjit, not by inner_jaxpr.

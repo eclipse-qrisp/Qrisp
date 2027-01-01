@@ -44,7 +44,7 @@ def custom_control(*func, **cusc_kwargs):
 
     Specific controlled versions of quantum functions are very common in many
     scientific publications. This is because the general control procedure can
-    signifcantly increase resource demands.
+    significantly increase resource demands.
 
     In order to use the ``custom_control`` decorator, you need to add the ``ctrl``
     keyword to your function signature. If called within a controlled context,
@@ -220,7 +220,7 @@ def custom_control(*func, **cusc_kwargs):
             if "ctrl_method" in list(inspect.getfullargspec(func))[0] and isinstance(env, ControlEnvironment):
                 kwargs.update({"ctrl_method": env.ctrl_method})
 
-            # In the case that a qubit was found, we use the CustomControlEnvironent (definded below)
+            # In the case that a qubit was found, we use the CustomControlEnvironent (defined below)
             # This environments gatewraps the function and compiles it to a specific Operation subtype
             # called CustomControlledOperation.
             # The Condition/Control Environment compiler recognizes this Operation type

@@ -38,7 +38,7 @@ def _map_aqt_status(aqt_job) -> JobStatus:
     """Translate an AQT (Qiskit-compatible) job's status to :class:`~qrisp.interface.JobStatus`.
 
     ``VALIDATING`` has no direct Qrisp equivalent and is mapped to ``QUEUED``.
-    Any unrecognised status string falls back to ``RUNNING``.
+    Any unrecognized status string falls back to ``RUNNING``.
     """
     try:
         raw = aqt_job.status()
@@ -76,7 +76,7 @@ class AQTJob(Job):
     """
 
     def __init__(self, backend: "AQTBackend", aqt_job, cl_bits_per_circuit: list[int]):
-        """Initialise the wrapper with the Qrisp backend, the AQT job, and the
+        """Initialize the wrapper with the Qrisp backend, the AQT job, and the
         per-circuit classical-bit counts needed to format result bitstrings.
         """
         super().__init__(backend=backend)
@@ -180,7 +180,7 @@ class AQTBackend(Backend):
         ``AQTSampler`` returns quasi-probability distributions
         (float values that sum to 1.0) rather than integer counts.
         These are returned as-is and are handled by Qrisp's measurement
-        normalisation logic.
+        normalization logic.
 
     Parameters
     ----------

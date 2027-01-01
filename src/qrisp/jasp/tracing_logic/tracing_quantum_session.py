@@ -83,7 +83,7 @@ class TracingQuantumSession:
     """
 
     def __init__(self) -> None:
-        """Initialise the session state.
+        """Initialize the session state.
 
         The session starts with no active circuit.
         Use :meth:`start_tracing` to begin recording into a provided abstract

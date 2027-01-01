@@ -119,7 +119,7 @@ class QiskitJob(Job):
         qiskit_job,
         num_circuits: int,
     ):
-        """Initialise the wrapper with the Qrisp backend, the Qiskit job, and the circuit count."""
+        """Initialize the wrapper with the Qrisp backend, the Qiskit job, and the circuit count."""
         try:
             job_id = qiskit_job.job_id()
         except Exception:
@@ -253,7 +253,7 @@ class QiskitBackend(Backend):
         Submission deliberately goes through ``Backend.run()`` rather than
         Qiskit's ``BackendSamplerV2`` primitive. ``BackendSamplerV2``
         reconstructs its output from the ``memory`` field of the result and
-        parses each entry as a hexadecimal string. Not every provider honours
+        parses each entry as a hexadecimal string. Not every provider honors
         that convention (``qiskit-iqm``, for instance, writes plain binary
         bitstrings), which yields either an ``OverflowError`` or, worse,
         silently wrong counts. Reading counts directly via
@@ -340,7 +340,7 @@ class QiskitBackend(Backend):
 
     The result is no longer a sharp peak at ``{4: 1.0}`` because the noise
     model introduces gate errors and readout errors, spreading probability
-    mass across neighbouring bitstrings.
+    mass across neighboring bitstrings.
 
     """
 
@@ -358,7 +358,7 @@ class QiskitBackend(Backend):
         name: str | None = None,
         options: Mapping | None = None,
     ):
-        """Initialise the QiskitBackend, defaulting to AerSimulator if no backend is provided."""
+        """Initialize the QiskitBackend, defaulting to AerSimulator if no backend is provided."""
         if not self._supports_ibm_runtime and _is_ibm_runtime_backend(backend):
             raise TypeError(
                 "QiskitBackend cannot execute IBM Quantum backends, because IBM removed "

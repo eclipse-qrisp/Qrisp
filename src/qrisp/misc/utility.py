@@ -129,7 +129,7 @@ def is_inv(x, bit):
     # return (math.gcd(int(np.round(x, 3)),2**bit) == 1)
 
     # The only divisors 2**bit has is powers of 2
-    # ie. if tha factorization of x doesn't contain any powers of 2 it is invertible
+    # ie. if the factorization of x doesn't contain any powers of 2 it is invertible
     # in other words: x is invertible if it is uneven
     return bool(int(x) % 2)
 
@@ -194,7 +194,7 @@ def get_depth_dic(qc, transpile_qc=True, depth_indicator=lambda x: 1) -> dict:
 def gate_wrap(*args, permeability=None, is_qfree=None, name=None, verify=False):
     """Decorator to bundle up the quantum instructions of a function into a single gate
     object. Bundled gate objects can help debugging as it allows for a more clear
-    QuantumCircuit visualisation.
+    QuantumCircuit visualization.
 
     Furthermore, bundling up functions is relevant for Qrisps uncomputation algorithm.
     When bundling up for uncomputation, this decorator provides the means to annotate
@@ -570,7 +570,7 @@ def gate_wrap_inner(function, permeability=None, is_qfree=None, name=None, verif
                     # the uncomputed gate in alloc/dealloc gates but instead wrap both
                     # the computation gate and the recomputation in alloc/dealloc gates
 
-                    # To undestand this behavior better consider the following example
+                    # To understand this behavior better consider the following example
 
                     # from qrisp import QuantumFloat
                     # a = QuantumFloat(2)
@@ -839,7 +839,7 @@ def app_phase_function(qv_list, phase_function, t=1, **kwargs):
 
 
 def as_hamiltonian(hamiltonian):
-    r"""Decorator that recieves a regular Python function (returning a float) and returns a
+    r"""Decorator that receives a regular Python function (returning a float) and returns a
     function of QuantumVariables, applying phases based on the function's output.
 
     Parameters
@@ -962,8 +962,8 @@ def perm_lock(qubits):
     Z-operator of this qubit. For more information, what a permeable gate is, check the
     :ref:`uncomputation documentation <uncomputation>`.
 
-    This can be helpfull as it forbids all operations that change that computational
-    basis state of this qubit but still allow controling on this qubit or applying
+    This can be helpful as it forbids all operations that change that computational
+    basis state of this qubit but still allow controlling on this qubit or applying
     phase gates.
 
 
@@ -1304,7 +1304,7 @@ def get_measurement_from_qc(qc, qubits, backend: "BackendLike", shots=None) -> "
     Appends measurement gates for each qubit in *qubits*, submits the circuit
     to *backend*, and wraps the raw result in an
     :class:`~qrisp.interface.measurement_result._IntKeyedResult` that converts
-    bitstrings to integers and normalises shot counts to probabilities on first
+    bitstrings to integers and normalizes shot counts to probabilities on first
     access.
 
     Parameters
@@ -1323,7 +1323,7 @@ def get_measurement_from_qc(qc, qubits, backend: "BackendLike", shots=None) -> "
     Returns
     -------
     _IntKeyedResult
-        Lazy mapping from integer bitstring indices to normalised probabilities.
+        Lazy mapping from integer bitstring indices to normalized probabilities.
         Population is deferred until the first access.
 
     """
@@ -1446,7 +1446,7 @@ def redirect_qfunction(function_to_redirect):
 
     Examples
     --------
-    We create a function that determins the AND value of its inputs and redirect it
+    We create a function that determines the AND value of its inputs and redirect it
     onto another QuantumBool. ::
 
         from qrisp import QuantumBool, mcx, redirect_qfunction
@@ -2169,7 +2169,7 @@ def inpl_adder_test(inpl_adder):
                     )
                 else:
                     assert c == b, (
-                        f"Controlled quantum-quantum addition behaviour was incorrect; an operation was performed without the control qubit in |1> state.Faulty input sizes: {i},{j}"
+                        f"Controlled quantum-quantum addition behavior was incorrect; an operation was performed without the control qubit in |1> state.Faulty input sizes: {i},{j}"
                     )
 
         if i < 6:
@@ -2201,7 +2201,7 @@ def inpl_adder_test(inpl_adder):
                         )
                     else:
                         assert b == a, (
-                            f"Controlled classical-quantum addition behaviour was incorrect; an operation was performed without the control qubit in |1> state. Faulty input sizes: {i}"
+                            f"Controlled classical-quantum addition behavior was incorrect; an operation was performed without the control qubit in |1> state. Faulty input sizes: {i}"
                         )
 
 

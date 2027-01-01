@@ -96,7 +96,7 @@ Representation
 
 The graph is held as a CSR adjacency structure rather than as a graph object:
 two arrays ``indptr`` and ``indices``, where the successors of node ``i`` are
-``indices[indptr[i]:indptr[i + 1]]``. Neighbour lookup is then a slice of a
+``indices[indptr[i]:indptr[i + 1]]``. Neighbor lookup is then a slice of a
 contiguous array, which lets the topological sort, the descendant counting and
 the traversal itself all run as Numba-jitted loops over plain integer arrays.
 
@@ -324,7 +324,7 @@ def _descendant_counts_parallel(  # noqa: PLR0913, PLR0917
 
     The walks are independent, so each thread strides through its own share of the node
     list with private ``mark`` and ``stack`` buffers and writes only its own entries of
-    ``counts``. Nothing is shared, so no synchronisation is needed.
+    ``counts``. Nothing is shared, so no synchronization is needed.
 
     ``n_threads`` is a parameter rather than a ``get_num_threads()`` call inside the
     body on purpose: that call is a ctypes entry point into the threading layer, which
@@ -338,7 +338,7 @@ def _descendant_counts_parallel(  # noqa: PLR0913, PLR0917
     for thread in prange(n_threads):
         # Per-thread scratch: 2 * n int64 each, so the memory cost of going parallel
         # scales with the thread count. Keeping them private is what removes the need
-        # for any synchronisation -- the stamping trick from the serial kernel would
+        # for any synchronization -- the stamping trick from the serial kernel would
         # otherwise be a data race.
         mark = np.zeros(n, dtype=np.int64)
         stack = np.empty(n, dtype=np.int64)
@@ -431,7 +431,7 @@ def _traverse(
             continue
 
         # The loop index doubles as the stamp: it is unique per iteration, and it is
-        # never zero, which is the "never marked" value mark was initialised to. Skipped
+        # never zero, which is the "never marked" value mark was initialized to. Skipped
         # iterations simply leave unused stamps behind.
         stamp = i + 1
         mark[start] = stamp
