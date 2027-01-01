@@ -16,11 +16,14 @@
 
 """Tests for the QuantumVariable class in qrisp.core.quantum_variable."""
 
+import warnings
+
 import pytest
 
 from qrisp import QuantumSession, QuantumVariable, h, x
 from qrisp.jasp import jaspify
 from qrisp.jasp.tracing_logic.tracing_quantum_session import TracingModeError
+from qrisp.misc.exceptions import QrispDeprecationWarning
 
 
 def _dealloc_count(qv: QuantumVariable) -> int:
@@ -283,3 +286,36 @@ class TestSetItemEncoding:
         qv = QuantumVariable(2)
         with pytest.raises(Exception, match="Value None not supported by encoder"):
             qv[:] = None
+
+
+class TestInPlaceRegChange:
+    """``append``, ``insert`` and ``pop`` on a static ``.reg`` are deprecated; slicing and ``+`` are not."""
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            lambda reg: reg.append(reg[0]),
+            lambda reg: reg.insert(0, reg[-1]),
+            lambda reg: reg.pop(0),
+        ],
+    )
+    def test_in_place_change_warns(self, change):
+        qv = QuantumVariable(3)
+        with pytest.warns(QrispDeprecationWarning, match="slicing and/or \\+"):
+            change(qv.reg)
+
+    def test_slicing_and_add_do_not_warn(self):
+        qv = QuantumVariable(3)
+        qubits = list(qv.reg)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", QrispDeprecationWarning)
+            qv.reg = qv.reg[1:] + qv.reg[:1]
+            qv.extend(2)
+            qv.reduce(qv[3:])
+        assert list(qv.reg) == qubits[1:] + qubits[:1]
+
+    def test_reassigned_reg_still_warns(self):
+        qv = QuantumVariable(3)
+        qv.reg = qv.reg[1:]
+        with pytest.warns(QrispDeprecationWarning):
+            qv.reg.pop(0)

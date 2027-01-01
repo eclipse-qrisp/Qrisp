@@ -48,10 +48,14 @@ def QREDC(t, N, m):
 
     cx(t[0], t.sign())
 
-    sgn = t.reg.pop(-1)
+    # Transfer the sign (the last qubit of t) to u. We use the size instead
+    # of -1, because dynamic registers don't support negative indices.
+    n = t.size
+    sgn = t.reg[n - 1]
+    t.reg = t.reg[: n - 1]
     t.signed = False
 
-    u.reg.insert(len(u), sgn)
+    u.reg = u.reg + [sgn]
 
     t.m = t.m - m
 
@@ -170,7 +174,10 @@ def montgomery_mod_mul(a, b, output_qg=None):
         merge(output_qg.qs, a.qs)
         output_qg.extend(m, 0)
         output_qg.add_sign()
-        output_qg.reg.insert(0, output_qg.reg.pop(-1))
+        # Move the sign qubit from the end to the front. We use the size instead
+        # of -1, because dynamic registers don't support negative indices.
+        reg, n = output_qg.reg, output_qg.size
+        output_qg.reg = reg[n - 1 :] + reg[: n - 1]
 
         QFT(output_qg, exec_swap=False)
 
@@ -250,7 +257,9 @@ def qft_semi_cl_inpl_mult(a, X, ctrl=None, treat_invalid=False):
 
 
 def transfer_lsb(from_qv, to_qv):
-    lsb = from_qv.reg.pop(0)
+    # Move the least significant qubit of from_qv to the end of to_qv
+    lsb = from_qv.reg[0]
+    from_qv.reg = from_qv.reg[1:]
     from_qv.exponent += 1
 
-    to_qv.reg.insert(len(to_qv), lsb)
+    to_qv.reg = to_qv.reg + [lsb]
