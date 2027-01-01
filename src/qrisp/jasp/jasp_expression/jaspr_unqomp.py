@@ -48,7 +48,45 @@ class UncomputationError(Exception):
 
 @dataclass
 class _BlockScopeAnalysis:
-    """Per-equation root, allocation, deletion, and strict-qfree data for a flattened Jaspr block."""
+    """Register-root aliasing, allocation, deletion, and effect summary for one flattened Jaspr block.
+
+    Because Jasp register sizes (``QuantumFloat(n)``) and qubit indices (``qv[i]``) are symbolic
+    runtime tracers rather than concrete static wires, two indexed qubits ``qv[i]`` and ``qv[j]``
+    on the same register may alias at runtime. Dependency tracking is therefore **register-grained**:
+    every slice, fused array, or extracted qubit is resolved back to its underlying allocated or
+    input register ("root ``Var``") before building the Permeability DAG.
+
+    Attributes
+    ----------
+    roots_map : dict[jax.extend.core.Var, frozenset[jax.extend.core.Var]]
+        Maps every quantum SSA ``Var`` in the block—inputs, fresh allocations, and derived views
+        from ``jasp.get_qubit`` (``qv[i]``), ``jasp.slice`` (``qv[:k]``), or ``jasp.fuse``
+        (``a + b``)—to the ``frozenset`` of root register ``Var``s it may alias. An input or
+        fresh allocation maps to ``frozenset({r})``; a fused view ``a + b`` maps to
+        ``frozenset({a, b})``.
+    alloc_origin : dict[jax.extend.core.Var, int]
+        Maps each freshly allocated ``QubitArray`` root ``Var`` created in this block (via
+        ``jasp.create_qubits`` or an allocating ``jit`` / ``cond`` equation) to the index ``idx``
+        in ``eqns`` of the equation that allocated it. Input ``invars`` are excluded.
+    deleted : set[jax.extend.core.Var]
+        Root register ``Var``s already explicitly deallocated inside this block via
+        ``jasp.delete_qubits`` (e.g. manual ``qv.delete()``), which must not be uncomputed or
+        deleted a second time.
+    eqn_effects : dict[int, dict[jax.extend.core.Var, str]]
+        For each stateful quantum equation index ``idx``, maps each touched **root register**
+        ``Var`` (resolved through ``roots_map``, so acting on ``qv[i]`` records an effect on
+        root ``qv``) to ``"Z"`` (read-only / Z-permeable), ``"TARGET"`` (reversible basis/unitary
+        modification), or ``"OPAQUE"`` (measurement, reset, deletion, or unknown primitive).
+    eqn_strict_qfree : dict[int, bool]
+        For each stateful quantum equation index ``idx``, ``True`` iff the equation is strictly
+        ``qfree`` (``is_qfree and not has_diagonal_phase``) and therefore safe to invert when
+        uncomputing a temporary register.
+    temporaries : list[jax.extend.core.Var]
+        Ordered list of local temporary root register ``Var``s to uncompute and delete in this
+        scope: every root in ``alloc_origin`` that is neither already in ``deleted`` nor
+        aliased by any block output in ``outvars``.
+
+    """
 
     roots_map: dict[Var, frozenset]
     alloc_origin: dict[Var, int]
@@ -326,13 +364,42 @@ def _build_scheduled_pdag(
     scope: _BlockScopeAnalysis,
     temp_set: set[Var],
 ) -> tuple[nx.DiGraph, dict, dict]:
-    """Construct the forward Permeability DAG and schedule all temporary uncomputation nodes."""
+    """Construct the forward Permeability DAG and schedule all temporary uncomputation nodes.
+
+    **Register-grained dependency model:** Unlike static-mode Unqomp—which tracks individual
+    concrete ``Qubit`` wires on an unrolled ``QuantumCircuit`` (where ``qv[0]`` and ``qv[1]``
+    are distinct wires)—Jasp tracks dependencies **per root QuantumVariable register**
+    (``QubitArray`` / input ``Qubit`` ``Var``). Because Jasp register sizes (``QuantumFloat(n)``)
+    and indices (``qv[i]``) are symbolic runtime tracers, ``qv[0]`` and ``qv[i]`` cannot in
+    general be proven disjoint at compile time and therefore resolve to the same root register
+    ``r`` in ``scope.eqn_effects``.
+
+    Rather than chaining every operation on a root register ``r`` sequentially, the Permeability
+    DAG groups consecutive ``"Z"``-permeable uses of ``r`` (such as controls, comparisons, and
+    phase tags) into a parallel fan-out ("``Z``-streak") rooted at the most recent operation that
+    modified ``r``'s computational-basis value. Commuting readers can therefore be reordered
+    freely so temporaries are uncomputed as early as possible (even ahead of independent updates
+    on disjoint registers).
+    """
     pdag = nx.DiGraph()
+    # Register-grained cursor tracking (keyed by root register `Var` `r`, NOT by individual
+    # dynamically indexed `jasp.get_qubit` tracers):
+    # - `recent_node[r]`: anchor node that produced register `r`'s current basis value (always
+    #   an `"init"`, `"term"`, or `"TARGET"` quantum node; never a `"Z"` reader).
+    # - `streak_type[r]`: `"TARGET"` if no `"Z"` reader has touched register `r` since
+    #   `recent_node[r]`, or `"Z"` while one or more commuting `"Z"` readers fan out from it.
     recent_node: dict[Var, object] = {}
     streak_type: dict[Var, str] = {}
+    # Tie-breaking priority for `lexicographical_topological_sort`. Strided by 10 so synthetic
+    # `"term"` join nodes can be placed at `dest_order - 1`, keeping original program order
+    # whenever the DAG leaves two commuting nodes incomparable.
     node_order: dict[object, int] = {}
+    # Concrete `JaxprEqn`(s) emitted for each node; `"init"` and `"term"` sentinels have none.
     node_eqns: dict[object, list[JaxprEqn]] = {}
 
+    # Seed each quantum input parameter with a virtual `"init"` anchor so multiple initial
+    # `"Z"` reads on an untouched input (e.g. `f1 = qf < 3` and `f2 = qf == 7`) fan out in
+    # parallel from `("init", qf)` instead of forming a false serial dependency.
     for invar in invars:
         if is_quantum_var(invar):
             init_id = ("init", invar)
@@ -344,6 +411,7 @@ def _build_scheduled_pdag(
     q_indices = [idx for idx, eqn in enumerate(eqns) if has_quantum_state(eqn)]
     term_counter = [0]
 
+    # Phase 1: Add forward quantum nodes and register-level permeability edges.
     for idx in q_indices:
         eqn = eqns[idx]
         nid = ("q", idx)
@@ -351,26 +419,40 @@ def _build_scheduled_pdag(
         node_order[nid] = idx * _NODE_ORDER_STRIDE
         node_eqns[nid] = [eqn]
 
+        # Freshly allocated QubitArrays begin their lifetime at their allocating equation.
         alloc_here = [r for r, o_idx in scope.alloc_origin.items() if o_idx == idx]
         for r in alloc_here:
             recent_node[r] = nid
             streak_type[r] = "TARGET"
 
+        # `scope.eqn_effects[idx]` is projected onto root registers `r`: both statically
+        # (`qv[0]`, `qv[1]`) and dynamically (`qv[i]`) indexed accesses report against root `qv`.
         for r, kind in scope.eqn_effects[idx].items():
             if r in alloc_here:
                 continue
             etype = "Z" if kind == "Z" else "TARGET"
             if streak_type[r] == "Z" and etype == "Z":
+                # `r` is already in a Z-streak and `nid` is also Z-permeable on `r`:
+                # attach `nid` in parallel to the same anchor `recent_node[r]`.
                 _add_pdag_edge(pdag, recent_node[r], nid, "Z", (r,))
             else:
+                # Either starting a new Z-streak from a TARGET anchor (keep `recent_node[r]`
+                # at that anchor so later Z-reads can join it), or applying a non-permeable
+                # TARGET/OPAQUE update (close any open Z-streak and advance `recent_node[r]`).
                 _append_target_after_streak(pdag, node_order, recent_node, term_counter, (r, nid, etype))
                 if etype != "Z":
                     recent_node[r] = nid
                 streak_type[r] = etype
 
+    # Phase 2: Add SSA dataflow edges across intermediate classical/view equations
+    # (e.g. `jasp.get_qubit`, `jasp.slice`, `QuantumFloat.exponent`) so topological
+    # sorting never schedules a quantum consumer ahead of its SSA value producers.
     _add_ssa_dataflow_edges(pdag, eqns, q_indices)
 
-    # Walk forward nodes in reverse topological order and append inverse uncomputation nodes.
+    # Phase 3: Walk forward nodes in reverse topological order to insert uncomputation nodes.
+    # Reverse topological order is essential for chained temporaries (e.g. `t1 = qf + 1;
+    # t2 = t1 < 5`): uncomputing `t2` first adds a new `"Z"` edge onto `t1`'s producer streak,
+    # so when `t1` is visited next, `uncompute(t1)` automatically waits for `uncompute(t2)`.
     reverse_topo = list(nx.lexicographical_topological_sort(pdag, key=lambda n: node_order.get(n, 0)))[::-1]
     uncomp_counter = [0]
 
