@@ -348,6 +348,15 @@ Other New Features
 Bug Fixes
 ---------
 
+* Fixed an SSA-dominance ``KeyError`` in :func:`~qrisp.jasp.invert_jaspr` when
+  inverting a :class:`~qrisp.jasp.Jaspr` that allocates a ``QubitArray`` inside
+  a ``@qache`` (``jit``) or ``cond`` sub-expression (such as ``flag = qf < 3``
+  or ``c = a + b``) and subsequently operates on or deletes it. Hardened
+  :func:`~qrisp.jasp.injection_transform` and :meth:`~qrisp.jasp.Jaspr.copy` to
+  support ``cond`` branches, keep ``pjit`` sharding/layout metadata aligned,
+  preserve ``ctrl_jaspr`` and ``inv_jaspr`` variants across injection and
+  copying, and reject non-injectable allocation origins explicitly.
+
 * Fixed :meth:`QubitOperator.expectation_value <qrisp.operators.qubit.QubitOperator.expectation_value>`
   in Jasp mode for quantum types whose decoder does not return the measured
   integer, such as a :ref:`QuantumFloat` with a non-zero exponent or a signed

@@ -221,17 +221,16 @@ class Jaspr(ClosedJaxpr):
             return False
         return id(self) == id(other)
 
-    def copy(self) -> "Jaspr":
-        """Return a shallow copy of this Jaspr with copied list attributes."""
-        if self.ctrl_jaspr is None:
-            ctrl_jaspr = None
-        else:
-            ctrl_jaspr = self.ctrl_jaspr.copy()
+    def copy(self, _memo: dict[int, "Jaspr"] | None = None) -> "Jaspr":
+        """Return a shallow copy of this Jaspr with copied list and variant attributes."""
+        if _memo is None:
+            _memo = {}
+        if id(self) in _memo:
+            return _memo[id(self)]
 
         kwargs = {
-            "permeability": self.permeability,
+            "permeability": dict(self.permeability),
             "isqfree": self.isqfree,
-            "ctrl_jaspr": ctrl_jaspr,
             "_ctrl_error": self._ctrl_error,
             "_inv_error": self._inv_error,
             "constvars": list(self.constvars),
@@ -245,8 +244,15 @@ class Jaspr(ClosedJaxpr):
             kwargs["consts"] = list(self.consts)
 
         res = Jaspr(**kwargs)
-
         res.envs_flattened = self.envs_flattened
+
+        # Register in _memo before copying variants so mutual inv_jaspr <-> inv_jaspr
+        # cross-links preserve their graph structure without infinite recursion.
+        _memo[id(self)] = res
+        if self.ctrl_jaspr is not None:
+            res.ctrl_jaspr = self.ctrl_jaspr.copy(_memo)
+        if self.inv_jaspr is not None:
+            res.inv_jaspr = self.inv_jaspr.copy(_memo)
 
         return res
 

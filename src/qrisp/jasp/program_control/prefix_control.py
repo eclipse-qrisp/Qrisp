@@ -144,6 +144,8 @@ def q_while_loop(cond_fun, body_fun, init_val):
     eqn.params["body_jaxpr"] = Jaspr.from_cache(body_jaxpr)
 
     qs.abs_qst = while_res[1]
+    for qv in recursive_qv_search(while_res[0]):
+        qs.register_qv(qv, None)
     return while_res[0]
 
 
@@ -281,6 +283,8 @@ def _finalize_branch_eqn(eqn, branch_jaxprs, res, qs, fun_name):
     eqn.params["branches"] = tuple(Jaspr.from_cache(branch_jaxpr) for branch_jaxpr in branch_jaxprs)
 
     qs.abs_qst = res[-1]
+    for qv in recursive_qv_search(res[0]):
+        qs.register_qv(qv, None)
 
     return res[0]
 

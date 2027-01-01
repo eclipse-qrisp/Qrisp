@@ -20,14 +20,20 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 from jax import make_jaxpr
-from jax.extend.core import ClosedJaxpr, JaxprEqn, Var
+from jax.extend.core import ClosedJaxpr, Jaxpr, JaxprEqn, Literal, Var
 from jax.lax import add_p, sub_p
 from sympy import lambdify
 
 from qrisp._cache_config import qrisp_lru_compilation_cache
 from qrisp.jasp.interpreter_tools import copy_jaxpr_eqn, extract_invalues, insert_outvalues, reinterpret
-from qrisp.jasp.jasp_expression.jaxpr_utils import VariantBindingError, rebuild_closed_jaxpr
-from qrisp.jasp.primitives import AbstractQuantumState, greek_letters, quantum_gate_p
+from qrisp.jasp.jasp_expression.jaxpr_utils import VariantBindingError
+from qrisp.jasp.primitives import (
+    AbstractQuantumState,
+    AbstractQubitArray,
+    create_qubits_p,
+    greek_letters,
+    quantum_gate_p,
+)
 
 if TYPE_CHECKING:
     from qrisp.jasp.jasp_expression.centerclass import Jaspr
@@ -73,17 +79,17 @@ def invert_eqn(eqn: JaxprEqn) -> JaxprEqn:
     elif eqn.primitive.name == "while":
         return invert_loop_eqn(eqn)
     elif eqn.primitive.name == "cond":
+        from qrisp.jasp.jasp_expression.centerclass import Jaspr
+
         params = dict(eqn.params)
-
         branches = params["branches"]
-
         new_branch_list = []
 
-        for i in range(len(branches)):
-            new_branch_list.append(branches[i].inverse())
+        for branch in branches:
+            branch_jaspr = branch if isinstance(branch, Jaspr) else Jaspr(branch)
+            new_branch_list.append(branch_jaspr.inverse())
 
         params["branches"] = tuple(new_branch_list)
-
         primitive = eqn.primitive
 
     else:
@@ -128,48 +134,21 @@ def invert_jaspr(jaspr: "Jaspr") -> "Jaspr":  # noqa: PLR0915
     if jaspr.inv_jaspr is not None:
         return jaspr.inv_jaspr
 
-    op_eqs = []
-    non_op_eqs = []
-    deletions = []
-    current_abs_qst = jaspr.invars[-1]
-
-    # Since the Operation equations require as inputs only qubit object and a QuantumState
-    # we achieve our goal by pulling all the non-Operation equations to the front
-    # and the Operation equations to the back.
-
-    for eqn in jaspr.eqns:
-        if eqn.primitive == quantum_gate_p or (
-            (eqn.primitive.name in ["jit", "while", "cond"])
-            and len(eqn.invars)
-            and isinstance(eqn.invars[-1].aval, AbstractQuantumState)
-        ):
-            # Insert the inverted equation at the front
-            op_eqs.insert(0, invert_eqn(eqn))
-        elif eqn.primitive.name == "jasp.measure":
-            raise Exception("Tried to invert a jaspr containing a measurement")
-        elif eqn.primitive.name == "jasp.delete_qubits":
-            eqn = copy_jaxpr_eqn(eqn)
-            deletions.append(eqn)
-        elif len(eqn.invars) and isinstance(eqn.invars[-1].aval, AbstractQuantumState):
-            eqn = copy_jaxpr_eqn(eqn)
-            eqn.invars[-1] = current_abs_qst
-            current_abs_qst = eqn.outvars[-1]
-            non_op_eqs.append(copy_jaxpr_eqn(eqn))
-        else:
-            non_op_eqs.append(copy_jaxpr_eqn(eqn))
+    const_sink: tuple[list[Var], list] = ([], [])
+    var_substitutions: dict[Var, Var | Literal] = {}
+    non_op_eqs, op_eqs, deletions, current_abs_qst = _partition_and_invert_eqns(jaspr, var_substitutions, const_sink)
 
     # Finally, we need to make sure the Order of QuantumState I/O is also reversed.
-    n = len(op_eqs)
-    if n == 0:
+    if not op_eqs:
         return jaspr
 
     op_eqs = op_eqs + deletions
 
-    for i in range(len(op_eqs)):
-        op_eqs[i].invars[-1] = current_abs_qst
+    for op_eqn in op_eqs:
+        op_eqn.invars[-1] = current_abs_qst
         current_abs_qst = Var(aval=AbstractQuantumState())
         qc_var_count[0] += 1
-        op_eqs[i].outvars[-1] = current_abs_qst
+        op_eqn.outvars[-1] = current_abs_qst
 
     def eqn_evaluator(eqn, context_dic):
 
@@ -195,20 +174,26 @@ def invert_jaspr(jaspr: "Jaspr") -> "Jaspr":  # noqa: PLR0915
         else:
             return True
 
-    temp_jaxpr = rebuild_closed_jaxpr(jaspr, eqns=non_op_eqs + op_eqs, outvars=jaspr.outvars[:-1] + [current_abs_qst])
+    extra_constvars, extra_consts = const_sink
+    resolved_outvars = [var_substitutions.get(ov, ov) if isinstance(ov, Var) else ov for ov in jaspr.outvars[:-1]] + [
+        current_abs_qst
+    ]
+    temp_core = Jaxpr(
+        constvars=[*jaspr.constvars, *extra_constvars],
+        invars=list(jaspr.invars),
+        outvars=resolved_outvars,
+        eqns=non_op_eqs + op_eqs,
+        effects=jaspr.effects,
+        debug_info=jaspr.debug_info,
+    )
+    temp_jaxpr = ClosedJaxpr(temp_core, [*jaspr.consts, *extra_consts])
 
     processed_jaxpr = reinterpret(temp_jaxpr, eqn_evaluator)
 
     from qrisp.jasp import Jaspr
 
     res = Jaspr(processed_jaxpr)
-
-    # res = Jaspr(
-    #     constvars=jaspr.constvars,
-    #     invars=list(jaspr.invars),
-    #     outvars=jaspr.outvars[:-1] + [current_abs_qst],
-    #     eqns=non_op_eqs + op_eqs,
-    # )
+    res.envs_flattened = True
 
     res._ctrl_error = jaspr._ctrl_error
     if jaspr.ctrl_jaspr:
@@ -218,6 +203,335 @@ def invert_jaspr(jaspr: "Jaspr") -> "Jaspr":  # noqa: PLR0915
             res._ctrl_error = exc.args
 
     return res
+
+
+def _partition_and_invert_eqns(
+    jaspr: "Jaspr",
+    var_substitutions: dict[Var, Var | Literal],
+    const_sink: tuple[list[Var], list],
+) -> tuple[list[JaxprEqn], list[JaxprEqn], list[JaxprEqn], Var]:
+    """Partition ``jaspr.eqns`` into ``(non_op_eqs, reversed_op_eqs, deletions, current_abs_qst)``."""
+    op_eqs: list[JaxprEqn] = []
+    non_op_eqs: list[JaxprEqn] = []
+    deletions: list[JaxprEqn] = []
+    current_abs_qst = jaspr.invars[-1]
+
+    # Pull non-operation equations (classical math, get_qubit, slice, create_qubits) to the
+    # front and reverse quantum operation equations into op_eqs.
+    #
+    # Sub-jit / cond equations that allocate and return new QubitArrays (e.g. `flag = qf < 3`
+    # or `c = a + b` inside `@qache`) would otherwise land in `op_eqs` *after* downstream
+    # `get_qubit`/`slice`/classical equations in `non_op_eqs` that consume their outputs,
+    # violating SSA dominance. We factor each such allocating equation `F = W_F o alloc_|0>`
+    # into its pure-classical size/metadata prelude + `create_qubits` in `non_op_eqs`, and
+    # invert the in-place injected operation `W_F` (`injection_transform`) in `op_eqs`.
+    for raw_eqn in jaspr.eqns:
+        eqn = _apply_var_substitutions(raw_eqn, var_substitutions)
+        has_trailing_qst = bool(eqn.invars) and isinstance(eqn.invars[-1].aval, AbstractQuantumState)
+
+        if eqn.primitive == quantum_gate_p or (eqn.primitive.name in ("jit", "while", "cond") and has_trailing_qst):
+            if eqn.primitive.name in ("jit", "cond") and _has_qubit_array_outvar(eqn):
+                prelude_eqns, injected_eqn = _factor_allocating_eqn(eqn, current_abs_qst, var_substitutions, const_sink)
+                non_op_eqs.extend(prelude_eqns)
+                current_abs_qst = prelude_eqns[-1].outvars[-1]
+                op_eqs.insert(0, invert_eqn(injected_eqn))
+            else:
+                op_eqs.insert(0, invert_eqn(eqn))
+        elif eqn.primitive.name == "jasp.measure":
+            raise Exception("Tried to invert a jaspr containing a measurement")
+        elif eqn.primitive.name == "jasp.delete_qubits":
+            deletions.append(copy_jaxpr_eqn(eqn))
+        elif has_trailing_qst:
+            copied = copy_jaxpr_eqn(eqn)
+            copied.invars[-1] = current_abs_qst
+            current_abs_qst = copied.outvars[-1]
+            non_op_eqs.append(copied)
+        else:
+            non_op_eqs.append(copy_jaxpr_eqn(eqn))
+
+    return non_op_eqs, op_eqs, deletions, current_abs_qst
+
+
+def _has_qubit_array_outvar(eqn: JaxprEqn) -> bool:
+    """Return True if ``eqn`` produces at least one ``AbstractQubitArray`` output."""
+    return any(isinstance(ov, Var) and isinstance(ov.aval, AbstractQubitArray) for ov in eqn.outvars[:-1])
+
+
+def _apply_var_substitutions(eqn: JaxprEqn, var_substitutions: dict[Var, Var | Literal]) -> JaxprEqn:
+    """Return a copy of ``eqn`` with any aliased input variables replaced according to ``var_substitutions``."""
+    if not var_substitutions or not any(isinstance(iv, Var) and iv in var_substitutions for iv in eqn.invars):
+        return eqn
+    eqn = copy_jaxpr_eqn(eqn)
+    eqn.invars[:] = [var_substitutions.get(iv, iv) if isinstance(iv, Var) else iv for iv in eqn.invars]
+    return eqn
+
+
+def _factor_allocating_eqn(
+    eqn: JaxprEqn,
+    current_abs_qst: Var,
+    var_substitutions: dict[Var, Var | Literal],
+    const_sink: tuple[list[Var], list],
+) -> tuple[list[JaxprEqn], JaxprEqn]:
+    """Factor a ``jit`` or ``cond`` equation that allocates ``QubitArray`` outputs.
+
+    Splits ``eqn`` into:
+    1. ``prelude_eqns`` (for ``non_op_eqs``): pure-classical equations computing the dynamic
+       allocation sizes and any non-``QubitArray`` classical outputs (such as ``QuantumFloat``
+       exponents), followed by ``jasp.create_qubits`` equations defining the allocated
+       ``QubitArray`` variables at the start of the inverted ``Jaspr``.
+    2. ``injected_eqn`` (for ``op_eqs``): an in-place version of ``eqn`` built via
+       ``injection_transform`` that receives those ``QubitArray`` variables as inputs.
+    """
+    from qrisp.jasp.jasp_expression.injection_transform import _inject_cond_eqn, _inject_pjit_eqn
+
+    non_qst_outvars = list(eqn.outvars[:-1])
+    qa_indices = [i for i, ov in enumerate(non_qst_outvars) if isinstance(ov.aval, AbstractQubitArray)]
+    cl_indices = [i for i, ov in enumerate(non_qst_outvars) if not isinstance(ov.aval, AbstractQubitArray)]
+
+    if eqn.primitive.name == "jit":
+        classical_eqns, size_exprs, cl_exprs = _extract_jaspr_prelude(
+            eqn.params["jaxpr"], eqn.invars[:-1], (qa_indices, cl_indices), const_sink
+        )
+    else:
+        classical_eqns, size_exprs, cl_exprs = _extract_cond_prelude(eqn, (qa_indices, cl_indices), const_sink)
+
+    # Bind classical outputs of `eqn` (e.g. QuantumFloat.exponent) in non_op_eqs so any
+    # reversed quantum operation that reads them still has SSA dominance.
+    used_outvars: set[Var] = set()
+    for cl_idx, cl_expr in zip(cl_indices, cl_exprs):
+        caller_cl_var = non_qst_outvars[cl_idx]
+        renamed = False
+        if isinstance(cl_expr, Var) and cl_expr not in used_outvars:
+            for c_eqn in reversed(classical_eqns):
+                if cl_expr in c_eqn.outvars:
+                    pos = c_eqn.outvars.index(cl_expr)
+                    c_eqn.outvars[pos] = caller_cl_var
+                    used_outvars.add(caller_cl_var)
+                    renamed = True
+                    break
+        if not renamed:
+            # Pass-through invar, Literal, or duplicate output: substitute downstream directly.
+            var_substitutions[caller_cl_var] = cl_expr
+
+    alloc_eqns: list[JaxprEqn] = []
+    qst = current_abs_qst
+    for qa_idx, size_expr in zip(qa_indices, size_exprs):
+        qa_var = non_qst_outvars[qa_idx]
+        next_qst = Var(aval=AbstractQuantumState())
+        qc_var_count[0] += 1
+        alloc_eqns.append(
+            JaxprEqn(
+                primitive=create_qubits_p,
+                invars=[size_expr, qst],
+                outvars=[qa_var, next_qst],
+                params={},
+                effects=set(),
+                source_info=eqn.source_info,
+                ctx=eqn.ctx,
+            )
+        )
+        qst = next_qst
+
+    # Inject all allocated QubitArray outputs in reverse index order so multiple injected
+    # arrays preserve their left-to-right order at the front of injected_eqn.invars.
+    injected_eqn = copy_jaxpr_eqn(eqn)
+    inject_fn = _inject_pjit_eqn if eqn.primitive.name == "jit" else _inject_cond_eqn
+    for qa_idx in reversed(qa_indices):
+        injected_eqn = inject_fn(injected_eqn, non_qst_outvars[qa_idx])
+
+    # Replace any remaining classical outvars on injected_eqn with fresh unused Vars so
+    # they do not collide in SSA with the classical Vars already defined in non_op_eqs.
+    injected_eqn.outvars[:] = [Var(aval=ov.aval) for ov in injected_eqn.outvars[:-1]] + [injected_eqn.outvars[-1]]
+
+    return [*classical_eqns, *alloc_eqns], injected_eqn
+
+
+def _extract_jaspr_prelude(
+    sub_jaxpr: "ClosedJaxpr | Jaspr",
+    caller_invars: list[Var | Literal],
+    out_indices: tuple[list[int], list[int]],
+    const_sink: tuple[list[Var], list],
+) -> tuple[list[JaxprEqn], list[Var | Literal], list[Var | Literal]]:
+    """Extract pure-classical equations computing ``QubitArray`` sizes and classical outputs of ``sub_jaxpr``."""
+    from qrisp.jasp.jasp_expression.centerclass import Jaspr
+
+    qa_indices, cl_indices = out_indices
+    sub_jaspr = sub_jaxpr if isinstance(sub_jaxpr, Jaspr) else Jaspr(sub_jaxpr)
+    sub_jaspr = sub_jaspr.flatten_environments()
+
+    var_map: dict[Var, Var | Literal] = dict(zip(sub_jaspr.invars[:-1], caller_invars))
+    const_pairs: dict[Var, object] = {}
+    for cv, cval in zip(sub_jaspr.constvars, sub_jaspr.consts):
+        fresh_cv = Var(aval=cv.aval)
+        var_map[cv] = fresh_cv
+        const_pairs[fresh_cv] = cval
+
+    def remap(v: Var | Literal) -> Var | Literal:
+        return v if isinstance(v, Literal) else var_map[v]
+
+    local_qa_size: dict[Var, Var | Literal] = {}
+    cand_eqns: list[JaxprEqn] = []
+
+    for sub_eqn in sub_jaspr.eqns:
+        _collect_prelude_step(sub_eqn, var_map, local_qa_size, cand_eqns, const_sink)
+
+    size_exprs: list[Var | Literal] = []
+    for i in qa_indices:
+        qa_out = sub_jaspr.outvars[i]
+        if not isinstance(qa_out, Var) or qa_out not in local_qa_size:
+            raise Exception("Cannot determine static/classical allocation size for inverted QubitArray output.")
+        size_exprs.append(local_qa_size[qa_out])
+
+    cl_exprs: list[Var | Literal] = []
+    for i in cl_indices:
+        cl_out = sub_jaspr.outvars[i]
+        if not isinstance(cl_out, Literal) and cl_out not in var_map:
+            raise Exception("Cannot invert classical output that depends on a quantum measurement or loop.")
+        cl_exprs.append(remap(cl_out))
+
+    sliced_eqns, used_vars = _slice_classical_eqns(cand_eqns, [*size_exprs, *cl_exprs])
+    extra_constvars, extra_consts = const_sink
+    for fresh_cv, cval in const_pairs.items():
+        if fresh_cv in used_vars:
+            extra_constvars.append(fresh_cv)
+            extra_consts.append(cval)
+
+    return sliced_eqns, size_exprs, cl_exprs
+
+
+def _collect_prelude_step(
+    sub_eqn: JaxprEqn,
+    var_map: dict[Var, Var | Literal],
+    local_qa_size: dict[Var, Var | Literal],
+    cand_eqns: list[JaxprEqn],
+    const_sink: tuple[list[Var], list],
+) -> None:
+    """Process one equation of ``sub_jaspr`` while extracting pure-classical size/metadata dependencies."""
+    pname = sub_eqn.primitive.name
+    has_qst = any(isinstance(v.aval, AbstractQuantumState) for v in (*sub_eqn.invars, *sub_eqn.outvars))
+
+    def remap(v: Var | Literal) -> Var | Literal:
+        return v if isinstance(v, Literal) else var_map[v]
+
+    if pname == "jasp.create_qubits":
+        if not isinstance(sub_eqn.invars[0], Literal) and sub_eqn.invars[0] not in var_map:
+            raise Exception("Cannot invert allocation whose size depends on a measurement or quantum loop.")
+        local_qa_size[sub_eqn.outvars[0]] = remap(sub_eqn.invars[0])
+        return
+
+    if pname == "jasp.get_size":
+        qa_in = sub_eqn.invars[0]
+        if isinstance(qa_in, Var) and qa_in in local_qa_size:
+            var_map[sub_eqn.outvars[0]] = local_qa_size[qa_in]
+        elif isinstance(qa_in, Var) and qa_in in var_map:
+            cloned = copy_jaxpr_eqn(sub_eqn)
+            cloned.invars[:] = [remap(qa_in)]
+            fresh_out = Var(aval=sub_eqn.outvars[0].aval)
+            cloned.outvars[:] = [fresh_out]
+            var_map[sub_eqn.outvars[0]] = fresh_out
+            cand_eqns.append(cloned)
+        return
+
+    if has_qst and pname in ("jit", "cond") and len(sub_eqn.outvars) > 1:
+        if all(isinstance(iv, Literal) or iv in var_map for iv in sub_eqn.invars[:-1]):
+            _collect_subcall_prelude(sub_eqn, var_map, local_qa_size, cand_eqns, const_sink)
+        return
+
+    if not has_qst and all(isinstance(iv, Literal) or iv in var_map for iv in sub_eqn.invars):
+        cloned = copy_jaxpr_eqn(sub_eqn)
+        cloned.invars[:] = [remap(iv) for iv in sub_eqn.invars]
+        fresh_outs = [Var(aval=ov.aval) for ov in sub_eqn.outvars]
+        cloned.outvars[:] = fresh_outs
+        for orig_ov, fresh_ov in zip(sub_eqn.outvars, fresh_outs):
+            var_map[orig_ov] = fresh_ov
+        cand_eqns.append(cloned)
+
+
+def _collect_subcall_prelude(
+    sub_eqn: JaxprEqn,
+    var_map: dict[Var, Var | Literal],
+    local_qa_size: dict[Var, Var | Literal],
+    cand_eqns: list[JaxprEqn],
+    const_sink: tuple[list[Var], list],
+) -> None:
+    """Recursively extract pure-classical size/metadata dependencies from a nested ``jit`` or ``cond``."""
+    sub_non_qst = list(sub_eqn.outvars[:-1])
+    sub_qa_idx = [i for i, ov in enumerate(sub_non_qst) if isinstance(ov.aval, AbstractQubitArray)]
+    sub_cl_idx = [i for i, ov in enumerate(sub_non_qst) if not isinstance(ov.aval, AbstractQubitArray)]
+    mapped_ins = [iv if isinstance(iv, Literal) else var_map[iv] for iv in sub_eqn.invars[:-1]]
+    if sub_eqn.primitive.name == "jit":
+        n_eqns, n_sizes, n_cls = _extract_jaspr_prelude(
+            sub_eqn.params["jaxpr"], mapped_ins, (sub_qa_idx, sub_cl_idx), const_sink
+        )
+    else:
+        remapped_cond = copy_jaxpr_eqn(sub_eqn)
+        remapped_cond.invars[:] = [*mapped_ins, sub_eqn.invars[-1]]
+        n_eqns, n_sizes, n_cls = _extract_cond_prelude(remapped_cond, (sub_qa_idx, sub_cl_idx), const_sink)
+    cand_eqns.extend(n_eqns)
+    for idx_q, s_expr in zip(sub_qa_idx, n_sizes):
+        local_qa_size[sub_non_qst[idx_q]] = s_expr
+    for idx_c, c_expr in zip(sub_cl_idx, n_cls):
+        var_map[sub_non_qst[idx_c]] = c_expr
+
+
+def _extract_cond_prelude(
+    cond_eqn: JaxprEqn,
+    out_indices: tuple[list[int], list[int]],
+    const_sink: tuple[list[Var], list],
+) -> tuple[list[JaxprEqn], list[Var | Literal], list[Var | Literal]]:
+    """Build a pure-classical ``cond`` equation computing branch-dependent sizes and classical outputs."""
+    from qrisp.jasp.jasp_expression.centerclass import Jaspr
+
+    _ = const_sink
+    classical_branches: list[ClosedJaxpr] = []
+    sample_sizes: list[Var | Literal] = []
+    sample_cls: list[Var | Literal] = []
+
+    for branch in cond_eqn.params["branches"]:
+        b_jaspr = branch if isinstance(branch, Jaspr) else Jaspr(branch)
+        b_jaspr = b_jaspr.flatten_environments()
+        b_invars = [Var(aval=iv.aval) for iv in b_jaspr.invars[:-1]]
+        b_const_sink: tuple[list[Var], list] = ([], [])
+        b_eqns, b_sizes, b_cls = _extract_jaspr_prelude(b_jaspr, b_invars, out_indices, b_const_sink)
+        sample_sizes, sample_cls = b_sizes, b_cls
+        b_core = Jaxpr(
+            constvars=b_const_sink[0],
+            invars=b_invars,
+            outvars=[*b_sizes, *b_cls],
+            eqns=b_eqns,
+            debug_info=b_jaspr.debug_info,
+        )
+        classical_branches.append(ClosedJaxpr(b_core, b_const_sink[1]))
+
+    size_outvars = [Var(aval=s.aval) for s in sample_sizes]
+    cl_outvars = [Var(aval=c.aval) for c in sample_cls]
+    cl_cond_eqn = JaxprEqn(
+        primitive=cond_eqn.primitive,
+        invars=list(cond_eqn.invars[:-1]),
+        outvars=[*size_outvars, *cl_outvars],
+        params={**cond_eqn.params, "branches": tuple(classical_branches)},
+        effects=set(),
+        source_info=cond_eqn.source_info,
+        ctx=cond_eqn.ctx,
+    )
+    return [cl_cond_eqn], list(size_outvars), list(cl_outvars)
+
+
+def _slice_classical_eqns(
+    cand_eqns: list[JaxprEqn],
+    targets: list[Var | Literal],
+) -> tuple[list[JaxprEqn], set[Var]]:
+    """Backward-slice ``cand_eqns`` to retain only equations needed to compute ``targets``."""
+    needed: set[Var] = {t for t in targets if isinstance(t, Var)}
+    kept_reversed: list[JaxprEqn] = []
+    for eqn in reversed(cand_eqns):
+        if any(ov in needed for ov in eqn.outvars):
+            kept_reversed.append(eqn)
+            for iv in eqn.invars:
+                if isinstance(iv, Var):
+                    needed.add(iv)
+    kept_reversed.reverse()
+    return kept_reversed, needed
 
 
 # The following two functions manage the logic behind inverting a loop.
