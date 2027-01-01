@@ -425,7 +425,7 @@ Bug Fixes
   :func:`GQET <qrisp.gqsp.GQET>`, :func:`GQSVT <qrisp.gqsp.GQSVT>` and other
   functions taking user-supplied coefficients applied the wrong transformation,
   and :func:`fourier_series_loader <qrisp.gqsp.fourier_series_loader>` prepared
-  inaccurate states for signals such as an off-centre Gaussian. For example,
+  inaccurate states for signals such as an off-center Gaussian. For example,
   $p(z) = (1+iz)/2$ applied to $U = \mathrm{diag}(1, i)$ now correctly suppresses
   the eigenvalue $i$. Real coefficients and
   :func:`hamiltonian_simulation <qrisp.gqsp.hamiltonian_simulation>` were not

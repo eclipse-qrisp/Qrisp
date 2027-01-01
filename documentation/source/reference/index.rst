@@ -179,7 +179,7 @@ Once encoded, operators can be manipulated with a NumPy-like syntax:
 
 Two powerful paradigms are available:
 
-* **Matrix arithmetic** - Block encodings can be added, multiplied, scaled, and tensor-producted (``kron``), enabling modular construction of composite operators.
+* **Matrix arithmetic** - Block encodings can be added, multiplied, scaled, and combined via tensor products (``kron``), enabling modular construction of composite operators.
 * **Spectral transformation** - Polynomial filters and non-linear functions (matrix inversion via ``.inv``, Hamiltonian simulation via ``.sim``, arbitrary polynomials via ``.poly``) are applied to an operator's spectrum through Generalized Quantum Signal Processing (GQSP).
 
 Application to quantum states uses either ``.apply`` (deterministic, post-selection required) or ``.apply_rus`` (repeat-until-success protocol, fully automated), with resource estimation always available via ``.resources``.

@@ -271,7 +271,7 @@ def _descendant_counts(
     # `mark` records which walk last reached a node. Clearing an n-wide array before
     # every walk would cost more than the walks themselves on a sparse graph, so each
     # walk gets a fresh stamp instead and a node counts as unseen whenever its mark
-    # differs from the current one. Zero-initialised means "never reached", which no
+    # differs from the current one. Zero-initialized means "never reached", which no
     # stamp equals because stamps start at one.
     mark = np.zeros(n, dtype=np.int64)
     stack = np.empty(n, dtype=np.int64)

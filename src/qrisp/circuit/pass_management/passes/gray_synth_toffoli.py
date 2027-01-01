@@ -90,7 +90,7 @@ def gray_synth_toffoli(qc: QuantumCircuit) -> QuantumCircuit:
     the majority of Qrisp algorithms target fault-tolerant execution where
     T gates dominate cost.  The default decomposition does not have a
     higher CNOT count than the gray-synthesis variant, but it requires
-    more SWAP gates when routed onto linear nearest-neighbour connectivity.
+    more SWAP gates when routed onto linear nearest-neighbor connectivity.
 
     The gray-synthesis decomposition uses 6 CNOT gates and does not
     inherently satisfy linear connectivity either, but the router

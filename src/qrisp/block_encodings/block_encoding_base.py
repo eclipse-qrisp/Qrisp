@@ -133,7 +133,7 @@ class BlockEncoding:
     - The **shape** of the block-encoded operator is determined by the size of the operand variables
       to which the block-encoding is applied. E.g., if a block-encoded $4\times 4$ matrix $A$ is applied to a 
       3-qubit QuantumVariable, then a block-encoding of the $8\times 8$ matrix $\tilde{A}=\mathbb{I}\otimes A$
-      is applied. This is consistent with the convention that non-occuring indices in a Pauli string are treated as identities.
+      is applied. This is consistent with the convention that non-occurring indices in a Pauli string are treated as identities.
       Static-shaped block-encodings may be introduced in a future release.
     - The ``is_hermitian`` attribute indicates whether the block-encoding unitary $U_A$ is Hermitian.
       This is distinct from the operator $A$ being being Hermitian. A Hermitian operator $A$ 

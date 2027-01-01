@@ -357,7 +357,7 @@ def portfolio_mixer():
         qv1 = q_array[0]
         qv2 = q_array[1]
 
-        # omfg this is harcoded-- problematic one
+        # omfg this is hardcoded-- problematic one
 
         with conjugate(inv_prepare_dicke)(qv1, half):
             # mehrere mcp-gates, as hamiltonian

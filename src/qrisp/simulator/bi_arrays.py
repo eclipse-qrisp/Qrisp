@@ -84,7 +84,7 @@ class BiArray:
 
 
 # The classes inside this file aim describe so called BiArrays.
-# A BiArray is a nd-array, where all the dimensions is are a power of 2,
+# A BiArray is an ndarray, where all the dimensions is are a power of 2,
 # i.e. 2, 4, 8, or 1024... This property can be used to efficiently manipulate indices
 # of sparse matrices such that they can be processed quickly enough to use sparse matrix
 # multiplication libraries for tensor contraction. This functionality is summarized in

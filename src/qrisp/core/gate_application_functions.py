@@ -217,7 +217,7 @@ def mcx(controls, target, method="auto", ctrl_state=-1, num_ancilla=1):
 
     Examples
     --------
-    We apply a 3-contolled X gate
+    We apply a 3-controlled X gate
 
     >>> from qrisp import QuantumVariable, mcx, QuantumBool
     >>> control = QuantumVariable(3)

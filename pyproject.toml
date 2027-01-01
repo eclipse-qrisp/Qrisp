@@ -192,4 +192,7 @@ skip = ".git,*.ipynb,documentation/build,documentation/source/_static,documentat
 ignore-words-list = "aer,anc,braket,cancelled,childs,coo,ket,licence,mis,sequenc,wille,writeable"
 # Ignore "thi" only inside URIs (e.g. www.thi.uni-hannover.de).
 uri-ignore-words-list = "thi"
+# Split on hyphens so hyphenated prose typos are caught, while keeping
+# underscores (snake_case identifiers) and apostrophes (contractions) intact.
+regex = "[\\w'’]+"
 quiet-level = 2
