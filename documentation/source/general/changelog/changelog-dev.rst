@@ -1097,6 +1097,12 @@ API Changes
 Development
 -----------
 
+* Added ``codespell`` to ``dev-code-style`` in ``pyproject.toml`` and added a
+  ``codespell`` job to ``.github/workflows/code_style.yml`` to enforce American
+  English and catch typos across ``src/``, ``documentation/``, and tutorial
+  notebook cell sources as part of the stacked cleanup tracked in
+  `#1019 <https://github.com/eclipse-qrisp/Qrisp/issues/1019>`_.
+
 * The test suite no longer uses the deprecated ``RGate`` and
   ``QuantumCircuit.r``: tests now use ``PRXGate`` and ``QuantumCircuit.prx``,
   and only the test of the ``QuantumCircuit.r`` deprecation warning still

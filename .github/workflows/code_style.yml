@@ -80,3 +80,60 @@ jobs:
 
       - name: Ruff format check
         run: ruff format --check
+
+  codespell:
+    name: codespell
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Install codespell
+        run: |
+          CODESPELL_VERSION=$(sed -n 's/^.*"codespell==\([^"]*\)".*$/\1/p' pyproject.toml)
+          pip install "codespell==${CODESPELL_VERSION}"
+
+      - name: Run codespell
+        run: codespell src/ documentation/
+
+      - name: Run codespell on notebook cell sources
+        run: |
+          python - <<'EOF'
+          import glob, json, os, subprocess, sys, tempfile
+
+          nbs = sorted(glob.glob("documentation/source/**/*.ipynb", recursive=True))
+          if not nbs:
+              sys.exit(0)
+
+          with tempfile.TemporaryDirectory() as tmpdir:
+              # Write extracted sources with a .txt suffix so pyproject.toml's
+              # *.ipynb skip does not suppress them while still reading all
+              # other [tool.codespell] settings from pyproject.toml.
+              extracted = []
+              for nb_path in nbs:
+                  with open(nb_path, encoding="utf-8") as f:
+                      nb = json.load(f)
+                  chunks = []
+                  for ci, cell in enumerate(nb.get("cells", [])):
+                      src = cell.get("source", "")
+                      text = "".join(src) if isinstance(src, list) else src
+                      chunks.append(f"\n--- cell {ci} ---\n{text}")
+                  out_path = os.path.join(tmpdir, nb_path + ".txt")
+                  os.makedirs(os.path.dirname(out_path), exist_ok=True)
+                  with open(out_path, "w", encoding="utf-8") as f:
+                      f.write("\n".join(chunks))
+                  extracted.append(out_path)
+
+              res = subprocess.run(["codespell", *extracted], capture_output=True, text=True)
+              if res.stdout:
+                  print(res.stdout.replace(tmpdir + os.sep, "").replace(".ipynb.txt:", ".ipynb:"), end="")
+              if res.stderr:
+                  print(res.stderr, end="", file=sys.stderr)
+              sys.exit(res.returncode)
+          EOF
