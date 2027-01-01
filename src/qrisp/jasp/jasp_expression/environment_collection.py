@@ -216,11 +216,12 @@ def _collect_environment_body(
     except ValueError:
         pass
 
-    # Same for the outvars
+    # Same for the outvars (including any return tracers explicitly anchored on exit_eqn.invars[:-1])
     outvars = find_outvars(
         new_eqn_list[i + 1 :],
         remaining_script_var_tracker,
-        [var for var in closed_jaxpr.jaxpr.outvars if not isinstance(var, Literal)],
+        [var for var in exit_eqn.invars[:-1] if not isinstance(var, Literal)]
+        + [var for var in closed_jaxpr.jaxpr.outvars if not isinstance(var, Literal)],
     )
 
     # Filter the AbstractQuantumState (we add it manually to make sure

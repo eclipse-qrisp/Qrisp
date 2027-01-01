@@ -22,3 +22,4 @@ from qrisp.jasp.jasp_expression.centerclass import *
 from qrisp.jasp.jasp_expression.control_transform import *
 from qrisp.jasp.jasp_expression.injection_transform import *
 from qrisp.jasp.jasp_expression.permeability_analysis import *
+from qrisp.jasp.jasp_expression.jaspr_unqomp import *

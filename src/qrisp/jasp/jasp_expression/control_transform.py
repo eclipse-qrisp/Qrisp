@@ -158,8 +158,13 @@ def control_eqn(eqn: JaxprEqn, ctrl_qubit_var: Var) -> JaxprEqn:
         if isinstance(body_jaxpr.invars[-1].aval, AbstractQuantumState) and isinstance(
             body_jaxpr.outvars[-1].aval, AbstractQuantumState
         ):
-            # Generate controlled body jaxpr
-            new_params["body_jaxpr"] = control_jaspr(Jaspr(eqn.params["body_jaxpr"]))
+            # Generate controlled body jaxpr (reusing a precomputed ctrl_jaspr if present,
+            # e.g. control-skipping uncomputation bodies from jaspr_unqomp).
+            raw_body = eqn.params["body_jaxpr"]
+            body_jaspr = raw_body if isinstance(raw_body, Jaspr) else Jaspr(raw_body)
+            new_params["body_jaxpr"] = (
+                body_jaspr.ctrl_jaspr if body_jaspr.ctrl_jaspr is not None else control_jaspr(body_jaspr)
+            )
             new_invars.insert(eqn.params["cond_nconsts"], ctrl_qubit_var)
             new_params["body_nconsts"] += 1
 
@@ -169,7 +174,11 @@ def control_eqn(eqn: JaxprEqn, ctrl_qubit_var: Var) -> JaxprEqn:
         if isinstance(cond_jaxpr.invars[-1].aval, AbstractQuantumState) and isinstance(
             cond_jaxpr.outvars[-1].aval, AbstractQuantumState
         ):
-            new_params["cond_jaxpr"] = control_jaspr(Jaspr(eqn.params["cond_jaxpr"]))
+            raw_cond = eqn.params["cond_jaxpr"]
+            cond_jaspr = raw_cond if isinstance(raw_cond, Jaspr) else Jaspr(raw_cond)
+            new_params["cond_jaxpr"] = (
+                cond_jaspr.ctrl_jaspr if cond_jaspr.ctrl_jaspr is not None else control_jaspr(cond_jaspr)
+            )
 
         else:
             new_params["cond_jaxpr"] = rebuild_closed_jaxpr(new_params["cond_jaxpr"])
@@ -194,7 +203,11 @@ def control_eqn(eqn: JaxprEqn, ctrl_qubit_var: Var) -> JaxprEqn:
         ):
             branch_list = []
             for i in range(len(new_params["branches"])):
-                controlled_branch_jaxpr = control_jaspr(Jaspr(new_params["branches"][i]))
+                raw_branch = new_params["branches"][i]
+                branch_jaspr = raw_branch if isinstance(raw_branch, Jaspr) else Jaspr(raw_branch)
+                controlled_branch_jaxpr = (
+                    branch_jaspr.ctrl_jaspr if branch_jaspr.ctrl_jaspr is not None else control_jaspr(branch_jaspr)
+                )
                 branch_list.append(controlled_branch_jaxpr)
         else:
             return eqn
