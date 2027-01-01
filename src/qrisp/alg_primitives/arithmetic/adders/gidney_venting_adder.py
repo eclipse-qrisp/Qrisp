@@ -33,7 +33,7 @@ from qrisp.qtypes import QuantumBool
 # Importing it at module level triggers a circular import:
 #
 #   gidney_adder -> BigInteger (from jasp_bigintiger)
-#     -> jasp_arithmetic/__init__ -> multiplyers/montgomery
+#     -> jasp_arithmetic/__init__ -> multipliers/montgomery
 #     -> gidney_adder  (circular!)
 #
 # The TYPE_CHECKING guard keeps the runtime import-free while satisfying
@@ -158,7 +158,7 @@ def zz_zz_mcx(
     All three Z qubits are restored after the operation.
 
     Used in the carry XOR block to check two conditions at once: whether the
-    incoming carry and the target bit disagree with their neighbours.
+    incoming carry and the target bit disagree with their neighbors.
     """
     cx(z_left_right, z_left)  # z_left    ← left parity
     cx(z_left_right, z_right)  # z_right   ← right parity
@@ -428,7 +428,7 @@ def carry_venting_adder(
             cx(current_carry, target[last_i])
 
         # Fused carry-xor: write the last carry into the next unwritten slot.
-        # Guared by counter vs. dirty count so it naturally skips when all
+        # Guarded by counter vs. dirty count so it naturally skips when all
         # slots are already filled (e.g. n=3 where the first block already
         # wrote the only slot).  No need for a num_qubits > 3 guard.
         if carry_xor_target is not None:

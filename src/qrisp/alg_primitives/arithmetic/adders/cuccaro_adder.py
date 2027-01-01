@@ -268,7 +268,7 @@ def cuccaro_adder(
       yields a list of Qubits; a bare Qubit may likewise be passed directly as the carry
       or control argument.
 
-    The table below lists the accepted input forms and the behaviour in the special
+    The table below lists the accepted input forms and the behavior in the special
     cases.
 
     .. list-table::
@@ -276,7 +276,7 @@ def cuccaro_adder(
         :header-rows: 1
 
         * - Input
-          - Behaviour
+          - Behavior
         * - Quantum first input ``a``
           - Any quantum type, ``list[Qubit]`` or ``DynamicQubitArray``. It is
             adjusted to the size of ``b`` before the addition.

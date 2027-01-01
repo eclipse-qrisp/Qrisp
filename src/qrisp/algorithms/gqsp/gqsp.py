@@ -180,7 +180,7 @@ def GQSP(
     That is, starting in state $\ket{\psi}=\ket{0}=(1,0,0,0)$, we obtain
 
     >>> result = cosm(A)@(np.array([1,0,0,0]).transpose())
-    >>> result = result/np.linalg.norm(result) # normalise
+    >>> result = result/np.linalg.norm(result) # normalize
     >>> result = result**2 # compute measurement probabilities
     >>> print(result)
     [0.1452825+0.j 0.       +0.j 0.       +0.j 0.8547175-0.j]
@@ -190,7 +190,7 @@ def GQSP(
     .. note::
 
         While GQSP allows you to apply arbitrary polynomials to operators, applying
-        abitrary polynomials to :ref:`BlockEncodings <BlockEncoding>` requires an 
+        arbitrary polynomials to :ref:`BlockEncodings <BlockEncoding>` requires an 
         additional step. This is because raising the operator
 
         .. math::
