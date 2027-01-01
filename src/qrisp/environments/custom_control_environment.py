@@ -297,6 +297,10 @@ def custom_control(*func, **cusc_kwargs):
 
         return res
 
+    adaptive_control_function.qache_jax_kwargs = {
+        "static_argnums": cusc_kwargs.get("static_argnums", ()),
+        "static_argnames": tuple(n for n in cusc_kwargs.get("static_argnames", ()) if n != "ctrl"),
+    }
     return adaptive_control_function
 
 

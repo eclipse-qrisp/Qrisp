@@ -59,6 +59,11 @@ class ControlledJaspr(Jaspr):
         self.envs_flattened = True
         self._inv_error = base_jaspr._inv_error
 
+        # Controlling preserves permeability and qfree-ness; the leading control qubits are permeable.
+        self.inherit_permeability(base_jaspr)
+        for ctrl_var in self.invars[: len(self.ctrl_state)]:
+            self.permeability[ctrl_var] = True
+
         if self.base_jaspr.inv_jaspr and not stop_recursion:
             try:
                 self.inv_jaspr = ControlledJaspr(base_jaspr.inv_jaspr, ctrl_state, stop_recursion=True)

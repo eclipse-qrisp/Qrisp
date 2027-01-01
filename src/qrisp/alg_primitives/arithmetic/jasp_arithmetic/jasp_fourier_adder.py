@@ -23,6 +23,7 @@ from qrisp.alg_primitives.arithmetic.jasp_arithmetic.jasp_bigintiger import BigI
 from qrisp.core import cp, h, p, swap
 from qrisp.environments import conjugate, control
 from qrisp.jasp import DynamicQubitArray, jrange, qache
+from qrisp.misc.utility import gate_wrap
 from qrisp.qtypes import QuantumFloat
 
 
@@ -44,6 +45,7 @@ def qft(qv):
         swap(qv[i], qv[n - i - 1])
 
 
+@gate_wrap(permeability=[0], is_qfree=True)
 @qache
 def jasp_fourier_adder(a, b):
 

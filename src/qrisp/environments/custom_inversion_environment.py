@@ -194,4 +194,8 @@ def custom_inversion(*func, **cusi_kwargs):
 
         return res
 
+    adaptive_inversion_function.qache_jax_kwargs = {
+        "static_argnums": cusi_kwargs.get("static_argnums", ()),
+        "static_argnames": tuple(n for n in cusi_kwargs.get("static_argnames", ()) if n != "inv"),
+    }
     return adaptive_inversion_function

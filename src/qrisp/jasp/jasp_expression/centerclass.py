@@ -256,6 +256,23 @@ class Jaspr(ClosedJaxpr):
 
         return res
 
+    def inherit_permeability(self, source: "Jaspr") -> "Jaspr":
+        """Copy explicit ``permeability`` and ``isqfree`` overrides from ``source`` onto this Jaspr.
+
+        Matches ``invars`` and ``outvars`` from the right so transformations that prepend
+        leading parameters (such as control qubits or hoisted closure operands) preserve
+        the parameter alignment of the original arguments.
+        """
+        for own_vars, source_vars in ((self.invars, source.invars), (self.outvars, source.outvars)):
+            for own_var, source_var in zip(reversed(own_vars), reversed(source_vars)):
+                if isinstance(own_var, Literal) or isinstance(source_var, Literal):
+                    continue
+                if source.permeability.get(source_var) is not None:
+                    self.permeability[own_var] = source.permeability[source_var]
+        if source.isqfree is not None:
+            self.isqfree = source.isqfree
+        return self
+
     def inverse(self) -> "Jaspr":
         """Returns the inverse Jaspr (if applicable).
 
