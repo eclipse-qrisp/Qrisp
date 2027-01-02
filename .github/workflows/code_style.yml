@@ -100,12 +100,10 @@ jobs:
           pip install "codespell==${CODESPELL_VERSION}"
 
       - name: Run codespell
-        continue-on-error: true
         run: codespell src/ documentation/
 
       - name: Run codespell on notebook cell sources
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        continue-on-error: true
         run: |
           python - <<'EOF'
           import fnmatch, glob, json, os, re, subprocess, sys, tempfile, tomllib
