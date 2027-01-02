@@ -58,7 +58,7 @@ _WINDOW_SIZE = 100
 
 # Bits per int64 chunk in the chunked qubit-bitmask path. int64 offers 63 value bits, so
 # 62 is one short of the maximum; the spare bit keeps intermediate values comfortably
-# non-negative rather than relying on two's-complement behaviour.
+# non-negative rather than relying on two's-complement behavior.
 _CHUNK_SIZE = 62
 
 # Upper bound on the number of qubits a group may span. The group's unitary is
@@ -79,7 +79,7 @@ _GROUPING_RECURSION_PARAMETERS = ((16, 2), (20, 3), (24, 4), (28, 6), (32, 7), (
 
 # This class is supposed to describe a group of instructions
 # The idea behind the grouping is that grouping instructions together allows
-# to precalculate their unitary. This saves alot of time because applying
+# to precalculate their unitary. This saves a lot of time because applying
 # a medium size unitary on a large statevector is more efficient than applying
 # many small unitaries. This estimation is elaborated in the calc_gain method.
 class _GroupedInstruction:
@@ -427,7 +427,7 @@ def _binary_get_circuit_block_jitted_chunked(  # noqa: PLR0912, PLR0913, PLR0917
     Path B: Chunked-Vector logic for massive circuits >= 63 qubits"""
     # Identical logic to the scalar path above, but every bitmask is an array of int64
     # chunks and every test therefore becomes a loop over chunks with an early exit.
-    # Keeping this as a separate jitted function rather than generalising the scalar one
+    # Keeping this as a separate jitted function rather than generalizing the scalar one
     # means circuits narrow enough for a single int64 pay nothing for the generality.
     expansion_options = np.zeros(num_chunks, dtype=np.int64)
     instruction_indices = []

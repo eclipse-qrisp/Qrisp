@@ -178,7 +178,7 @@ class SparseBiArray(BiArray):
         # Handle the case that the init_object is a tuple of nz_indices/data arrays
         elif isinstance(init_object, tuple):
             if shape is None:
-                raise Exception("Tried to initialise SparseBiArray from sparse data without providing a shape")
+                raise Exception("Tried to initialize SparseBiArray from sparse data without providing a shape")
 
             self.nz_indices = init_object[0].ravel()
             self.data = init_object[1]
@@ -188,7 +188,7 @@ class SparseBiArray(BiArray):
         # Handle the case that the init_object is a sparse matrix/array
         elif isinstance(init_object, (coo_array)):
             if shape is None:
-                raise Exception("Tried to initialise SparseBiArray from sparse matrix without providing a shape")
+                raise Exception("Tried to initialize SparseBiArray from sparse matrix without providing a shape")
 
             self.nz_indices = hlp.gen_flat_coords(init_object.col, init_object.row, init_object.shape)
             self.data = init_object.data
@@ -698,7 +698,7 @@ class SparseBiArray(BiArray):
 
 # This class serves mainly as an interface to numpy arrays using the same methods as the
 # SparseBiArray class this way the algorithm using these classes doesn't need to care
-# about wether it's treating a sparse array or a dense array.
+# about whether it's treating a sparse array or a dense array.
 # Furthermore, some multithreading techniques from the SparseBiArray class are deployed.
 class DenseBiArray(BiArray):
     # The constructor can only be called with numpy arrays
@@ -720,7 +720,7 @@ class DenseBiArray(BiArray):
 
         # If not given, estimate sparsity. In many situations the sparsity
         # of a contraction result can be estimated (and then given to the constructor),
-        # so it is helpfull to track it
+        # so it is helpful to track it
         if sparsity is None:
             self.sparsity = np.count_nonzero(array) / array.size
         else:
@@ -950,7 +950,7 @@ class DenseBiArray(BiArray):
 
         # p_nz = self.sparsity*other.sparsity
 
-        # The probabilty for the product being zero is therefore
+        # The probability for the product being zero is therefore
         # p_z = 1 - self.sparsity*other.sparsity
 
         # p_z = 1 - self.sparsity*other.sparsity

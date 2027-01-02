@@ -55,7 +55,7 @@ def _count_measurements_and_treat_alloc(qc: QuantumCircuit, insert_reset: bool =
     # disentangler. A deallocated qubit that turns out not to be separable means the
     # caller's uncomputation was faulty, which is a bug in their program and worth
     # reporting: the simulator prints "Faulty uncomputation found during simulation".
-    # Every other disentangler below is an internal optimisation, where failing to
+    # Every other disentangler below is an internal optimization, where failing to
     # separate is merely a missed opportunity and must stay silent.
     #
     # The measurement count is returned so the caller can stop simulating as soon as

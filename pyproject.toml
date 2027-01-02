@@ -188,9 +188,8 @@ skip = ".git,*.ipynb,documentation/build,documentation/source/_static,documentat
 # Domain-specific quantum/Qrisp terms, author/project names (Andrew Childs,
 # Robert Wille, SequenC), public API names (JobStatus.CANCELLED /
 # Job.cancelled(), NumPy's flags.writeable), EUPL legal header text
-# ("Licence"), and embedd (renamed in a follow-up PR) that collide with
-# codespell's dictionaries.
-ignore-words-list = "aer,anc,braket,cancelled,childs,coo,embedd,ket,licence,mis,sequenc,wille,writeable"
+# ("Licence") that collide with codespell's dictionaries.
+ignore-words-list = "aer,anc,braket,cancelled,childs,coo,ket,licence,mis,sequenc,wille,writeable"
 # Ignore "thi" only inside URIs (e.g. www.thi.uni-hannover.de).
 uri-ignore-words-list = "thi"
 quiet-level = 2

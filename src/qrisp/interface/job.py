@@ -204,7 +204,7 @@ class Job(ABC):
 
     The ``Job`` base class defines *only the observable contract*. That is, the three
     abstract methods that every concrete job must implement. It deliberately
-    prescribes no internal synchronisation mechanism (no threading, no
+    prescribes no internal synchronization mechanism (no threading, no
     asyncio, no polling loop). Each concrete subclass chooses whatever
     concurrency model suits its execution environment:
 
@@ -258,7 +258,7 @@ class Job(ABC):
     def last_known_status(self) -> JobStatus:
         """The most recently cached :class:`JobStatus` for this job.
 
-        This value is initialised to :attr:`~JobStatus.INITIALIZING` and is
+        This value is initialized to :attr:`~JobStatus.INITIALIZING` and is
         updated at the following points:
 
         * :meth:`status`: performs a live query and updates the cache as
@@ -283,7 +283,7 @@ class Job(ABC):
         This is a blocking call: it does not return until the job is in one
         of the terminal states: :attr:`~JobStatus.DONE`,
         :attr:`~JobStatus.CANCELLED`, or :attr:`~JobStatus.ERROR`. The
-        internal synchronisation mechanism (threading, polling, asyncio,
+        internal synchronization mechanism (threading, polling, asyncio,
         etc.) is left entirely to the concrete implementation.
 
         If the job is already in a terminal state when this method is
@@ -381,7 +381,7 @@ class Job(ABC):
     #
     # NOTE: every method in this block calls :meth:`status` on each
     # invocation, which for remote backends may involve a network
-    # round-trip. Callers that need to minimise round-trips should read
+    # round-trip. Callers that need to minimize round-trips should read
     # :attr:`last_known_status` directly after a single :meth:`status`
     # or :meth:`refresh` call rather than using these helpers repeatedly.
     # ------------------------------------------------------------------

@@ -136,7 +136,7 @@ class QubitTerm:
     def serialize(self):
         # This function serializes the QubitTerm in a way that facilitates the
         # measurement post-processing. To learn more details about the reasoning
-        # behind this Serialisation check QubitOperator.conjugation_circuit
+        # behind this Serialization check QubitOperator.conjugation_circuit
 
         # The idea here is to serialize the operator via 3 integers.
         # These integers specify how the energy of a measurement sample should
@@ -151,7 +151,7 @@ class QubitTerm:
         # should participate in an AND evaluation. If the evaluation of the AND
         # does not return True, the energy of this measurement is 0.
 
-        # 3. The ctrl_int: Thi binary representation has a 1 at every digit,
+        # 3. The ctrl_int: The binary representation has a 1 at every digit,
         # which should be flipped before evaluating the AND value.
 
         z_int = 0
