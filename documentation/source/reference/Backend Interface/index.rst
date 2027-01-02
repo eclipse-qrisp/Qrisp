@@ -206,7 +206,7 @@ Asynchronous Backends
 
 For hardware backends, circuit execution is typically asynchronous: the job is submitted
 to a remote queue, and the caller does not block waiting for it to complete.
-We can simulate this behaviour locally by running circuits in parallel background threads,
+We can simulate this behavior locally by running circuits in parallel background threads,
 using Python's ``threading`` module.
 
 The following example wraps the same built-in simulator, but submits each circuit to a
@@ -230,7 +230,7 @@ separate thread so they all execute concurrently:
          self._circuits = circuits
          self._shots = shots
          self._result_data = None
-         # threading.Event is the synchronisation primitive that allows
+         # threading.Event is the synchronization primitive that allows
          # result() to block cheaply until all threads have finished.
          self._done_event = threading.Event()
 
@@ -364,7 +364,7 @@ The threading model here is therefore a faithful simulation of the asynchronous 
 (the caller submits and returns immediately) even if the local speedup is modest.
 
 These two examples cover the most important local execution patterns: blocking simulation
-and parallelised asynchronous simulation. A third important case is the remote hardware
+and parallelized asynchronous simulation. A third important case is the remote hardware
 backend that submits circuits to a vendor API, receives a job identifier, and polls for
 results over the network. This is architecturally distinct and will be covered in a dedicated
 example in a future release.
@@ -382,7 +382,7 @@ caller, and the caller decides when to block for the result.
 
 The base ``Job`` class defines *only the observable contract*: three abstract methods that
 every concrete implementation must provide.
-It deliberately prescribes no internal synchronisation mechanism.
+It deliberately prescribes no internal synchronization mechanism.
 A synchronous simulator may resolve the job inline; an asynchronous hardware backend
 may poll a remote queue in a background thread or coroutine.
 From the caller's perspective, both are used identically:

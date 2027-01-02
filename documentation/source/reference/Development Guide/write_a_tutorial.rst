@@ -48,7 +48,7 @@ Each tutorial is a self-contained overview of:
   A description of where the problem originates from and why it is important to solve it, i.e. use cases.
 
 **The mathematical foundation behind it**
-  An explanation of the maths and/or physics behind it. Keep it short and concise. You will need to find a balance between providing sufficient background explanation and keeping the tutorial an exciting read.
+  An explanation of the math and/or physics behind it. Keep it short and concise. You will need to find a balance between providing sufficient background explanation and keeping the tutorial an exciting read.
 
 **How it is solved using quantum computing**
   What does the research say on how we solve this problem? This is the foundation to give the explanation of your implementation footing. 
@@ -60,7 +60,7 @@ All of these aspects will be required for your tutorial. Our existing tutorials 
 
 **Important**:
 
-* We put heavy emphasis on didactical value. Each step should build on the previous. 
+* We put heavy emphasis on didactic value. Each step should build on the previous. 
 * Your tutorial should leave the reader thinking: "*I learned how to translate these concepts to solve the problem into Qrisp code!*" or "*In parallel to learning about these concepts I learned how to use the Qrisp code that solves the problem and can now tackle it myself!*" 
 * Keep it short and concise, especially when it comes to math. While mathematical accuracy is essential, dense derivations can distract from the code. Give the reader exactly the math they need to understand the Qrisp implementation, and use references for the rest.
 * Our tutorials are ``.ipynb`` (Jupyter Notebook Python) files, so please format your tutorial as such! And make sure that it can be executed as is.
