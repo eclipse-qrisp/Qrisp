@@ -1112,6 +1112,7 @@ class QuantumCircuit:
 
         """
         subs_circ = self.clearcopy()
+        subs_circ.abstract_params = set()
 
         for ins in self.data:
             if len(ins.op.abstract_params):
@@ -1119,9 +1120,11 @@ class QuantumCircuit:
             else:
                 op = ins.op.copy()
 
+            if op.abstract_params:
+                subs_circ.abstract_params.update(op.abstract_params)
+
             subs_circ.data.append(Instruction(op, ins.qubits, ins.clbits))
 
-        subs_circ.abstract_params = set()
         return subs_circ
 
     def to_latex(self, **kwargs) -> str:
@@ -1512,6 +1515,8 @@ class QuantumCircuit:
         """Handle the XLA accelerated compilation fast path."""
         if isinstance(operation_or_instruction, Instruction):
             self.data.append(operation_or_instruction)
+            if operation_or_instruction.op.abstract_params:
+                self.abstract_params.update(operation_or_instruction.op.abstract_params)
             return
         if self.xla_mode <= 1:
             if not isinstance(qubits, list):
@@ -1527,6 +1532,8 @@ class QuantumCircuit:
                         f"{qubits} in accelerated compilation mode "
                         "(allowed is type List[Qubit])."
                     )
+        if operation_or_instruction.abstract_params:
+            self.abstract_params.update(operation_or_instruction.abstract_params)
         self.data.append(Instruction(operation_or_instruction, qubits, clbits))
 
     def _apply_broadcast(

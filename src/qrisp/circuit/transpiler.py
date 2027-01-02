@@ -122,6 +122,8 @@ def transpile_inner(
                 [translation_dic[cb.identifier] for cb in instr.clbits],
             )
         )
+        if op.abstract_params:
+            target_qc.abstract_params.update(op.abstract_params)
         # target_qc.append()
 
 
@@ -159,3 +161,5 @@ def extend(qc_0, qc_1, translation_dic="id"):
         instr_type = type(instruction_other)
 
         qc_0.data.append(instr_type(instruction_other.op, qubits, clbits))
+        if instruction_other.op.abstract_params:
+            qc_0.abstract_params.update(instruction_other.op.abstract_params)

@@ -348,6 +348,13 @@ Other New Features
 Bug Fixes
 ---------
 
+* Fixed symbolic ``abstract_params`` being dropped during ``fast_append``
+  (``xla_mode > 0``) and :func:`~qrisp.QuantumCircuit.transpile`, which caused
+  :meth:`~qrisp.QuantumCircuit.bind_parameters` to skip fused composite gates
+  (e.g. from ``fuse_adjacents`` inside ``compile()``) and leave unbound SymPy
+  expressions in the circuit. Also cleared stale ``abstract_params`` in
+  :meth:`~qrisp.Operation.bind_parameters`.
+
 * Fixed :meth:`QubitOperator.expectation_value <qrisp.operators.qubit.QubitOperator.expectation_value>`
   in Jasp mode for quantum types whose decoder does not return the measured
   integer, such as a :ref:`QuantumFloat` with a non-zero exponent or a signed
