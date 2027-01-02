@@ -540,7 +540,6 @@ def mcx(controls, target, method="auto", ctrl_state=-1, num_ancilla=1):
                 raise Exception(
                     f"Given control state {ctrl_state} does not match control qubit amount {ctrl_amt}"
                 )
-            ctrl_state = int(ctrl_state[::-1], 2)
     from qrisp.alg_primitives.mcx_algs import (
         balauca_dirty,
         balauca_mcx,
