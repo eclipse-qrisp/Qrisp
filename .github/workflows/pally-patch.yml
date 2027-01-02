@@ -1,0 +1,29 @@
+name: pally-patch
+
+on:
+  push:
+    branches:
+      - fix/jasp-string-ctrl-state
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: fix/jasp-string-ctrl-state
+      - name: Apply patch
+        run: python3 .github/pally_patch.py
+      - name: Commit and clean up temp files
+        run: |
+          set -e
+          git config user.name "Tummala Mohan Aditya"
+          git config user.email "tummalamohanaditya119@gmail.com"
+          git add -A
+          git rm -q -f .github/workflows/pally-patch.yml .github/pally_patch.py
+          git commit -m "fix(jasp): read string ctrl_state in qubit order for mcx, mcz and mcp"
+          git push origin HEAD:refs/heads/fix/jasp-string-ctrl-state
