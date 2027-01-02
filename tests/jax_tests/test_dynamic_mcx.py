@@ -174,7 +174,6 @@ def test_dynamic_mcz():
             assert main(5, j) == {0: 1.0}
 
 
-
 def test_jasp_string_ctrl_state_for_mcx():
     from qrisp import QuantumBool, QuantumVariable, mcx, x
     from qrisp.jasp import terminal_sampling
