@@ -237,24 +237,6 @@ Explore the Jasp pipeline to build highly performant algorithms, and ensure your
 
         .. raw:: html
 
-            <a href="./FT_compilation.html">
-            <div class="example-img-plot-overlay">
-            <p class="sd-card-text">Compile for fault-tolerant quantum devices, exploring specialized techniques that set this stage apart from NISQ environments.</p>
-            </div>
-            </a>
-
-        .. image:: ../../_static/torus.png
-            :alt: Fault-Tolerant Compilation Tutorial
-
-        +++
-        **Fault-Tolerant compilation**
-
-    .. grid-item-card::
-        :shadow: sm
-        :text-align: center
-
-        .. raw:: html
-
             <a href="./BigInteger.html">
             <div class="example-img-plot-overlay">
             <p class="sd-card-text">Use the BigInteger class to avoid integer overflow in JAX and perform resource estimation of large-scale quantum algorithms.</p>
@@ -267,7 +249,43 @@ Explore the Jasp pipeline to build highly performant algorithms, and ensure your
         +++
         **Using BigInteger to compile Shor's at 2048 bit**
 
+    .. grid-item-card::
+        :shadow: sm
+        :text-align: center
+
+        .. raw:: html
+
+            <a href="./RLWE.html">
+            <div class="example-img-plot-overlay">
+            <p class="sd-card-text">Implement the quantum Number Theoretic Transform in Jasp, attack RLWE with Grover's algorithm, and estimate ML-KEM-scale resources.</p>
+            </div>
+            </a>
+
+        .. image:: ../../_static/rlwe.png
+            :alt: Solving RLWE with Grover's algorithm Tutorial
+
+        +++
+        **Solving RLWE with Grover's algorithm**
+
 .. grid:: 1 1 2 2
+
+    .. grid-item-card::
+        :shadow: sm
+        :text-align: center
+
+        .. raw:: html
+
+            <a href="./FT_compilation.html">
+            <div class="example-img-plot-overlay">
+            <p class="sd-card-text">Compile for fault-tolerant quantum devices, exploring specialized techniques that set this stage apart from NISQ environments.</p>
+            </div>
+            </a>
+
+        .. image:: ../../_static/torus.png
+            :alt: Fault-Tolerant Compilation Tutorial
+
+        +++
+        **Fault-Tolerant compilation**
 
     .. grid-item-card::
         :shadow: sm
@@ -411,8 +429,9 @@ So, take these concepts, experiment, and start building the future of quantum co
    QMCItutorial.ipynb
    Jasp.ipynb
    CUDAQ.ipynb
-   FT_compilation.ipynb
    BigInteger.ipynb
+   RLWE.ipynb
+   FT_compilation.ipynb
    JaspQAOAtutorial.ipynb
    H2.ipynb
    BE_tutorial/index
