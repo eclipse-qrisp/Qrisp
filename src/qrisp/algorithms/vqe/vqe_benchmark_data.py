@@ -66,7 +66,7 @@ class VQEBenchmark:
     iterations : list[int]
         The amount of backend calls of each run.
     energy : list[dict]
-        The energy of the problem Hamiltonian for the optimized ciruits for each run.
+        The energy of the problem Hamiltonian for the optimized circuits for each run.
     runtime : list[float]
         The amount of time passed (in seconds) of each run.
     optimal_energy : float
@@ -216,7 +216,7 @@ class VQEBenchmark:
         * ``atol``: The absolute tolerance with which the expectation of the Hamiltonian is evaluated, or ``None``.
         * ``rtol``: The relative tolerance with which the expectation of the Hamiltonian is evaluated, or ``None``.
         * ``iterations``: The amount of backend calls, that the optimizer was allowed to do.
-        * ``energy``: The energy of the problem Hamiltonian for the optimized ciruits for each run.
+        * ``energy``: The energy of the problem Hamiltonian for the optimized circuits for each run.
         * ``runtime``: The time (in seconds) that the ``run`` method of :ref:`VQEProblem` took.
         * ``optimal_energy``: The exact ground state energy of the problem Hamiltonian.
 
@@ -571,7 +571,7 @@ def approximation_ratio(energy, optimal_energy):
     """Parameters
     ----------
     energy : float
-        The energy of the problem Hamiltonian for the optimized ciruit.
+        The energy of the problem Hamiltonian for the optimized circuit.
     optimal_energy: float
         The optimal energy of the problem Hamiltonian.
 

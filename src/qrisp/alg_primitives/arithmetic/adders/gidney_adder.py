@@ -28,7 +28,7 @@ import numpy as np
 # Importing it at module level triggers a circular import:
 #
 #   gidney_adder -> BigInteger (from jasp_bigintiger)
-#     -> jasp_arithmetic/__init__ -> multiplyers/montgomery
+#     -> jasp_arithmetic/__init__ -> multipliers/montgomery
 #     -> gidney_adder  (circular!)
 #
 # The TYPE_CHECKING guard keeps the runtime import-free while satisfying
@@ -384,7 +384,7 @@ def gidney_adder(
     """
     a_is_quantum = _validate_gidney_adder_inputs(a, b)
 
-    # Normalise QuantumBool wrappers to raw qubits for downstream code.
+    # Normalize QuantumBool wrappers to raw qubits for downstream code.
     c_in_qb = c_in[0] if isinstance(c_in, QuantumBool) else c_in
     c_out_qb = c_out[0] if isinstance(c_out, QuantumBool) else c_out
 
