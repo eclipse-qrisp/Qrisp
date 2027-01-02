@@ -82,6 +82,7 @@ docs = [
 ]
 dev-code-style = [
     "ruff==0.17.0",
+    "codespell==2.4.3",
 ]
 dev-testing = [
     "pytest==9.1.1",
@@ -179,3 +180,17 @@ omit = ["*/__init__.py"]
 
 [tool.pylint. messages_control]
 disable = ["import-error"]
+
+[tool.codespell]
+# Enforce American English in addition to common typos.
+builtin = "clear,en-GB_to_en-US"
+skip = ".git,*.ipynb,documentation/build,documentation/source/_static,documentation/source/general/imprint.rst,documentation/source/general/changelog/0.*.rst,documentation/source/general/changelog/04_compiler_plot.py,*/generated"
+# Domain-specific quantum/Qrisp terms, author/project names (Andrew Childs,
+# Robert Wille, SequenC), public API names (JobStatus.CANCELLED /
+# Job.cancelled(), NumPy's flags.writeable), EUPL legal header text
+# ("Licence"), and embedd (renamed in a follow-up PR) that collide with
+# codespell's dictionaries.
+ignore-words-list = "aer,anc,braket,cancelled,childs,coo,embedd,ket,licence,mis,sequenc,wille,writeable"
+# Ignore "thi" only inside URIs (e.g. www.thi.uni-hannover.de).
+uri-ignore-words-list = "thi"
+quiet-level = 2

@@ -80,3 +80,104 @@ jobs:
 
       - name: Ruff format check
         run: ruff format --check
+
+  codespell:
+    name: codespell
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Install codespell
+        id: install
+        run: |
+          CODESPELL_VERSION=$(sed -n 's/^.*"codespell==\([^"]*\)".*$/\1/p' pyproject.toml)
+          pip install "codespell==${CODESPELL_VERSION}"
+
+      - name: Run codespell
+        continue-on-error: true
+        run: codespell src/ documentation/
+
+      - name: Run codespell on notebook cell sources
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          python - <<'EOF'
+          import fnmatch, glob, json, os, re, subprocess, sys, tempfile, tomllib
+          from pathlib import PurePosixPath
+
+          with open("pyproject.toml", "rb") as f:
+              skip_raw = tomllib.load(f).get("tool", {}).get("codespell", {}).get("skip", "")
+          skip_patterns = [
+              p.strip().rstrip("/")
+              for p in skip_raw.split(",")
+              if p.strip() and p.strip() != "*.ipynb"
+          ]
+
+          def is_skipped(path: str) -> bool:
+              posix = PurePosixPath(path).as_posix()
+              parts = posix.split("/")
+              for pat in skip_patterns:
+                  if fnmatch.fnmatch(posix, pat) or fnmatch.fnmatch(posix, f"{pat}/*"):
+                      return True
+                  if posix == pat or posix.startswith(f"{pat}/"):
+                      return True
+                  if any(fnmatch.fnmatch(part, pat) for part in parts):
+                      return True
+                  if pat.startswith("*/") and f"/{pat[2:]}/" in f"/{posix}/":
+                      return True
+              return False
+
+          nbs = [
+              p for p in sorted(glob.glob("documentation/source/**/*.ipynb", recursive=True))
+              if not is_skipped(p)
+          ]
+          if not nbs:
+              sys.exit(0)
+
+          with tempfile.TemporaryDirectory() as tmpdir:
+              # Write extracted sources with a .txt suffix so pyproject.toml's
+              # *.ipynb skip does not suppress them while still reading all
+              # other [tool.codespell] settings from pyproject.toml.
+              extracted = []
+              line_map: dict[str, tuple[str, dict[int, tuple[int, int]]]] = {}
+              for nb_path in nbs:
+                  with open(nb_path, encoding="utf-8") as f:
+                      nb = json.load(f)
+                  out_lines: list[str] = []
+                  offsets: dict[int, tuple[int, int]] = {}
+                  for ci, cell in enumerate(nb.get("cells", [])):
+                      src = cell.get("source", "")
+                      text = "".join(src) if isinstance(src, list) else src
+                      for cl, line in enumerate(text.splitlines(), start=1):
+                          out_lines.append(line)
+                          offsets[len(out_lines)] = (ci, cl)
+                  out_path = os.path.join(tmpdir, nb_path + ".txt")
+                  os.makedirs(os.path.dirname(out_path), exist_ok=True)
+                  with open(out_path, "w", encoding="utf-8") as f:
+                      f.write("\n".join(out_lines) + ("\n" if out_lines else ""))
+                  extracted.append(out_path)
+                  line_map[os.path.realpath(out_path)] = (nb_path, offsets)
+                  line_map[out_path] = (nb_path, offsets)
+
+              res = subprocess.run(["codespell", *extracted], capture_output=True, text=True)
+              finding_re = re.compile(r"^(?P<path>.+):(?P<lineno>\d+):\s*(?P<msg>.*)$")
+              for raw in res.stdout.splitlines():
+                  m = finding_re.match(raw)
+                  if m and m.group("path") in line_map:
+                      nb_path, offsets = line_map[m.group("path")]
+                      ln = int(m.group("lineno"))
+                      if ln in offsets:
+                          ci, cl = offsets[ln]
+                          print(f"{nb_path} (cell {ci}, line {cl}): {m.group('msg')}")
+                          continue
+                  print(raw.replace(tmpdir + os.sep, "").replace(".ipynb.txt:", ".ipynb:"))
+              if res.stderr:
+                  print(res.stderr, end="", file=sys.stderr)
+              sys.exit(res.returncode)
+          EOF
