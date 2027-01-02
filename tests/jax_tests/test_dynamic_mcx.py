@@ -172,3 +172,68 @@ def test_dynamic_mcz():
             assert main(5, j) == {2 ** (4): 1.0}
         else:
             assert main(5, j) == {0: 1.0}
+
+
+
+def test_jasp_string_ctrl_state_for_mcx():
+    from qrisp import QuantumBool, QuantumVariable, mcx, x
+    from qrisp.jasp import terminal_sampling
+
+    # controls as a QuantumVariable: Jasp uses the balauca path
+    @terminal_sampling
+    def main():
+        c = QuantumVariable(4)
+        x(c[2])
+        t = QuantumBool()
+        mcx(c, t[0], ctrl_state="0010")
+        return t
+
+    assert main() == {True: 1.0}
+
+    # controls as a list
+    @terminal_sampling
+    def main_list():
+        c = QuantumVariable(3)
+        x(c[0])
+        t = QuantumBool()
+        mcx([c[2], c[1], c[0]], t[0], method="balauca", ctrl_state="001")
+        return t
+
+    assert main_list() == {True: 1.0}
+
+
+def test_jasp_string_ctrl_state_for_mcz():
+    from qrisp import QuantumVariable, h, mcz, x
+    from qrisp.jasp import terminal_sampling
+
+    @terminal_sampling
+    def main():
+        qv = QuantumVariable(3)
+        h(qv)
+        mcz(qv, ctrl_state="011")
+        x(qv[0])
+        mcz(qv)
+        x(qv[0])
+        h(qv)
+        return qv
+
+    assert main() == {0: 1.0}
+
+
+def test_jasp_string_ctrl_state_for_mcp():
+    import numpy as np
+
+    from qrisp import QuantumVariable, h, mcp, x
+    from qrisp.jasp import terminal_sampling
+
+    @terminal_sampling
+    def main():
+        qv = QuantumVariable(3)
+        x(qv[1])
+        x(qv[2])
+        h(qv[0])
+        mcp(np.pi, qv, ctrl_state="011")
+        h(qv[0])
+        return qv
+
+    assert main() == {7: 1.0}

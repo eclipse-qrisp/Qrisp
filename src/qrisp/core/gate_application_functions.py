@@ -534,6 +534,13 @@ def mcx(controls, target, method="auto", ctrl_state=-1, num_ancilla=1):
         if isinstance(qubits_0, (QuantumVariable, DynamicQubitArray)) and method not in ["balauca", "khattar"]:
             method = "balauca"
         qubits_1 = [target]
+        if isinstance(ctrl_state, str):
+            ctrl_amt = jlen(qubits_0)
+            if isinstance(ctrl_amt, int) and len(ctrl_state) != ctrl_amt:
+                raise Exception(
+                    f"Given control state {ctrl_state} does not match control qubit amount {ctrl_amt}"
+                )
+            ctrl_state = int(ctrl_state[::-1], 2)
     from qrisp.alg_primitives.mcx_algs import (
         balauca_dirty,
         balauca_mcx,
@@ -705,7 +712,7 @@ def mcz(qubits, method="auto", ctrl_state=-1, num_ancilla=1):
         if method == "auto":
             method = "balauca"
         if isinstance(ctrl_state, str):
-            ctrl_state = int(ctrl_state, 2)
+            ctrl_state = int(ctrl_state[::-1], 2)
         return jasp_mcz_inner(qubits, method=method, ctrl_state=ctrl_state)
 
     if method in ["gray", "auto"]:
@@ -786,7 +793,7 @@ def mcp(phi, qubits, method="auto", ctrl_state=-1):
         if method == "auto":
             method = "balauca"
         if isinstance(ctrl_state, str):
-            ctrl_state = int(ctrl_state, 2)
+            ctrl_state = int(ctrl_state[::-1], 2)
 
     if method == "gray" or method == "gray_pt":
         if ctrl_state[-1] == "0":
