@@ -1,0 +1,309 @@
+# ********************************************************************************
+# * Copyright (c) 2026 the Qrisp authors
+# *
+# * This program and the accompanying materials are made available under the
+# * terms of the Eclipse Public License 2.0 which is available at
+# * http://www.eclipse.org/legal/epl-2.0.
+# *
+# * This Source Code may also be made available under the following Secondary
+# * Licenses when the conditions for such availability set forth in the Eclipse
+# * Public License, v. 2.0 are satisfied: GNU General Public License, version 2
+# * with the GNU Classpath Exception which is
+# * available at https://www.gnu.org/software/classpath/license.html.
+# *
+# * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
+# ********************************************************************************
+
+"""Builds a BlockEncoding of a multi-diagonal (banded Toeplitz or Circulant) matrix."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from numbers import Integral
+from typing import TYPE_CHECKING, Any
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+
+from qrisp.alg_primitives.arithmetic.adders.cuccaro_adder import cuccaro_adder
+from qrisp.alg_primitives.arithmetic.adders.gidney_adder import gidney_adder
+from qrisp.alg_primitives.state_preparation import prepare
+from qrisp.block_encodings.block_encoding_base import BlockEncoding
+from qrisp.block_encodings.constructors.from_eye import build_from_eye
+from qrisp.block_encodings.predicates import _is_non_negative_real, _is_static_scalar, _validate_scalar
+from qrisp.environments import conjugate, invert
+from qrisp.jasp import check_for_tracing_mode, qache
+from qrisp.qtypes import QuantumBool, QuantumFloat
+
+if TYPE_CHECKING:
+    import numpy.typing as npt
+
+    from qrisp.typing import ScalarLike
+
+_TOLERANCE = 1e-12
+
+
+def _validate_and_merge_diags(diagonals: Any, offsets: Any) -> dict[int, Any]:
+    """Validate 1-D ``diagonals`` and static integer ``offsets``, sum duplicates, and prune static zeros."""
+    if not hasattr(offsets, "__len__") or getattr(offsets, "ndim", 1) != 1 or len(offsets) == 0:
+        raise ValueError("Expected 'offsets' to be a non-empty 1-D sequence of integers.")
+    off_list: list[int] = []
+    for o in offsets:
+        s = _validate_scalar(o, "every offset")
+        if isinstance(s, (bool, np.bool_)) or not isinstance(s, Integral):
+            raise TypeError(f"Expected 'offsets' to contain static integers, got {type(s).__name__}.")
+        off_list.append(int(s))
+
+    if not hasattr(diagonals, "__len__") or getattr(diagonals, "ndim", 1) != 1 or len(diagonals) != len(off_list):
+        raise ValueError("Expected 'diagonals' to be a 1-D sequence matching the length of 'offsets'.")
+
+    merged: dict[int, Any] = {}
+    for raw_val, off in zip(diagonals, off_list):
+        val = _validate_scalar(raw_val, "every diagonal weight")
+        if _is_static_scalar(val) and not np.isfinite(val):
+            raise ValueError("Diagonal weights must contain only finite numbers.")
+        merged[off] = val if off not in merged else merged[off] + val
+
+    active: dict[int, Any] = {}
+    for off, val in merged.items():
+        if _is_static_scalar(val):
+            if val == 0:
+                continue
+            active[off] = float(np.real(val)) if abs(np.imag(val)) <= _TOLERANCE * abs(val) else complex(val)
+        else:
+            active[off] = val
+
+    if not active:
+        raise ValueError("The matrix to be block-encoded is zero (all diagonal weights vanish).")
+    return active
+
+
+def _apply_shift_addition(s_reg: QuantumFloat, target: Any, k: int) -> None:
+    """Apply ``target += s_reg - k`` in place."""
+    # Use cuccaro_adder for quantum-quantum addition because gidney_adder's
+    # quantum-quantum path currently has a bug when executed under control.
+    cuccaro_adder(s_reg, target)
+    if k > 0:
+        with invert():
+            gidney_adder(k, target)
+    elif k < 0:
+        gidney_adder(-k, target)
+
+
+def _check_static_operand_bound(operand: Any, max_abs_offset: int) -> None:
+    """Reject non-periodic shifts whose offset exceeds the operand dimension in static mode."""
+    if not check_for_tracing_mode() and (1 << operand.size) < max_abs_offset:
+        raise ValueError(
+            f"Operand dimension 2^{operand.size} = {1 << operand.size} is smaller than "
+            f"maximum diagonal offset magnitude {max_abs_offset}."
+        )
+
+
+def _build_multi_diag(
+    cls: type[BlockEncoding],
+    active: dict[int, Any],
+    *,
+    periodic: bool,
+) -> BlockEncoding:
+    """Multi-diagonal PREP - ADD - UNPREP block-encoding construction (`Sünderhauf et al., 2024 <https://arxiv.org/abs/2302.10949>`_)."""
+    xp: Any = jnp if any(not _is_static_scalar(v) for v in active.values()) else np
+
+    shifts = [-off for off in active]
+    min_shift = min(shifts)
+    max_shift = max(shifts)
+    max_abs_offset = max(abs(off) for off in active)
+
+    k = -min_shift
+    span = max_shift - min_shift
+    d = max(1, int(span).bit_length())
+
+    shift_to_val = {-off: val for off, val in active.items()}
+    c = xp.asarray([shift_to_val.get(s - k, 0.0) for s in range(1 << d)])
+    abs_c = xp.abs(c)
+    alpha: Any = float(np.sum(abs_c)) if xp is np else xp.sum(abs_c)
+
+    if _is_non_negative_real(c):
+        prep_amps = xp.sqrt(xp.real(c) / alpha)
+        if periodic:
+
+            @qache
+            def unitary_pos_periodic(s_reg, operand):
+                with conjugate(prepare)(s_reg, prep_amps):
+                    _apply_shift_addition(s_reg, operand, k)
+
+            return cls(alpha, [QuantumFloat(d).template()], unitary_pos_periodic)
+
+        @qache
+        def unitary_pos_toeplitz(s_reg, ovf, operand):
+            _check_static_operand_bound(operand, max_abs_offset)
+            with conjugate(prepare)(s_reg, prep_amps):
+                _apply_shift_addition(s_reg, operand[:] + ovf[:], k)
+
+        return cls(alpha, [QuantumFloat(d).template(), QuantumBool().template()], unitary_pos_toeplitz)
+
+    # Signed, complex, or dynamically traced weights: asymmetric state-preparation pair (PREP_L, PREP_R)
+    # where PREP_R is strictly real non-negative so <0| PREP_R^dagger * PREP_L |0> -> c_s / alpha.
+    safe_abs = xp.where(abs_c > 0, abs_c, xp.ones_like(abs_c))
+    amps_mag = xp.sqrt(abs_c / alpha)
+    phases = xp.where(abs_c > 0, c / safe_abs, xp.ones_like(c))
+    prep_l = amps_mag * phases
+    if xp is np and np.all(np.abs(np.imag(prep_l)) <= _TOLERANCE * amps_mag):
+        prep_l = np.real(prep_l)
+    prep_r = amps_mag
+
+    if periodic:
+
+        @qache
+        def unitary_periodic(s_reg, operand):
+            prepare(s_reg, prep_l)
+            _apply_shift_addition(s_reg, operand, k)
+            with invert():
+                prepare(s_reg, prep_r)
+
+        return cls(alpha, [QuantumFloat(d).template()], unitary_periodic)
+
+    @qache
+    def unitary_toeplitz(s_reg, ovf, operand):
+        _check_static_operand_bound(operand, max_abs_offset)
+        prepare(s_reg, prep_l)
+        _apply_shift_addition(s_reg, operand[:] + ovf[:], k)
+        with invert():
+            prepare(s_reg, prep_r)
+
+    return cls(alpha, [QuantumFloat(d).template(), QuantumBool().template()], unitary_toeplitz)
+
+
+def build_from_diags(
+    cls: type[BlockEncoding],
+    diagonals: Sequence[ScalarLike | jax.Array] | npt.ArrayLike,
+    offsets: Sequence[int] | npt.ArrayLike = (0,),
+    *,
+    periodic: bool = False,
+) -> BlockEncoding:
+    r"""Constructs a BlockEncoding of a constant-diagonal (banded Toeplitz or Circulant) operator.
+
+    Given scalar weights $v_0, \dots, v_{M-1} \in \mathbb{C}$ and integer diagonal offsets
+    $k_0, \dots, k_{M-1} \in \mathbb{Z}$, this method block-encodes the $N \times N$ operator
+    ($N = 2^n$, determined dynamically by the size $n$ of the operand :class:`~qrisp.QuantumFloat`):
+
+    - **Non-periodic / Toeplitz** (``periodic=False``, default):
+
+      .. math::
+
+          A = \sum_{m=0}^{M-1} v_m \sum_{\substack{0 \le i, j < N \\ j - i = k_m}} \ket{i}\bra{j}
+
+      Following `scipy.sparse.diags` and :meth:`~BlockEncoding.from_eye`, ``offset = 0`` refers
+      to the main diagonal, ``offset > 0`` to upper superdiagonals, and ``offset < 0`` to lower
+      subdiagonals.
+
+    - **Periodic / Circulant** (``periodic=True``):
+
+      .. math::
+
+          A = \sum_{m=0}^{M-1} v_m \sum_{j=0}^{N-1} \ket{(j - k_m) \bmod N}\bra{j}
+
+    Parameters
+    ----------
+    cls : type[BlockEncoding]
+        The class on which this constructor is invoked.
+    diagonals : Sequence[complex | float | jax.Array] | array_like
+        1-D sequence of scalar weights corresponding to each diagonal in ``offsets``.
+    offsets : Sequence[int] | array_like, optional
+        1-D sequence of integer diagonal indices: ``0`` is the main diagonal, ``k > 0`` is the
+        $k$-th upper diagonal, and ``k < 0`` is the $|k|$-th lower diagonal. Duplicate offsets
+        are summed. Defaults to ``(0,)``.
+    periodic : bool, optional
+        Whether off-diagonal entries wrap around at the matrix boundaries. If ``False``
+        (default), entries beyond the matrix boundary are omitted (Toeplitz matrix). If
+        ``True``, diagonals wrap around periodically to the opposite side (Circulant matrix).
+
+    Returns
+    -------
+    BlockEncoding
+        An operand-size-agnostic BlockEncoding of the multi-diagonal operator with normalization
+        $\alpha = \sum_k |\tilde{v}_k|$ (after summing duplicate offsets).
+
+    Raises
+    ------
+    TypeError
+        If ``periodic`` is not a ``bool``, or if ``offsets`` contains non-integers, booleans, or
+        traced JAX values.
+    ValueError
+        If ``diagonals`` or ``offsets`` is empty or not 1-D, if their lengths do not match, if
+        ``diagonals`` contains non-finite values, if the resulting matrix is zero, or if
+        ``periodic=False`` and a diagonal offset exceeds the matrix dimension when applied.
+
+    Notes
+    -----
+    - **Resources**: Circuit cost scales linearly with the diagonal bandwidth
+      $\max(\text{offsets}) - \min(\text{offsets})$ and only logarithmically with the matrix
+      dimension $N$.
+    - **Best suited for**: **Large banded matrices** (narrow offset span, such as finite-difference
+      stencils or local convolutions) and **small-to-moderate full Toeplitz / Circulant matrices**.
+    - **Widely separated diagonals**: When only a few diagonals are separated by a large gap in
+      ``offsets``, combining individual shifts via :meth:`~BlockEncoding.linear_combination` and
+      :meth:`~BlockEncoding.from_eye` is more efficient.
+
+    Examples
+    --------
+    Construct a 1-D discrete Laplace operator and apply it to $\ket{0}$ via :ref:`RUS`:
+
+    >>> import numpy as np
+    >>> from scipy.sparse import diags
+    >>> from qrisp import QuantumFloat, terminal_sampling
+    >>> from qrisp.block_encodings import BlockEncoding
+    >>>
+    >>> diagonals = [-1.0, 2.0, -1.0]
+    >>> offsets = [-1, 0, 1]
+    >>> A = diags(diagonals, offsets, shape=(4, 4)).toarray()
+    >>> print(A)
+    [[ 2. -1.  0.  0.]
+     [-1.  2. -1.  0.]
+     [ 0. -1.  2. -1.]
+     [ 0.  0. -1.  2.]]
+    >>>
+    >>> BE = BlockEncoding.from_diags(diagonals, offsets)
+    >>> BE.alpha
+    4.0
+    >>>
+    >>> @terminal_sampling
+    ... def main():
+    ...     return BE.apply_rus(lambda: QuantumFloat(2))()
+    >>>
+    >>> res = main()
+    >>> print(res)  # doctest: +SKIP
+    {0.0: 0.8, 1.0: 0.2}
+    >>> np.allclose([res.get(k, 0.0) for k in range(A.shape[0])], A[:, 0]**2 / np.sum(A[:, 0]**2))
+    True
+
+    Setting ``periodic=True`` wraps the diagonals around at the matrix boundaries (Circulant matrix):
+
+    >>> from scipy.linalg import circulant
+    >>> A_circ = circulant([2.0, -1.0, 0.0, -1.0])
+    >>> print(A_circ)
+    [[ 2. -1.  0. -1.]
+     [-1.  2. -1.  0.]
+     [ 0. -1.  2. -1.]
+     [-1.  0. -1.  2.]]
+    >>>
+    >>> BE_circ = BlockEncoding.from_diags(diagonals, offsets, periodic=True)
+    >>> @terminal_sampling
+    ... def main_circ():
+    ...     return BE_circ.apply_rus(lambda: QuantumFloat(2))()
+    >>>
+    >>> res_circ = main_circ()
+    >>> np.allclose([res_circ.get(k, 0.0) for k in range(A_circ.shape[0])], A_circ[:, 0]**2 / np.sum(A_circ[:, 0]**2))
+    True
+
+    """
+    if not isinstance(periodic, bool):
+        raise TypeError(f"Expected 'periodic' to be a bool, got {type(periodic).__name__}.")
+
+    active = _validate_and_merge_diags(diagonals, offsets)
+
+    if len(active) == 1:
+        (off0, val0) = next(iter(active.items()))
+        return build_from_eye(cls, off0, periodic=periodic) * val0
+
+    return _build_multi_diag(cls, active, periodic=periodic)

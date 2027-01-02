@@ -1059,6 +1059,7 @@ class BlockEncoding:
             build_product,
         )
         from .constructors import (
+            build_from_diags,
             build_from_eye,
             build_from_foqcs_lcu_operator,
             build_from_foqcs_lcu_prep,
@@ -1104,6 +1105,7 @@ class BlockEncoding:
             """Constructs a BlockEncoding from a 2-D array."""
             ...
 
+        from_diags = classmethod(build_from_diags)
         from_eye = classmethod(build_from_eye)
         from_lcu = classmethod(build_from_lcu)
         from_foqcs_lcu_prep = classmethod(build_from_foqcs_lcu_prep)

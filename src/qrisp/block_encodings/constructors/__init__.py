@@ -16,6 +16,7 @@
 
 
 from .from_array import build_from_array
+from .from_diags import build_from_diags
 from .from_eye import build_from_eye
 from .from_lcu import build_from_lcu
 from .foqcs_lcu import build_from_foqcs_lcu_prep
@@ -25,6 +26,7 @@ from .from_projector import build_from_projector
 
 __all__ = [
     "build_from_array",
+    "build_from_diags",
     "build_from_eye",
     "build_from_lcu",
     "build_from_foqcs_lcu_prep",

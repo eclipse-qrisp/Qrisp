@@ -133,6 +133,15 @@ New Features
 
   (`PR #1068 <https://github.com/eclipse-qrisp/Qrisp/pull/1068>`_).
 
+- **Constant-diagonal block encodings via** ``BlockEncoding.from_diags``
+  Added :meth:`~qrisp.block_encodings.BlockEncoding.from_diags` to efficiently
+  block-encode constant-diagonal (banded Toeplitz and, with ``periodic=True``,
+  Circulant) operators (`arXiv:2302.10949 <https://arxiv.org/abs/2302.10949>`_).
+  :meth:`~qrisp.block_encodings.BlockEncoding.from_eye` also gained a
+  ``periodic`` keyword argument (default ``False``; ``periodic=True`` for
+  circular shifts) and a more efficient non-periodic shift implementation
+  (`PR #1142 <https://github.com/eclipse-qrisp/Qrisp/pull/1142>`_).
+
 Improvements
 ------------
 
