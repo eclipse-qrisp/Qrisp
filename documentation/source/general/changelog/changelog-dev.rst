@@ -794,6 +794,12 @@ Bug Fixes
   gate that lost its angle.
   (`PR #1059 <https://github.com/eclipse-qrisp/Qrisp/pull/1059>`_).
 
+* Fixed the ``DeprecationWarning`` that Qiskit 2.3 and later emit when
+  :meth:`QuantumCircuit.to_qiskit <qrisp.QuantumCircuit.to_qiskit>` converts
+  controlled gates. The converter now passes ``annotated=False`` to Qiskit's
+  ``Gate.control()`` instead of relying on the deprecated default
+  (`Issue #1100 <https://github.com/eclipse-qrisp/Qrisp/issues/1100>`_).
+
 Compatibility
 -------------
 

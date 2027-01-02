@@ -25,6 +25,7 @@
 # Qiskit's CircuitInstruction is the analogue of Qrisp's instruction.
 # Qiskit's names only appear where its API requires them.
 
+import inspect
 from collections.abc import Callable, Sequence
 from functools import reduce
 from typing import TypeAlias, cast
@@ -66,6 +67,27 @@ GLOBAL_PHASE_TOLERANCE = 1e-10
 # Qiskit >= 2.5 binds Parameter and ParameterExpression to Rust classes without type stubs
 ParamBySymbol: TypeAlias = dict[Basic, Parameter]  # pyright: ignore[reportInvalidTypeForm]
 QiskitParam: TypeAlias = ParameterExpression | float  # pyright: ignore[reportInvalidTypeForm]
+
+_CONTROL_SUPPORTS_ANNOTATED = "annotated" in inspect.signature(QiskitGate.control).parameters
+
+
+def _control_qiskit_gate(
+    base_gate: QiskitGate, num_ctrl_qubits: int, ctrl_state: str | int | None = None
+) -> QiskitOperation:
+    if not _CONTROL_SUPPORTS_ANNOTATED:
+        return base_gate.control(num_ctrl_qubits, ctrl_state=ctrl_state)
+    try:
+        return base_gate.control(
+            num_ctrl_qubits,
+            ctrl_state=ctrl_state,
+            annotated=False,
+        )
+    except QiskitError:
+        return base_gate.control(
+            num_ctrl_qubits,
+            ctrl_state=ctrl_state,
+            annotated=True,
+        )
 
 
 def convert_to_qiskit(qc: QuantumCircuit, transpile: bool = False) -> QiskitQuantumCircuit:
@@ -179,7 +201,7 @@ def _convert_controlled_operation_to_qiskit(
         qiskit_definition = _convert_to_qiskit(op.base_operation.definition, param_by_symbol)
         base_gate = qiskit_definition.to_gate()
         base_gate.name = op.base_operation.name
-        return base_gate.control(len(op.controls), ctrl_state=op.ctrl_state[::-1])
+        return _control_qiskit_gate(base_gate, len(op.controls), ctrl_state=op.ctrl_state[::-1])
 
     elif op.base_operation.name == "gphase":
         return _convert_operation_to_qiskit(op, params, param_by_symbol)
@@ -197,10 +219,10 @@ def _convert_controlled_operation_to_qiskit(
         temp_qc.append(qsk_gates.U3Gate(params[0], params[1], params[2]), [0])
         base_gate = temp_qc.to_gate()
         base_gate.name = "u3_with_global_phase"
-        return base_gate.control(len(op.controls), ctrl_state=op.ctrl_state[::-1])
+        return _control_qiskit_gate(base_gate, len(op.controls), ctrl_state=op.ctrl_state[::-1])
     else:
         base_gate = cast(QiskitGate, _convert_operation_to_qiskit(op.base_operation, params, param_by_symbol))
-        return base_gate.control(len(op.controls), ctrl_state=op.ctrl_state[::-1])
+        return _control_qiskit_gate(base_gate, len(op.controls), ctrl_state=op.ctrl_state[::-1])
 
 
 def _convert_param_to_qiskit(param: FloatLike, op: Operation, param_by_symbol: ParamBySymbol) -> QiskitParam:

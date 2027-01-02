@@ -35,6 +35,7 @@ from qrisp import QuantumCircuit
 from qrisp.circuit import Operation, PRXGate, U3Gate
 from qrisp.circuit import standard_operations as ops
 from qrisp.interface.converter.qiskit_converter import (
+    _control_qiskit_gate,
     convert_from_qiskit,
     convert_to_qiskit,
 )
@@ -374,7 +375,7 @@ class TestQiskitToQrispRoundtrip:
 
     @pytest.mark.parametrize("num_ctrl_qubits", [2, 3])
     def test_multi_controlled_ugate_without_gamma(self, num_ctrl_qubits):
-        gate = UGate(0.3, 0.5, 0.7).control(num_ctrl_qubits)
+        gate = _control_qiskit_gate(UGate(0.3, 0.5, 0.7), num_ctrl_qubits)
         assert len(gate.params) == 3
         qc = QiskitQC(num_ctrl_qubits + 1)
         qc.append(gate, list(range(num_ctrl_qubits + 1)))
