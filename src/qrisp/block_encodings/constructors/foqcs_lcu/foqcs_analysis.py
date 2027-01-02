@@ -122,7 +122,7 @@ def foqcs_analyze_operator_spin_glass(O: QubitOperator, L: int = -1, tol: float 
 
 def foqcs_analyze_operator_heisenberg(O: QubitOperator, L: int = -1, tol: float = _FOQCS_SPIN_GLASS_TOL) -> dict:
     """Verify the operator against specific Heisenberg model.
-    Considering the Heisenberg model for quantum spins on a one-dimensional nearest-neighbour
+    Considering the Heisenberg model for quantum spins on a one-dimensional nearest-neighbor
     chain (https://arxiv.org/abs/2507.20887, Page 8, Paragraph 1)
 
     Verification includes:
@@ -157,7 +157,7 @@ def foqcs_analyze_operator_heisenberg(O: QubitOperator, L: int = -1, tol: float 
     Raises
     ------
     ValueError
-        When the operator is not representing one-dimensional Heisenberg model with nearest-neighbours couplings.
+        When the operator is not representing one-dimensional Heisenberg model with nearest-neighbors couplings.
 
     """
     # Do the spin-glass analysis (Heisenberg is a subset of it)
@@ -188,13 +188,13 @@ def foqcs_analyze_operator_heisenberg(O: QubitOperator, L: int = -1, tol: float 
             [J_dict[pauli][i, i + 1] for i in range(L - 1)],
             dtype=complex,
         )
-        # All same-axis nearest-neighbours interactions must be uniform
+        # All same-axis nearest-neighbors interactions must be uniform
         if not np.allclose(nn_val, nn_val[0], atol=tol):
             raise ValueError("Heisenberg Rejected: non-uniform NN interactions")
 
         J_heis_dict[pauli] = nn_val[0]
 
-        # Reject non-nearest-neighbour couplings
+        # Reject non-nearest-neighbor couplings
         for i in range(L):
             for j in range(i + 1, L):
                 if j == i + 1:

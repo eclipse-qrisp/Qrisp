@@ -527,14 +527,14 @@ def dag_from_qc(dag, qc, remove_artificials=False):
                     dag._pred[terminator] = {}
                     dag._node[terminator] = {}
 
-                    # We now insert the anti-depedency edges from all streak members
+                    # We now insert the anti-dependency edges from all streak members
                     # to the terminator node.
 
                     # To determine the value layer of the Terminator, we find the
                     # successor with the highest value layer and increase it by one.
                     value_layers = []
                     for s in streak_members:
-                        # Add anti-depedency edge
+                        # Add anti-dependency edge
                         dag.add_edge(s, terminator, edge_type="anti_dependency", qubits=[qb])
                         value_layers.append(s.value_layer)
 

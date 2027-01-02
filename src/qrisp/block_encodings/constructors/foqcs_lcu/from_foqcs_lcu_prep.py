@@ -211,7 +211,7 @@ def build_from_foqcs_lcu_prep(  # noqa: PLR0913, PLR0917 -- public, keyword-call
     Examples
     --------
     This example constructs a FOQCS-LCU block encoding for the one-dimensional
-    nearest-neighbour Heisenberg Hamiltonian
+    nearest-neighbor Heisenberg Hamiltonian
 
     .. math::
 

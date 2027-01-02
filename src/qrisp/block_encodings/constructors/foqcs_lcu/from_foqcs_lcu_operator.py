@@ -34,7 +34,7 @@ def build_from_foqcs_lcu_operator(
     specified in https://arxiv.org/abs/2507.20887.
 
     The input operator is analyzed automatically. If it matches the more
-    specialized one-dimensional nearest-neighbour Heisenberg form, the
+    specialized one-dimensional nearest-neighbor Heisenberg form, the
     Heisenberg PREP routine is used. Otherwise, if it matches the more general
     same-axis two-body spin-glass form, the spin-glass PREP routine is used.
 
@@ -106,7 +106,7 @@ def build_from_foqcs_lcu_operator(
     * three- or higher-body terms, e.g. ``X(i) * X(j) * X(k)``.
 
     A specialized Heisenberg PREP routine is selected when the operator has the
-    one-dimensional nearest-neighbour form
+    one-dimensional nearest-neighbor form
 
     .. math::
 
@@ -124,7 +124,7 @@ def build_from_foqcs_lcu_operator(
         \right).
 
     Here the local field coefficients must be uniform in :math:`i` for each Pauli
-    axis, and the nearest-neighbour coupling coefficients must also be uniform
+    axis, and the nearest-neighbor coupling coefficients must also be uniform
     in :math:`i` for each Pauli axis. The coefficients may still differ between
     axes, e.g. :math:`J^X`, :math:`J^Y`, and :math:`J^Z` need not be equal.
 

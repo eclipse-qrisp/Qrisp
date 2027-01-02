@@ -433,7 +433,7 @@ def _theta_cutoff_foqcs_spin_glass_optimal(L: int, g: dict, J: dict) -> tuple[li
 
     theta[axis][k] contains the unbalanced-Dicke angles for:
         k = 0: local field g[axis]
-        k > 0: kth-nearest-neighbour coupling J[axis][k - 1]
+        k > 0: kth-nearest-neighbor coupling J[axis][k - 1]
     """
     components = ["X", "Y", "Z"]
 

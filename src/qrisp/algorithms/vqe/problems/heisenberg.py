@@ -221,7 +221,7 @@ def heisenberg_problem(G, J, B, ansatz_type="per hamiltonian"):
 
     For the problem specific VQE ansatz, we choose a Hamiltonian Variational Ansatz as proposed `here <https://arxiv.org/abs/2108.08086>`_.
     This ansatz is inspired by the adiabatic theorem of quantum mechanics: A system is prepared in the ground state of 
-    an initial Hamiltonian $H_0$ and then slowly evolved under a time-dependet Hamiltoniam $H(t)$. Here, we set
+    an initial Hamiltonian $H_0$ and then slowly evolved under a time-dependent Hamiltoniam $H(t)$. Here, we set
 
     .. math::
 

@@ -60,7 +60,7 @@ into two smaller ones often makes the biggest difference for future
 contributors.
 
 When working on core components, avoid changes that significantly degrade
-performance: unnecessary allocations, non-vectorised operations where
+performance: unnecessary allocations, non-vectorized operations where
 vectorization is natural, or tightly looped code that could be simplified.
 
 If a change might affect performance, mention it in the pull request
