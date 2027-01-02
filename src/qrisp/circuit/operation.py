@@ -801,7 +801,7 @@ class PTControlledOperation(Operation):
         except AttributeError:
             pass
 
-        if res.is_qfree is not None:
+        if self.is_qfree is not None:
             res.is_qfree = bool(self.is_qfree)
 
         res.permeability = dict(self.permeability)
@@ -853,7 +853,7 @@ class ControlledOperation(PTControlledOperation):
         except AttributeError:
             pass
 
-        if res.is_qfree is not None:
+        if self.is_qfree is not None:
             res.is_qfree = bool(self.is_qfree)
 
         res.permeability = dict(self.permeability)
