@@ -447,3 +447,33 @@ class TestGidneyLogicalAND:
         qc.append(compute, qc.qubits)
         result = fuse_adjacents(qc)
         assert _num_gates(result) == 0
+
+
+class TestControlledOperationInverse:
+    """Regression tests for ControlledOperation.inverse() definition mirroring."""
+
+    def test_cp_inverse_transpiled_cancels(self):
+        """Transpiled CPGate(phi).inverse() followed by CPGate(phi) must cancel."""
+        from qrisp.circuit.standard_operations import CPGate
+
+        cp_op = CPGate(np.pi / 2)
+        qc = QuantumCircuit(2)
+        qc.append(cp_op.inverse(), [0, 1])
+        qc.append(cp_op, [0, 1])
+        result = fuse_adjacents(qc.transpile())
+        assert _num_gates(result) == 0
+
+    def test_five_qubit_composite_with_cp_cancels_via_transpile(self):
+        """A 5-qubit composite gate with cp (>4q threshold) and its inverse must cancel."""
+        inner = QuantumCircuit(5)
+        for i in range(4):
+            inner.h(i)
+            for j in range(i + 1, 5):
+                inner.cp(np.pi / (2 ** (j - i)), j, i)
+        gate = inner.to_gate(name="qft_like")
+
+        qc = QuantumCircuit(5)
+        qc.append(gate.inverse(), qc.qubits)
+        qc.append(gate, qc.qubits)
+        result = fuse_adjacents(qc)
+        assert _num_gates(result) == 0
