@@ -200,6 +200,17 @@ def test_jasp_string_ctrl_state_for_mcx():
 
     assert main_list() == {True: 1.0}
 
+    # controls as a list, yong method (indexes ctrl_state as a string)
+    @terminal_sampling
+    def main_yong():
+        c = QuantumVariable(3)
+        x(c[0])
+        t = QuantumBool()
+        mcx([c[0], c[1], c[2]], t[0], method="yong", ctrl_state="100")
+        return t
+
+    assert main_yong() == {True: 1.0}
+
 
 def test_jasp_string_ctrl_state_for_mcz():
     from qrisp import QuantumVariable, h, mcz, x
